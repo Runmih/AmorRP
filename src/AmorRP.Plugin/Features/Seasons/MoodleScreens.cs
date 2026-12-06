@@ -32,13 +32,13 @@ public sealed partial class SeasonsPanel
                     LogMoodleActivity("Amor RP returned no active Moodle effects.", "The server returned 0 active effects for this character.");
                 hadActiveMoodleGrants = grants.Active.Length > 0;
                 if (hadActiveMoodleGrants == true || hadEffects == true || grants.Remove.Length > 0)
-                    Moodles.Reconcile(actor.Character.DisplayName, actor.Character.HomeWorldName, grants, now, LogMoodleActivity);
+                    Moodles.Reconcile(actor.Character.DisplayName, actor.Character.HomeWorldName, actor.Character.HomeWorldId, grants, now, LogMoodleActivity);
             }
             else if (moodleRefresh.Error is { } error)
             {
                 var reason = error is FoundationApiException api ? $"{api.Status} · {api.Code}" : error.GetType().Name;
                 if (lastMoodleGrantError != reason)
-                    LogMoodleActivity("Amor RP could not load active Moodle effects.", UserFeedback.Details(error));
+                    LogMoodleActivity("Amor RP could not load active Moodle effects.", UserFeedback.Details(error), true);
                 lastMoodleGrantError = reason;
             }
             moodleRefresh.Start(now, dataGeneration, requests.Token,
@@ -56,8 +56,8 @@ public sealed partial class SeasonsPanel
             ct => client.GetAsync<OwnershipEffectPolicy>(uri, $"api/v2/seasons/{season.Id}/ownership-effect", actor.AccessToken, ct));
     }
 
-    private void LogMoodleActivity(string text, string details) =>
-        feedback.AddHistory("Moodles", text, DateTimeOffset.UtcNow, details);
+    private void LogMoodleActivity(string text, string details, bool isError = false) =>
+        feedback.AddHistory("Moodles", text, DateTimeOffset.UtcNow, details, isError);
 
     private void ResetMoodles()
     {

@@ -285,12 +285,30 @@ public sealed partial class SeasonsPanel
             case CommandKind.SaveStatusEffect:
                 AcceptStatusEffect(ReadCommand<StatusEffect>(response.Json));
                 break;
+            case CommandKind.DeleteStatusEffect:
+                var deleted = ReadCommand<StatusEffect>(response.Json);
+                statusEffects = statusEffects.Where(effect => effect.Id != deleted.Id).ToArray();
+                if (statusDraft?.Id == deleted.Id) statusDraft = null;
+                statusEffectRefresh.Invalidate();
+                break;
+            case CommandKind.TestStatusEffect:
+                var tested = ReadCommand<StatusEffect>(response.Json);
+                statusTestResult = $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
+                    ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
+                actionResult = statusTestResult;
+                break;
             case CommandKind.SaveSkillLibrary:
                 AcceptSkillLibrary(ReadCommand<SkillLibrary>(response.Json));
                 break;
             case CommandKind.UseSkill:
             {
                 var skill = ReadCommand<SkillResult>(response.Json);
+                if (skill.StatusFailure is { } failure)
+                    feedback.AddHistory("Combat", $"{skill.Skill} on {skill.Target} · {failure}", DateTimeOffset.UtcNow, isError: true);
+                else if (skill.AppliedStatus is { } appliedName)
+                    feedback.AddHistory("Combat", $"{skill.Skill} on {skill.Target} · {appliedName} applied on the server.",
+                        DateTimeOffset.UtcNow, skill.StatusHasMoodle == true
+                            ? "Moodles display is checked on the target's client." : "This effect has no Moodle configured.");
                 var use = JsonSerializer.Deserialize<SkillUse>(request.Json!, FoundationClient.Json)!;
                 var outcome = skill.Effect == "status" ? (skill.AppliedStatus is { } applied ? applied + " applied" : "no effect")
                     : skill.Applied ? $"{skill.Amount} {skill.Effect}" : "no effect";

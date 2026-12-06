@@ -41,7 +41,7 @@ public sealed partial class SeasonsPanel
             if (classState?.PolicyVersion != result.PolicyVersion)
             {
                 classDraft = result.Policy;
-                editingClass = null;
+                if (!result.Policy.Classes.Any(row => row.Id == editingClass)) editingClass = null;
             }
             if (classState?.PolicyVersion != result.PolicyVersion || classState.SelectionVersion != result.SelectionVersion)
             {
@@ -195,49 +195,60 @@ public sealed partial class SeasonsPanel
         if (ImGui.InputInt("Class slots", ref slots)) draft = draft with { Slots = Math.Clamp(slots, 1, 8) };
         if (ImGui.InputInt("Active recipes per group", ref cap)) draft = draft with { GroupRecipeLimit = Math.Clamp(cap, 0, 100) };
 
-        foreach (var c in draft.Classes)
-            if (ImGui.Selectable(c.Name.Replace("##", "# #") + "###Class_" + c.Id, editingClass == c.Id)) editingClass = c.Id;
-        var index = Array.FindIndex(draft.Classes, c => c.Id == editingClass);
-        if (index >= 0)
+        if (BeginModeratorEditor("ClassEditor"))
         {
-            var c = draft.Classes[index];
-            var name = c.Name;
-            var description = c.Description;
-            if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
-            if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
-                c = c with { Description = description };
-            DrawSectionHeading("Gameplay permissions");
-            foreach (var grant in CraftingTypes.ClassGameplayGrants)
+            foreach (var row in draft.Classes)
             {
-                var enabled = c.Grants.Contains(grant);
-                if (ImGui.Checkbox(ClassGrantName(grant), ref enabled))
-                    c = c with { Grants = enabled ? [.. c.Grants, grant] : c.Grants.Where(g => g != grant).ToArray() };
+                ImGui.PushID(row.Id.ToString());
+                if (ImGui.SmallButton("Delete"))
+                {
+                    draft = draft with { Classes = draft.Classes.Where(x => x.Id != row.Id).ToArray() };
+                    if (editingClass == row.Id) editingClass = null;
+                }
+                ImGui.SameLine();
+                if (ImGui.Selectable(row.Name.Replace("##", "# #") + "###Class_" + row.Id, editingClass == row.Id))
+                    editingClass = row.Id;
+                ImGui.PopID();
             }
-            c = DrawClassCrafting(c);
-            c = DrawClassSkills(c);
-            DrawSectionHeading("Downed behavior");
-            var downed = c.DownedBehavior == "stay_standing" ? 1 : 0;
-            if (ImGui.Combo("Behavior", ref downed, ["Normal", "Stay Standing (once per week)"], 2))
-                c = c with { DownedBehavior = downed == 0 ? "normal" : "stay_standing" };
-            if (downed == 1) ImGui.TextWrapped("The first hit that would drop you to 0 HP leaves you at 1 HP. Shared across classes.");
-            if (ImGui.Button("Remove class"))
+            NextModeratorEditorColumn();
+            var index = Array.FindIndex(draft.Classes, c => c.Id == editingClass);
+            if (index >= 0)
             {
-                draft = draft with { Classes = draft.Classes.Where(x => x.Id != editingClass).ToArray() };
-                editingClass = null;
+                var c = draft.Classes[index];
+                var name = c.Name;
+                var description = c.Description;
+                if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
+                if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
+                    c = c with { Description = description };
+                DrawSectionHeading("Gameplay permissions");
+                foreach (var grant in CraftingTypes.ClassGameplayGrants)
+                {
+                    var enabled = c.Grants.Contains(grant);
+                    if (ImGui.Checkbox(ClassGrantName(grant), ref enabled))
+                        c = c with { Grants = enabled ? [.. c.Grants, grant] : c.Grants.Where(g => g != grant).ToArray() };
+                }
+                c = DrawClassCrafting(c);
+                c = DrawClassSkills(c);
+                DrawSectionHeading("Downed behavior");
+                var downed = c.DownedBehavior == "stay_standing" ? 1 : 0;
+                if (ImGui.Combo("Behavior", ref downed, ["Normal", "Stay Standing (once per week)"], 2))
+                    c = c with { DownedBehavior = downed == 0 ? "normal" : "stay_standing" };
+                if (downed == 1) ImGui.TextWrapped("The first hit that would drop you to 0 HP leaves you at 1 HP. Shared across classes.");
+                if (draft.Classes[index] != c)
+                {
+                    var classes = draft.Classes.ToArray();
+                    classes[index] = c;
+                    draft = draft with { Classes = classes };
+                }
             }
-            else if (draft.Classes[index] != c)
-            {
-                var classes = draft.Classes.ToArray();
-                classes[index] = c;
-                draft = draft with { Classes = classes };
-            }
+            ImGui.BeginDisabled(draft == state.Policy ||
+                draft.Classes.Any(c => PlainText.Error(c.Name, 80) != null || PlainText.Error(c.Description, 300, multiline: true, required: false) != null));
+            if (ActionButton("Save class settings"))
+                Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/policy", new ClassPolicyEdit(state.PolicyVersion, draft));
+            ImGui.EndDisabled();
+            EndModeratorEditor();
         }
         classDraft = draft;
-        ImGui.BeginDisabled(draft == state.Policy ||
-            draft.Classes.Any(c => PlainText.Error(c.Name, 80) != null || PlainText.Error(c.Description, 300, multiline: true, required: false) != null));
-        if (ActionButton("Save class settings"))
-            Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/policy", new ClassPolicyEdit(state.PolicyVersion, draft));
-        ImGui.EndDisabled();
         ImGui.EndDisabled();
     }
 

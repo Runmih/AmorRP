@@ -31,6 +31,9 @@ public static class UserFeedback
         "version_mismatch" or "precondition_required" or "holding_changed" or "definition_changed" => "This information changed since you opened it. Refresh, check the latest values, and try again.",
         "quota_exhausted" => "You have used your weekly crafting limit. You can craft again after the next reset.",
         "insufficient_available_quantity" => "You do not have enough available items or currency. Some may already be reserved for another trade.",
+        "combat_restricted" => "Combat actions are disabled for your character in this season.",
+        "skill_not_granted" => "Your selected classes do not grant this skill or spell.",
+        "invalid_operation_key" => "The server could not identify this action. Check the operation details.",
         "trading_restricted" => "Trading is disabled for one of these characters. Ask the season owner to check Trading permissions.",
         "trade_changed" => "The trade changed. Review the latest offer before accepting it.",
         "trade_busy" => "One of you already has a trade in progress. Finish or cancel it before starting another.",
@@ -59,6 +62,15 @@ public static class UserFeedback
         }
     };
 
+    public static string Action(CommandRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Activity)) return request.Activity;
+        var kind = request.Operation.Kind;
+        if (kind == CommandKind.Unknown) return $"{request.Method} {request.Path}";
+        var words = System.Text.RegularExpressions.Regex.Replace(kind.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+        return char.ToUpperInvariant(words[0]) + words[1..].ToLowerInvariant();
+    }
+
     public static string Success(CommandRequest request) => request.Operation.Kind switch
     {
         CommandKind.ActivateSeason => "Season activated. The previous season is archived.",
@@ -80,6 +92,10 @@ public static class UserFeedback
         CommandKind.AcceptOwnership => "Season ownership transferred.",
         CommandKind.CancelOwnership => "Ownership transfer cancelled.",
         CommandKind.PublishAnnouncement => "Announcement published.",
+        CommandKind.SaveStatusEffect => "Status effect saved.",
+        CommandKind.DeleteStatusEffect => "Status effect deleted.",
+        CommandKind.TestStatusEffect => "Status effect applied to your character.",
+        CommandKind.UseItem => "Item consumed.",
         CommandKind.CreateRecipe or CommandKind.EditRecipe or CommandKind.RetireRecipe => "Recipe saved.",
         CommandKind.CraftConsumables => "Items crafted and added to your inventory.",
         CommandKind.CreateWriting => "Written item created in your inventory.",

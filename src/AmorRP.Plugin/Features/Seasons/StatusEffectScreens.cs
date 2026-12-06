@@ -10,6 +10,7 @@ public sealed partial class SeasonsPanel
     private readonly BackgroundRefresh<StatusEffect[]> statusEffectRefresh = new(TimeSpan.FromSeconds(20));
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
+    private string statusTestResult = "";
     private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check"];
     private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks"];
 
@@ -20,6 +21,7 @@ public sealed partial class SeasonsPanel
         statusEffectRefresh.Reset();
         statusEffects = [];
         statusDraft = null;
+        statusTestResult = "";
     }
 
     private void ReadStatusEffects()
@@ -43,44 +45,66 @@ public sealed partial class SeasonsPanel
     {
         ReadStatusEffects();
         DrawRefreshState(statusEffectRefresh, "Status effects");
+        if (statusTestResult.Length > 0) Wrapped(statusTestResult);
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
         if (ImGui.Button("New status effect"))
             statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
-        foreach (var effect in statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
-            if (ImGui.Selectable(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
-                statusDraft = effect;
-
-        if (statusDraft is { } draft)
+        if (BeginModeratorEditor("StatusEffectEditor"))
         {
-            var latest = statusEffects.FirstOrDefault(effect => effect.Id == draft.Id);
-            var name = draft.Name;
-            var duration = draft.DurationSeconds;
-            var modifier = Math.Max(0, Array.IndexOf(StatusModifierIds, draft.Modifier));
-            var amount = draft.Amount == 0 ? 1 : draft.Amount;
-            var ability = Math.Max(0, Array.IndexOf(SkillAbilities, draft.Ability));
-            var moodle = draft.Moodle;
-            ImGui.InputText("Effect name", ref name, 321);
-            ImGui.InputInt("Duration (seconds)", ref duration);
-            duration = Math.Clamp(duration, 15, 86400);
-            ImGui.Combo("Modifier", ref modifier, StatusModifierLabels, StatusModifierLabels.Length);
-            if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
-            if (modifier != 0) ImGui.InputInt("Bonus or penalty", ref amount);
-            var validMoodle = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration);
-
-            statusDraft = draft with
+            foreach (var effect in statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
             {
-                Name = name, DurationSeconds = duration, Modifier = StatusModifierIds[modifier],
-                Amount = modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
-                Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = moodle
-            };
+                ImGui.PushID(effect.Id.ToString());
+                var path = StatusEffectsPath + "/" + effect.Id;
+                var etag = ETag("status-effect", effect.Id, effect.Revision);
+                if (ImGui.SmallButton("Delete"))
+                    Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Apply to self"))
+                {
+                    statusTestResult = "";
+                    Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the saved effect on your character for its configured duration.");
+                ImGui.SameLine();
+                if (ImGui.Selectable(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
+                    statusDraft = effect;
+                ImGui.PopID();
+            }
+            NextModeratorEditorColumn();
 
-            var stale = latest != null && latest.Revision != draft.Revision;
-            if (stale && ImGui.Button("Reload saved effect")) statusDraft = latest;
-            var invalid = PlainText.Error(name, 80) != null || !validMoodle || (modifier == 0 ? moodle == null : amount == 0);
-            ImGui.BeginDisabled(stale || invalid || statusDraft == latest);
-            if (statusDraft != null && ActionButton("Save status effect"))
-                Mutate("PUT", StatusEffectsPath + "/" + draft.Id, statusDraft);
-            ImGui.EndDisabled();
+            if (statusDraft is { } draft)
+            {
+                var latest = statusEffects.FirstOrDefault(effect => effect.Id == draft.Id);
+                var name = draft.Name;
+                var duration = draft.DurationSeconds;
+                var modifier = Math.Max(0, Array.IndexOf(StatusModifierIds, draft.Modifier));
+                var amount = draft.Amount == 0 ? 1 : draft.Amount;
+                var ability = Math.Max(0, Array.IndexOf(SkillAbilities, draft.Ability));
+                var moodle = draft.Moodle;
+                ImGui.InputText("Effect name", ref name, 321);
+                ImGui.InputInt("Duration (seconds)", ref duration);
+                duration = Math.Clamp(duration, 15, 86400);
+                ImGui.Combo("Modifier", ref modifier, StatusModifierLabels, StatusModifierLabels.Length);
+                if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
+                if (modifier != 0) ImGui.InputInt("Bonus or penalty", ref amount);
+                var validMoodle = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration);
+
+                statusDraft = draft with
+                {
+                    Name = name, DurationSeconds = duration, Modifier = StatusModifierIds[modifier],
+                    Amount = modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
+                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = moodle
+                };
+
+                var stale = latest != null && latest.Revision != draft.Revision;
+                if (stale && ImGui.Button("Reload saved effect")) statusDraft = latest;
+                var invalid = PlainText.Error(name, 80) != null || !validMoodle || (modifier == 0 ? moodle == null : amount == 0);
+                ImGui.BeginDisabled(stale || invalid || statusDraft == latest);
+                if (statusDraft != null && ActionButton("Save status effect"))
+                    Mutate("PUT", StatusEffectsPath + "/" + draft.Id, statusDraft);
+                ImGui.EndDisabled();
+            }
+            EndModeratorEditor();
         }
         ImGui.EndDisabled();
     }

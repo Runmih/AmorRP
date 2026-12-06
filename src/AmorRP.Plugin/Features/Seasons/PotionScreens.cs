@@ -104,7 +104,7 @@ public sealed partial class SeasonsPanel
             : cost > remaining ? $"Not enough points: {cost} needed, {remaining} remaining." : null;
         if (error != null) FieldNote("ProductionQuantity", error, "");
         ImGui.BeginDisabled(error != null);
-        if (ActionButton("Craft items##produceRecipeUnits")) Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, productionQuantity));
+        if (ActionButton("Craft items##produceRecipeUnits")) Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, productionQuantity), activity: $"Craft {recipe.Name}");
         ImGui.EndDisabled();
         ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable();
     }
@@ -119,7 +119,8 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(item.Holding.Available < 1 || (sendEmote && !CanPost(item.Definition!.Potion.UseMessage, destination)));
         if (ActionButton("Consume"))
             Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Holding.Id}/use",
-                new ConsumptionRequest(item.Holding.Version, sendEmote, sendEmote ? DestinationId(destination) : ""));
+                new ConsumptionRequest(item.Holding.Version, sendEmote, sendEmote ? DestinationId(destination) : ""),
+                activity: $"Consume {item.Holding.Name}");
         ImGui.EndDisabled();
     }
 

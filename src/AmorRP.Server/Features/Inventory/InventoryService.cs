@@ -178,6 +178,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         if (body is not HoldingChange && body is not HoldingDeletion) Quantity(quantity);
         ApiFault.Require(quantity <= holding.Quantity - holding.Reserved, 409, "insufficient_available_quantity", "Not enough unreserved items.");
         string? message = null;
+        StatusEffect? appliedStatus = null;
         if (body is ConsumptionRequest use)
         {
             var validChat = use.ChatConsent ? ItemText.Destination(use.Destination) : use.Destination == "";
@@ -188,14 +189,18 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             message = revision.UseMessage;
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);
-            if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect) await effects.ApplyAsync(communityId, actor, effect, ct);
+            if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect)
+            {
+                StatusEffectService.RequireApplied(await effects.ApplyAsync(communityId, actor, effect, ct));
+                appliedStatus = effect;
+            }
         }
         holding.Quantity -= quantity; holding.Version++;
         community.InventoryVersion++;
         var op = commands.New(h, scope, body, actor, communityId, body is ConsumptionRequest ? "potion.use" : body is InventoryRemoval || target != actor ? "inventory.remove" : "inventory.discard");
         op.SubjectCharacterId = target; op.Reason = removalReason; op.Summary = $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";
         object payload = body is ConsumptionRequest u
-            ? new ConsumptionResult(View(holding), message!, u.Destination, u.ChatConsent ? "client_action_required" : "none")
+            ? new ConsumptionResult(View(holding), message!, u.Destination, u.ChatConsent ? "client_action_required" : "none", appliedStatus)
             : View(holding);
         var result = await commands.SaveAsync(h, op, new CommandResult<object>(op.Id, payload), ct); await tx.CommitAsync(ct); return result;
     }

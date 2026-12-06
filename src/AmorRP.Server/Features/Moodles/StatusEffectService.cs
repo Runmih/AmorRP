@@ -19,6 +19,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             service.ReadAsync(h, seasonId, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/status-effects/{effectId}", (HttpContext h, Guid seasonId, Guid effectId, StatusEffect body, StatusEffectService service, CancellationToken ct) =>
             service.SaveAsync(h, seasonId, effectId, body, ct));
+        app.MapDelete("/api/v2/seasons/{seasonId}/status-effects/{effectId}", (HttpContext h, Guid seasonId, Guid effectId, StatusEffectService service, CancellationToken ct) =>
+            service.ChangeSavedAsync(h, seasonId, effectId, false, ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test", (HttpContext h, Guid seasonId, Guid effectId, StatusEffectService service, CancellationToken ct) =>
+            service.ChangeSavedAsync(h, seasonId, effectId, true, ct));
     }
 
     internal static StatusEffect? Decode(string? json) => json == null ? null : JsonSerializer.Deserialize<StatusEffect>(json);
@@ -30,7 +34,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         await seasons.RequireAsync(season, actor, ct);
         var latest = await db.StatusEffectRevisions.AsNoTracking().Where(row => row.CommunityId == season)
             .GroupBy(row => row.Id).Select(group => group.OrderByDescending(row => row.Revision).First()).ToArrayAsync(ct);
-        return Results.Json(latest.Select(row => Decode(row.EffectJson)!).OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase));
+        return Results.Json(latest.Where(row => !row.Retired).Select(row => Decode(row.EffectJson)!).OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase));
     }
 
     private async Task<IResult> SaveAsync(HttpContext http, Guid seasonId, Guid id, StatusEffect body, CancellationToken ct)
@@ -46,14 +50,16 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         ApiFault.Require(id != Guid.Empty && id == body.Id && PlainText.Error(body.Name, 80) == null &&
             body.DurationSeconds is >= 15 and <= 86400 && ValidModifier(body),
             422, "invalid_status_effect", "Enter a valid effect name, duration and modifier.");
-        var current = await db.StatusEffectRevisions.Where(row => row.CommunityId == seasonId && row.Id == id)
-            .MaxAsync(row => (int?)row.Revision, ct) ?? 0;
+        var previous = await LatestAsync(seasonId, id, ct);
+        var current = previous?.Revision ?? 0;
+        ApiFault.Require(previous?.Retired != true, 409, "status_effect_deleted", "This effect has been deleted.");
         ApiFault.Require(body.Revision == current, 409, "status_effect_changed", "Reload the status effect before saving.");
         if (current == 0)
         {
             var count = await db.StatusEffectRevisions.Where(row => row.CommunityId == seasonId)
-                .Select(row => row.Id).Distinct().CountAsync(ct);
-            ApiFault.Require(count < 256, 409, "status_library_full", "The season has reached its status effect limit.");
+                .GroupBy(row => row.Id).Select(group => group.OrderByDescending(row => row.Revision).First())
+                .ToArrayAsync(ct);
+            ApiFault.Require(count.Count(row => !row.Retired) < 256, 409, "status_library_full", "The season has reached its status effect limit.");
         }
         var visual = body.Moodle == null ? null : body.Moodle with { DurationSeconds = body.DurationSeconds };
         var updated = body with { Revision = current + 1, Name = body.Name.Trim(), Moodle = MoodleService.Decode(MoodleService.Encode(visual)) };
@@ -64,6 +70,47 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         await tx.CommitAsync(ct);
         return result;
     }
+
+    private Task<StatusEffectRevisionRow?> LatestAsync(Guid season, Guid id, CancellationToken ct) =>
+        db.StatusEffectRevisions.Where(row => row.CommunityId == season && row.Id == id)
+            .OrderByDescending(row => row.Revision).FirstOrDefaultAsync(ct);
+
+    private async Task<IResult> ChangeSavedAsync(HttpContext http, Guid seasonId, Guid id, bool test, CancellationToken ct)
+    {
+        var actor = (await sessions.GetAsync(http, ct)).CharacterId;
+        var scope = "character:" + actor;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await CommandStore.LockAsync(db, [scope, "season:" + seasonId], ct);
+        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        SeasonAccess.Owner(season, actor);
+        var replay = await commands.ReplayAsync(http, scope, null, ct);
+        if (replay != null) return commands.Replay(replay);
+        var row = await LatestAsync(seasonId, id, ct);
+        ApiFault.Require(row is { Retired: false }, 404, "unknown_status_effect", "Choose a saved status effect from this season.");
+        CommandStore.Match(http, CommandStore.ETag("status-effect", id, row!.Revision));
+        var effect = Decode(row.EffectJson)!;
+        var op = commands.New(http, scope, null, actor, seasonId, test ? "status_effect.test" : "status_effect.delete");
+        if (test)
+        {
+            ApiFault.Require(season.SeasonState == "active", 409, "status_effect_test_inactive", "Select the active season to test the effect.");
+            RequireApplied(await ApplyAsync(seasonId, actor, effect, ct));
+            op.SubjectCharacterId = actor;
+            op.Summary = $"Applied {effect.Name} to self for testing.";
+        }
+        else
+        {
+            // Keep the immutable revisions referenced by existing spells, recipes and grants.
+            row.Retired = true;
+            op.Summary = $"Deleted {effect.Name} from the status effect list.";
+        }
+        var result = await commands.SaveAsync(http, op, new CommandResult<StatusEffect>(op.Id, effect), ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    internal static void RequireApplied(bool applied) =>
+        ApiFault.Require(applied, 409, "different_status_revision_active",
+            "A different revision of this effect is already active. Wait for it to expire and try again.");
 
     private static bool ValidModifier(StatusEffect effect) => effect.Modifier switch
     {

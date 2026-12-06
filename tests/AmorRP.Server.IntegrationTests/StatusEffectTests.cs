@@ -33,7 +33,8 @@ public sealed partial class FoundationTests
         foreach (var (name, amount) in new[] { ("Inspired", 2), ("Blessed", 4), ("Shaken", -1), ("Cursed", -3) })
         {
             var id = Guid.NewGuid();
-            var draft = new StatusEffect(id, 0, name, 90, "check", amount, "STR", null);
+            var visual = name == "Inspired" ? new MoodleEffect("Inspired", "", 200001, 90, false) : null;
+            var draft = new StatusEffect(id, 0, name, 90, "check", amount, "STR", visual);
             using (var request = Request(HttpMethod.Put, statusPath + "/" + id, draft))
             using (var denied = await target.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
             var effect = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath + "/" + id, draft);
@@ -70,7 +71,9 @@ public sealed partial class FoundationTests
         Assert.Equal(roll.Die + roll.Modifier + 1, roll.Total);
         var other = await Command<CombatRoll>(target, HttpMethod.Post, root + "/combat/checks", new CombatCheck("DEX"));
         Assert.Equal(0, other.StatusModifier);
-        Assert.Empty((await target.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+        var targetMoodle = Assert.Single((await target.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+        Assert.Equal("Inspired", targetMoodle.Effect.Name);
+        Assert.Empty((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
     }
 
     [Fact]
@@ -83,6 +86,8 @@ public sealed partial class FoundationTests
         var actor = (await Login(client, "21922")).Character.Id;
         var season = await Create(client);
         var recipe = await Recipe(client, season);
+        var made = await Command<ProductionResult>(client, HttpMethod.Post, $"/api/v2/seasons/{season.Id}/inventory/potions",
+            new PotionCreate(recipe.Id, recipe.Revision, 1));
         var grantId = Guid.NewGuid();
         var expires = DateTimeOffset.FromUnixTimeSeconds(clock.UtcNow.ToUnixTimeSeconds()).AddMinutes(3);
         const string oldPayload = """{"Name":"Old warmth","Description":"Warm","IconId":200001,"DurationSeconds":300,"Debuff":false}""";
@@ -104,5 +109,58 @@ public sealed partial class FoundationTests
         Assert.Equal(grantId, active.Id);
         Assert.Equal(expires, active.ExpiresAt);
         Assert.Equal(status.Moodle, active.Effect);
+        var consumed = await Command<ConsumptionResult>(client, HttpMethod.Post, root + $"/inventory/{made.Holding.Id}/use",
+            new ConsumptionRequest(made.Holding.Version, false, ""));
+        Assert.Equal(status, consumed.AppliedStatus);
+    }
+
+    [Fact]
+    public async Task Self_test_uses_the_saved_effect_and_stale_potions_keep_their_dose()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "21923");
+        var season = await Create(owner);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var id = Guid.NewGuid();
+        var statusPath = root + "/status-effects/" + id;
+        var first = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath,
+            new StatusEffect(id, 0, "Warmth", 120, "display", 0, null, new("Warmth", "", 200001, 120, false)));
+        var baseRecipe = await Recipe(owner, season, cost: 1);
+        var recipe = await Command<Definition>(owner, HttpMethod.Patch, root + $"/item-definitions/{baseRecipe.Id}",
+            new DefinitionWrite("potion", "Warmth potion", baseRecipe.CategoryId, "", true, new(1, "drinks a warmth potion."),
+                StatusEffect: first.Reference(), MaxStackSize: 2), $"\"definition:{baseRecipe.Id:N}:1\"");
+        await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, 5));
+        var inventory = (await owner.GetFromJsonAsync<HoldingPage>(root + "/inventory?typeId=potion", ct))!.Items;
+        Assert.Equal(new[] { 1, 2, 2 }, inventory.Select(stack => stack.Quantity).Order());
+        var usedFirst = await Command<ConsumptionResult>(owner, HttpMethod.Post, root + $"/inventory/{inventory[0].Id}/use",
+            new ConsumptionRequest(inventory[0].Version, false, ""));
+        Assert.Equal(first, usedFirst.AppliedStatus);
+        var stack = inventory[1];
+        var latest = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath,
+            first with { Moodle = first.Moodle! with { Name = "New warmth" } });
+        var etag = $"\"status-effect:{id:N}:{latest.Revision}\"";
+        using var player = factory.CreateClient();
+        await Login(player, "21924");
+        using (var denied = Request(HttpMethod.Post, statusPath + "/self-test", etag: etag))
+        using (var result = await player.SendAsync(denied, ct)) Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var sameCharacter = Request(HttpMethod.Post, statusPath + "/self-test", etag: etag))
+        using (var conflict = await owner.SendAsync(sameCharacter, ct)) Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        clock.UtcNow = clock.UtcNow.AddSeconds(first.DurationSeconds + 1);
+        var test = await Command<StatusEffect>(owner, HttpMethod.Post, statusPath + "/self-test", etag: etag);
+        Assert.Equal(latest, test);
+        var grant = Assert.Single((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+        Assert.Equal(test.Moodle, grant.Effect);
+        using var use = Request(HttpMethod.Post, root + $"/inventory/{stack.Id}/use", new ConsumptionRequest(stack.Version, false, ""));
+        using var blocked = await owner.SendAsync(use, ct);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var unchanged = (await owner.GetFromJsonAsync<HoldingDetails>(root + $"/inventory/{stack.Id}", ct))!.Holding;
+        Assert.Equal(stack, unchanged);
+        await Command<StatusEffect>(owner, HttpMethod.Delete, statusPath, etag: etag);
+        Assert.Empty((await owner.GetFromJsonAsync<StatusEffect[]>(root + "/status-effects", ct))!);
+        var pinned = (await owner.GetFromJsonAsync<Definition>(root + $"/item-definitions/{recipe.Id}", ct))!;
+        Assert.Equal(first, pinned.StatusEffect);
     }
 }

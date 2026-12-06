@@ -229,10 +229,12 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         saved.ProtectedTokens = SavedSession.Protect(tokens); saved.PendingRefreshKey = null; save();
         status = "Character login saved. Loading seasons…"; refreshNeeded = true;
     }
+    private string foregroundActivity = "";
+
     private void Start(Func<CancellationToken, Task<Action>> run, string message)
     {
         if (requests.StartForeground(run) == null) { if (reads.Count >= 4) reads.Clear(); reads.Enqueue((run, message)); return; }
-        status = message;
+        status = foregroundActivity = message;
     }
     private void PumpForeground()
     {
@@ -278,10 +280,16 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             }
             nextRefresh = DateTimeOffset.UtcNow.AddMinutes(1);
             status = failure is FoundationApiException or InvalidOperationException ? failure.Message : "Could not reach Amor RP. Your changes have been kept; check the action result before trying again.";
-            if (currentCommand == null && session != null) { connectionError = status; connectionDiagnostic = UserFeedback.Details(failure); }
+            if (currentCommand == null && session != null)
+            {
+                connectionError = foregroundActivity.TrimEnd('…', '.') + " · " + status;
+                connectionDiagnostic = UserFeedback.Details(failure);
+            }
             if (currentCommand != null)
             {
-                actionResult = status;
+                var failedRequest = currentCommand.Read();
+                actionResult = $"{UserFeedback.Action(failedRequest)} failed. {status}";
+                if (feedback.Latest("action") is { } entry) entry.IsError = true;
                 switch (currentCommand.Read().Operation.Handler)
                 {
                     case CommandHandler.Member when currentCommand.Read().Operation.Kind == CommandKind.EditMemberDescription:
@@ -314,10 +322,10 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             currentCommand = null;
         }
     }
-    private void Mutate(string method, string path, object? body, string? etag = null, bool signOut = false)
+    private void Mutate(string method, string path, object? body, string? etag = null, bool signOut = false, string? activity = null)
     {
         if (session == null || origin == null || WriteBlocked) return;
-        var command = new CommandRequest(method, path, body == null ? null : JsonSerializer.Serialize(body, FoundationClient.Json), etag);
+        var command = new CommandRequest(method, path, body == null ? null : JsonSerializer.Serialize(body, FoundationClient.Json), etag, Activity: activity);
         if (!SeasonSelection.CanSubmit(community, command)) return;
         requests.ChangeData();
         var pending = new PendingCommand { Origin = origin.AbsoluteUri, CharacterId = session.Character.Id, Key = Guid.CreateVersion7(), ProtectedRequest = PendingCommand.Protect(command) };
@@ -330,12 +338,17 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         Start(async ct => {
             var response = await client.CommandWithMetadataAsync(origin!, wireRequest, pending.Key, token, ct);
             return () => {
-                configuration.PendingCommands.Remove(pending); save(); status = UserFeedback.Success(request); actionResult = status; actionDiagnostic = "Operation key: " + pending.Key;
+                configuration.PendingCommands.Remove(pending);
+                save();
+                status = UserFeedback.Success(request);
+                feedback.Clear("action");
                 ApplyCommandSuccess(request, response, recovering);
+                if (feedback.Latest("action") == null) actionResult = $"{UserFeedback.Action(request)} · {status}";
+                actionDiagnostic = "Operation key: " + pending.Key;
                 if (signOut || request.Operation.Handler == CommandHandler.SignOut) { ForgetCurrent(); status = "This device session was revoked. Sign in to reconnect."; }
                 else { requests.ChangeData(); RefreshAffected(request); }
             };
-        }, "Saving action…");
+        }, UserFeedback.Action(request) + "…");
     }
     private void Refresh()
     {

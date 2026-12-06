@@ -557,6 +557,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("GearJson")
                         .HasColumnType("text");
 
+                    b.Property<int?>("MaxStackSize")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1136,8 +1139,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CommunityId", "DefinitionId", "DefinitionRevision");
 
-                    b.HasIndex("CommunityId", "CharacterId", "DefinitionId", "DefinitionRevision")
-                        .IsUnique();
+                    b.HasIndex("CommunityId", "CharacterId", "DefinitionId", "DefinitionRevision");
 
                     b.ToTable("holdings", null, t =>
                         {
@@ -1942,6 +1944,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("EffectJson")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("Retired")
+                        .HasColumnType("boolean");
 
                     b.HasKey("CommunityId", "Id", "Revision");
 

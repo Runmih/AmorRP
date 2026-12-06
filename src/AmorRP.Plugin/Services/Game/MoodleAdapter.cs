@@ -18,12 +18,12 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
     private const string StatusGate = "Moodles.GetStatusManagerInfoByPlayerV2";
     private const string ApplyGate = "Moodles.AddOrUpdateMoodleByDataByPlayerV2";
     private const string RemoveGate = "Moodles.RemoveMoodlesByPlayerV2";
-    private readonly Dictionary<Guid, (MoodleGrant Grant, DateTimeOffset RefreshAt, string Outcome)> attempts = [];
+    private readonly Dictionary<Guid, (MoodleGrant Grant, DateTimeOffset RefreshAt, string Outcome, bool Verified)> attempts = [];
     private string? characterScope, lastAvailability, lastReadError, lastRemoval;
     private DateTimeOffset nextProbe;
     private bool ready;
 
-    public bool IsReady(string scope, DateTimeOffset now, Action<string, string> report)
+    public bool IsReady(string scope, DateTimeOffset now, Action<string, string, bool> report)
     {
         if (characterScope != scope)
         {
@@ -39,13 +39,13 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         {
             if (objects.LocalPlayer == null)
             {
-                ReportChange(ref lastAvailability, "Moodles check skipped. The local character is unavailable.", "", report);
+                ReportChange(ref lastAvailability, "Moodles check skipped. The local character is unavailable.", "", report, false);
                 return false;
             }
             var version = plugin.GetIpcSubscriber<int>(VersionGate).InvokeFunc();
             ready = version == 4;
             ReportChange(ref lastAvailability, ready ? "Moodles IPC is ready." : "Moodles IPC version is unsupported.",
-                $"{VersionGate} returned {version}. Amor RP expects 4.", report);
+                $"{VersionGate} returned {version}. Amor RP expects 4.", report, !ready);
         }
         catch (IpcNotReadyError error)
         {
@@ -58,15 +58,18 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         return ready;
     }
 
-    public void Reconcile(string playerName, string world, MoodleGrants grants, DateTimeOffset now, Action<string, string> report)
+    public void Reconcile(string playerName, string world, string worldId, MoodleGrants grants, DateTimeOffset now, Action<string, string, bool> report)
     {
         IPlayerCharacter player;
         List<MoodleStatus> statuses;
         try
         {
-            if (objects.LocalPlayer is not IPlayerCharacter local || local.Name.TextValue != playerName)
+            if (objects.LocalPlayer is not IPlayerCharacter local) return;
+            if (!string.Equals(local.Name.TextValue.Trim(), playerName.Trim(), StringComparison.OrdinalIgnoreCase)
+                || (uint.TryParse(worldId, out var homeWorld) && local.HomeWorld.RowId != homeWorld))
             {
-                ReportChange(ref lastReadError, "Moodles attempt skipped. The local character does not match the Amor RP session.", "", report);
+                ReportChange(ref lastReadError, "Moodles skipped the effects because your playable character differs from your Amor RP login.",
+                    $"In game: {local.Name.TextValue} (home world ID {local.HomeWorld.RowId}). Amor RP: {playerName}@{world} (ID {worldId}). Sign into Amor RP on the character receiving the effect.", report);
                 return;
             }
             player = local;
@@ -93,15 +96,15 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             if (remaining < TimeSpan.FromSeconds(1)) continue;
             var existed = statuses.Any(status => status.Id == grant.Id);
             var previous = attempts.GetValueOrDefault(grant.Id);
-            if (previous.Grant == grant && (now < previous.RefreshAt || (grant.ExpiresAt != null && existed))) continue;
+            if (previous.Grant == grant && (now < previous.RefreshAt || (grant.ExpiresAt != null && existed && previous.Verified))) continue;
 
             MoodleStatus data = (2, grant.Id, effect.IconId, effect.Name, effect.Description, "",
                 (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, 1, 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
-            var (outcome, details) = TryApply(player, data, existed);
+            var (outcome, details, verified) = TryApply(player, data, existed);
             if (previous.Grant != grant || previous.Outcome != outcome)
-                report($"{effect.Name} · {outcome}", details);
+                report($"{effect.Name} · {outcome}", details, !verified);
             var retry = grant.ExpiresAt == null ? remaining.TotalSeconds / 2 : 5;
-            attempts[grant.Id] = (grant, now.AddSeconds(retry), outcome);
+            attempts[grant.Id] = (grant, now.AddSeconds(retry), outcome, verified);
         }
     }
 
@@ -109,7 +112,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         plugin.GetIpcSubscriber<IPlayerCharacter, List<MoodleStatus>>(StatusGate).InvokeFunc(player)
         ?? throw new InvalidOperationException("Moodles returned a null status list.");
 
-    private (string Outcome, string Details) TryApply(IPlayerCharacter player, MoodleStatus data, bool existed)
+    private (string Outcome, string Details, bool Verified) TryApply(IPlayerCharacter player, MoodleStatus data, bool existed)
     {
         try
         {
@@ -117,7 +120,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         }
         catch (Exception error)
         {
-            return ("Moodles apply failed", $"{ApplyGate}: {ErrorDetails(error)}");
+            return ("Moodles apply failed", $"{ApplyGate}: {ErrorDetails(error)}", false);
         }
 
         var submitted = $"{ApplyGate} completed without a return value.";
@@ -125,17 +128,20 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         {
             var match = ReadStatuses(player).FirstOrDefault(status => status.Id == data.Id);
             if (match.Id == Guid.Empty)
-                return ("Moodles did not list the effect", $"{submitted}\n{StatusGate} returned no matching effect. This IPC provides no rejection reason. Check /xllog for Moodles [IPC] messages.");
+                return ("Moodles did not list the effect", $"{submitted}\n{StatusGate} returned no matching effect. This IPC provides no rejection reason. Check Moodles settings and /xllog for Moodles [IPC] messages.", false);
+            if (match.Icon != data.Icon || match.Title != data.Title)
+                return ("Moodles still lists an older version of the effect",
+                    $"{submitted} Expected {data.Title} (icon {data.Icon}), but found {match.Title} (icon {match.Icon}).", false);
             var outcome = existed ? "Moodles still lists the effect after the refresh request" : "Moodles lists the effect after application";
-            return (outcome, $"{submitted}\n{StatusGate} returned the matching effect with icon {match.Icon}, stacks {match.Stacks} and duration {match.DurationMilliseconds} ms.");
+            return (outcome, $"{submitted}\n{StatusGate} returned the matching effect with icon {match.Icon}, stacks {match.Stacks} and duration value {match.DurationMilliseconds}.", true);
         }
         catch (Exception error)
         {
-            return ("Moodles effect could not be verified", $"{submitted}\n{StatusGate}: {ErrorDetails(error)}");
+            return ("Moodles effect could not be verified", $"{submitted}\n{StatusGate}: {ErrorDetails(error)}", false);
         }
     }
 
-    private void TryRemove(IPlayerCharacter player, List<Guid> ids, Action<string, string> report)
+    private void TryRemove(IPlayerCharacter player, List<Guid> ids, Action<string, string, bool> report)
     {
         try
         {
@@ -151,7 +157,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         {
             var stillPresent = ReadStatuses(player).Count(status => ids.Contains(status.Id));
             ReportChange(ref lastRemoval, stillPresent == 0 ? "Moodles no longer lists the cleared effects." : "Moodles still lists effects after removal.",
-                $"{submitted}\n{StatusGate} returned {stillPresent} matching effect(s).", report);
+                $"{submitted}\n{StatusGate} returned {stillPresent} matching effect(s).", report, stillPresent != 0);
         }
         catch (Exception error)
         {
@@ -159,12 +165,12 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         }
     }
 
-    private static void ReportChange(ref string? last, string summary, string details, Action<string, string> report)
+    private static void ReportChange(ref string? last, string summary, string details, Action<string, string, bool> report, bool isError = true)
     {
         var entry = summary + "\n" + details;
         if (last == entry) return;
         last = entry;
-        report(summary, details);
+        report(summary, details, isError);
     }
 
     private static string ErrorDetails(Exception error)

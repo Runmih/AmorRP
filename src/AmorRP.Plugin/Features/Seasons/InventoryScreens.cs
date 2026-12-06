@@ -230,7 +230,7 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(error != null);
         if (ActionButton("Confirm") && item != null)
         {
-            Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/discard", new DiscardRequest(discardQuantity, item.Version));
+            Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/discard", new DiscardRequest(discardQuantity, item.Version), activity: $"Discard {item.Name}");
             ImGui.CloseCurrentPopup();
         }
         ImGui.EndDisabled();
@@ -302,13 +302,17 @@ public sealed partial class SeasonsPanel
         }
         if (consumption == null) return;
         combatRefresh.Invalidate();
-        actionResult = "Item consumed.";
+        var consumed = $"Consumed {consumption.Holding.Name}.";
+        actionResult = consumption.AppliedStatus is { } effect
+            ? consumed + $" Applied {effect.Name} on the server. " + (effect.Moodle == null ? "This effect has no Moodle configured." : "Waiting for Moodles to display it.")
+            : consumed + " This item revision has no status effect.";
+        if (consumption.AppliedStatus != null) moodleRefresh.Invalidate();
         if (consumption.Destination.Length == 0) return;
         var channel = DestinationIndex(consumption.Destination);
         var submitted = !recovering && !response.Replayed && CanPost(consumption.Message, channel);
         if (submitted) lastPost = DateTimeOffset.UtcNow;
-        actionResult = submitted && GameChatSender.Send(consumption.Message, channel, ChatLimit)
-            ? "Item consumed. Message submitted to the chosen game channel; delivery is not confirmed."
-            : "Item consumed. The chat message was not submitted.";
+        if (!(submitted && GameChatSender.Send(consumption.Message, channel, ChatLimit)) && !recovering && !response.Replayed)
+            feedback.AddHistory("Chat", $"Consume {consumption.Holding.Name} · The game chat message could not be sent.",
+                DateTimeOffset.UtcNow, isError: true);
     }
 }

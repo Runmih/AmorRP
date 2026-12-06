@@ -144,7 +144,8 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(!allowed || (needsTarget && target == null));
         var hint = needsTarget && target == null && allowed ? "\nSelect an active season player." : "";
         if (CombatIcon(SkillIcon(skill.Icon), skill.Name + hint, skill.Id.ToString("N"), size))
-            Mutate("POST", CombatPath + "/skill-uses", new SkillUse(skill.Id, sheet.SkillLibraryVersion, target?.Character.Id, CombatDestination()));
+            Mutate("POST", CombatPath + "/skill-uses", new SkillUse(skill.Id, sheet.SkillLibraryVersion, target?.Character.Id, CombatDestination()),
+                activity: $"Use {skill.Name} on {target?.Character.DisplayName ?? session?.Character.DisplayName ?? "yourself"}");
         ImGui.EndDisabled();
     }
 
@@ -169,7 +170,8 @@ public sealed partial class SeasonsPanel
         }
         ImGui.BeginDisabled(reason != null);
         if (CombatIcon(FontAwesomeIcon.Khanda, reason ?? $"Attack {member!.Character.DisplayName}", AttackAction, size) && member != null)
-            Mutate("POST", CombatPath + "/attacks", new CombatAttack(member.Character.Id, CombatDestination()));
+            Mutate("POST", CombatPath + "/attacks", new CombatAttack(member.Character.Id, CombatDestination()),
+                activity: $"Attack {member.Character.DisplayName}");
         ImGui.EndDisabled();
     }
 

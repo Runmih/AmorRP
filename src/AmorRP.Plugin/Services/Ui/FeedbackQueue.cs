@@ -19,9 +19,9 @@ internal sealed class FeedbackQueue
         messages.Add(AddHistory(origin, text, now));
     }
 
-    public Message AddHistory(string origin, string text, DateTimeOffset now, string details = "")
+    public Message AddHistory(string origin, string text, DateTimeOffset now, string details = "", bool isError = false)
     {
-        var message = new Message(++nextId, origin, text, now) { Details = details };
+        var message = new Message(++nextId, origin, text, now) { Details = details, IsError = isError };
         if (history.Count == 100) history.RemoveAt(0);
         history.Add(message);
         return message;
@@ -45,6 +45,7 @@ internal sealed class FeedbackQueue
         public DateTimeOffset CreatedAt { get; } = now;
         public string Origin { get; } = origin;
         public string Text { get; set; } = text;
+        public bool IsError { get; set; }
         public string Details { get; set; } = "";
         public TimeSpan Remaining { get; set; } = Lifetime;
         public DateTimeOffset UpdatedAt { get; set; } = now;

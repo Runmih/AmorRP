@@ -103,9 +103,9 @@ public sealed partial class SeasonsPanel
     {
         if (ImGui.BeginTabBar("CompanionItemFamilies", ImGuiTabBarFlags.FittingPolicyScroll))
         {
-            foreach (var section in Enum.GetValues<InventoryCompanionSection>().Where(section => section is InventoryCompanionSection.All or InventoryCompanionSection.Consumables or InventoryCompanionSection.Equipment))
+            foreach (var section in Enum.GetValues<InventoryCompanionSection>().Where(section => section is InventoryCompanionSection.All or InventoryCompanionSection.Consumables or InventoryCompanionSection.Equipment or InventoryCompanionSection.Alchemy))
             {
-                if (!ImGui.BeginTabItem(section.ToString())) continue;
+                if (!ImGui.BeginTabItem(section == InventoryCompanionSection.Alchemy ? "Potions###Alchemy" : section.ToString())) continue;
                 if (companionQuery.Section != section)
                 { companionQuery.Section = section; companionQuery.Type = ""; ApplyCompanionFilters(); }
                 ImGui.EndTabItem();
@@ -139,7 +139,8 @@ public sealed partial class SeasonsPanel
         var available = ImGui.GetContentRegionAvail().Y;
         var listHeight = companionSelection.HasValue ? Math.Max(ImGui.GetFrameHeight() * 2, available * .48f) : 0;
         ImGui.BeginChild("CompanionItemList", new(0, listHeight), true);
-        if (ImGui.BeginTable("CompanionHoldings", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+        if (companionQuery.Section == InventoryCompanionSection.Alchemy) DrawPotionSlots();
+        else if (ImGui.BeginTable("CompanionHoldings", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
         {
             ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthFixed);
@@ -150,9 +151,7 @@ public sealed partial class SeasonsPanel
                 ImGui.PushID(item.Id.ToString()); ImGui.TableNextRow(); ImGui.TableNextColumn();
                 if (ImGui.Selectable(item.Name + "###CompanionHolding", companionSelection == item.Id, ImGuiSelectableFlags.SpanAllColumns))
                 {
-                    companionSelection = companionSelection == item.Id ? null : item.Id;
-                    companionDetails = null;
-                    companionInventoryRefresh.Invalidate();
+                    SelectCompanionHolding(item.Id);
                 }
                 ImGui.TableNextColumn(); DrawItemTypeIcon(item.TypeId); ImGui.SameLine(); ImGui.TextUnformatted(TypeName(item.TypeId));
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(item.Available.ToString("N0"));
@@ -175,6 +174,33 @@ public sealed partial class SeasonsPanel
             ImGui.EndChild();
         }
         DrawDiscardDialog(companionDetails?.Holding, openDiscard);
+    }
+
+    private void DrawPotionSlots()
+    {
+        var cell = ImGui.GetFrameHeight() * 1.65f;
+        var columns = TradeColumns(cell);
+        for (var i = 0; i < companionHoldings.Items.Length; i++)
+        {
+            var stack = companionHoldings.Items[i];
+            StartTradeCell(i, columns);
+            ImGui.PushID(stack.Id.ToString());
+            var selected = companionSelection == stack.Id;
+            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, InventoryGold * new Vector4(.55f, .55f, .55f, 1));
+            if (DrawItemSlot(stack.TypeId, stack.Available, "###PotionSlot")) SelectCompanionHolding(stack.Id);
+            if (selected) ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{stack.Name}\nAvailable doses: {stack.Available}");
+            ImGui.PopID();
+        }
+        DrawEmptyTradeCells(companionHoldings.Items.Length, 20, columns, cell);
+    }
+
+    private void SelectCompanionHolding(Guid id)
+    {
+        companionSelection = companionSelection == id ? null : id;
+        companionDetails = null;
+        companionInventoryRefresh.Invalidate();
     }
 
     private void LoadMoreCompanionItems()

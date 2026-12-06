@@ -110,6 +110,9 @@ public sealed partial class CombatService
             var statusEffect = applied ? await effects.FindAsync(id, skill.StatusEffect, ct) : null;
             var appliedStatus = statusEffect != null && await effects.ApplyAsync(id, targetMember.CharacterId, statusEffect, ct)
                 ? statusEffect.Name : null;
+            var statusFailure = statusEffect != null && appliedStatus == null
+                ? $"A different revision of {statusEffect.Name} is already active."
+                : null;
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == targetMember.CharacterId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
             operation.SubjectCharacterId = targetMember.CharacterId;
@@ -117,7 +120,7 @@ public sealed partial class CombatService
             var outcome = skill.Effect == "status" ? appliedStatus ?? "no effect" : applied ? $"{actual} {skill.Effect}" : "no effect";
             operation.Summary = $"Used {skill.Name} on {names[targetMember.CharacterId]}: {outcome}.";
             return new SkillResult(skill.Name, names[member.CharacterId], names[targetMember.CharacterId], skill.Effect,
-                applied, roll, difficulty, rolled, modifier, actual, target.HitPoints, stayedStanding, appliedStatus);
+                applied, roll, difficulty, rolled, modifier, actual, target.HitPoints, stayedStanding, appliedStatus, statusFailure, statusEffect?.Moodle != null && appliedStatus != null);
         }, ct);
 
     private bool ApplyDamage(CommunityRow season, MembershipRow member, CombatSheetRow sheet, int damage)

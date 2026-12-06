@@ -12,7 +12,7 @@ namespace AmorRP.Server.Features.Trading;
 
 public sealed partial class TradeService(AmorDbContext db, SessionAccess sessions, SeasonAccess communities,
     CommandStore commands, TradeReservations reservations, PageCursor pages, TimeProvider time,
-    IOptions<ServicePolicyOptions> policy, AmorRP.Server.Features.Billing.DebtSettlement settlement)
+    IOptions<ServicePolicyOptions> policy, AmorRP.Server.Features.Billing.DebtSettlement settlement, AmorRP.Server.Features.Inventory.InventoryDelivery delivery)
 {
     public async Task<IResult> ReadAsync(HttpContext h, Guid communityId, Guid? id, CancellationToken ct)
     {

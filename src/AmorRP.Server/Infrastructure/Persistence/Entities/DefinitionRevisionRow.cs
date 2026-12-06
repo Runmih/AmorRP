@@ -3,6 +3,7 @@ namespace AmorRP.Server.Infrastructure.Persistence;
 public sealed class DefinitionRevisionRow
 {
     public string? GearJson { get; set; }
+    public int? MaxStackSize { get; set; }
     public int StatPoints { get; set; }
     public string? StatusEffectJson { get; set; }
     public Guid CommunityId { get; set; }

@@ -83,31 +83,51 @@ public sealed partial class SeasonsPanel
         if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, new SkillLibrary(saved.Version, draft));
         ImGui.EndDisabled();
 
-        foreach (var skill in draft)
-            if (ImGui.Selectable(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
-                editingSkill = skill.Id;
-
-        var index = Array.FindIndex(draft, skill => skill.Id == editingSkill);
-        if (index >= 0)
+        if (BeginModeratorEditor("SkillEditor"))
         {
-            var edited = DrawSkillFields(draft[index]);
-            ImGui.Spacing();
-            var inUse = classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(edited.Id) == true) == true;
-            ImGui.BeginDisabled(inUse);
-            var remove = ImGui.Button("Remove ability");
-            if (inUse && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Remove this ability from its classes first.");
-            ImGui.EndDisabled();
-            if (remove)
+            if (ImGui.BeginTable("AbilityList", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
             {
-                draft = draft.Where(skill => skill.Id != edited.Id).ToArray();
-                editingSkill = null;
+                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn("##Actions", ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableHeadersRow();
+                foreach (var skill in draft)
+                {
+                    ImGui.PushID(skill.Id.ToString());
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    if (ImGui.Selectable(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
+                        editingSkill = skill.Id;
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(skill.Kind == "spell" ? "Spell" : "Skill");
+                    ImGui.TableNextColumn();
+                    var inUse = classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(skill.Id) == true) == true;
+                    ImGui.BeginDisabled(inUse);
+                    if (ImGui.SmallButton("Delete"))
+                    {
+                        draft = draft.Where(row => row.Id != skill.Id).ToArray();
+                        if (editingSkill == skill.Id) editingSkill = null;
+                    }
+                    if (inUse && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip("Remove this ability from its classes first.");
+                    ImGui.EndDisabled();
+                    ImGui.PopID();
+                }
+                ImGui.EndTable();
             }
-            else if (edited != draft[index])
+
+            NextModeratorEditorColumn();
+            var index = Array.FindIndex(draft, skill => skill.Id == editingSkill);
+            if (index >= 0)
             {
-                draft = draft.ToArray();
-                draft[index] = edited;
+                var edited = DrawSkillFields(draft[index]);
+                if (edited != draft[index])
+                {
+                    draft = draft.ToArray();
+                    draft[index] = edited;
+                }
             }
+            EndModeratorEditor();
         }
         skillDraft = draft;
         ImGui.EndDisabled();

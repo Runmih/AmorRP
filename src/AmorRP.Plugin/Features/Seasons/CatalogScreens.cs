@@ -16,6 +16,7 @@ public sealed partial class SeasonsPanel
     private StatusEffectReference? recipeStatus;
     private StatusEffect? pinnedRecipeStatus;
     private int recipeStatPoints;
+    private int recipeStackSize = 99;
     private string[] RecipeTypes => CraftingTypes.Types(recipeDiscipline);
     private string RecipeType => RecipeTypes[Math.Clamp(definitionType, 0, RecipeTypes.Length - 1)];
     private void SetRecipeMode(CraftingDiscipline discipline)
@@ -34,13 +35,14 @@ public sealed partial class SeasonsPanel
         recipeStatus = pinnedRecipeStatus?.Reference();
         recipeGear = recipe.Gear;
         recipeStatPoints = recipe.StatPoints;
+        recipeStackSize = recipe.MaxStackSize ?? 99;
         definitionType = Math.Max(0, Array.IndexOf(RecipeTypes, recipe.TypeId));
         definitionEditId = recipe.Id; definitionEditRevision = recipe.Revision; definitionName = recipe.Name;
         definitionDescription = recipe.Description; definitionMessage = recipe.Potion.UseMessage; definitionCost = recipe.Potion.CreationCost; definitionEnabled = recipe.Enabled;
         definitionCategory = Math.Max(0, Array.FindIndex(categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray(), x => x.Id == recipe.CategoryId));
     }
     private void NewRecipe()
-    { recipeGear = null; recipeStatPoints = 0; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
+    { recipeGear = null; recipeStackSize = 99; recipeStatPoints = 0; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
     private string RecipeAccessLabel(Guid? groupId) => groupId is { } id
         ? communityGroups.FirstOrDefault(group => group.Id == id)?.Name ?? "Group"
         : "Global";
@@ -99,7 +101,7 @@ public sealed partial class SeasonsPanel
                 else if (ActionButton(recipe.Enabled ? "Enabled##RecipeStatus" : "Disabled##RecipeStatus"))
                 {
                     var body = new DefinitionWrite(recipe.TypeId, recipe.Name, recipe.CategoryId, recipe.Description,
-                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, recipe.StatPoints);
+                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, recipe.StatPoints, recipe.MaxStackSize);
                     Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{recipe.Id}", body,
                         ETag("definition", recipe.Id, recipe.Revision));
                     if (definitionEditId == recipe.Id) definitionEnabled = body.Enabled;
@@ -164,6 +166,8 @@ public sealed partial class SeasonsPanel
                     recipeStatPoints = Math.Clamp(recipeStatPoints, 1, 10);
             }
         }
+        if (CraftingTypes.Alchemy.Contains(RecipeType) && ImGui.InputInt("Max stack size", ref recipeStackSize))
+            recipeStackSize = Math.Clamp(recipeStackSize, 1, 9999);
         FieldLabel($"{recipeDiscipline} points per unit"); ImGui.InputInt("##RecipeCost", ref definitionCost);
         var costValid = definitionCost > 0;
         FieldNote("RecipeCost", costValid ? null : "Enter a positive whole-point cost.", "Each authorized character spends their own weekly points to create copies.");
@@ -175,7 +179,7 @@ public sealed partial class SeasonsPanel
         if (ActionButton(definitionEditId == null ? "Define recipe" : "Save recipe revision"))
         {
             var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,
-                isGear ? null : recipeStatus, recipeGear, recipeStatPoints);
+                isGear ? null : recipeStatus, recipeGear, recipeStatPoints, CraftingTypes.Alchemy.Contains(RecipeType) ? recipeStackSize : null);
             if (definitionEditId.HasValue) Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{definitionEditId}", body, ETag("definition", definitionEditId.Value, definitionEditRevision ?? 0));
             else Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions", body);
         }

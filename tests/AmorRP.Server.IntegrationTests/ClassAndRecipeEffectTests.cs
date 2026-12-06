@@ -157,7 +157,10 @@ public sealed partial class FoundationTests
         Assert.Equal(baseline + 2, (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
         clock.UtcNow = clock.UtcNow.AddSeconds(10);
         var newPath = root + $"/inventory/{newPotion.Id}/use";
-        var newUsed = await Command<ConsumptionResult>(owner, HttpMethod.Post, newPath, new ConsumptionRequest(newPotion.Version, false, ""));
+        using (var req = Request(HttpMethod.Post, newPath, new ConsumptionRequest(newPotion.Version, false, "")))
+        using (var conflict = await owner.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var untouched = (await owner.GetFromJsonAsync<HoldingDetails>(root + $"/inventory/{newPotion.Id}", ct))!.Holding;
+        Assert.Equal(newPotion, untouched);
         Assert.Equal(first, Assert.Single((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active));
         Assert.Equal(baseline + 2, (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
         var key = Guid.CreateVersion7(clock.UtcNow);
@@ -174,7 +177,7 @@ public sealed partial class FoundationTests
         clock.UtcNow = clock.UtcNow.AddSeconds(16);
         Assert.Empty((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
         Assert.Equal(baseline, (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
-        await Command<ConsumptionResult>(owner, HttpMethod.Post, newPath, new ConsumptionRequest(newUsed.Holding.Version, false, ""));
+        await Command<ConsumptionResult>(owner, HttpMethod.Post, newPath, new ConsumptionRequest(newPotion.Version, false, ""));
         var final = Assert.Single((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
         Assert.Equal(updated.Moodle, final.Effect);
         // PostgreSQL stamps timestamps to microsecond precision.

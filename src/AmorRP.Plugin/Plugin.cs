@@ -141,7 +141,7 @@ public sealed class Plugin : IDalamudPlugin
         var actions = configuration.ActionsHud;
         actionsWindow = new("Amor RP — Actions###AmorRPCombatActionsWorkspace", "##ActionsContent",
             actions.Layout, actions.Move, () => actions.Docked = !actions.Docked, SaveHud,
-            mainWindow.ActionsHudRows, mainWindow.DrawActionsHud, () => playerState.IsLoaded, baseWidth: 280, frameRows: mainWindow.ActionsHudFrameRows)
+            mainWindow.ActionsHudRows, mainWindow.DrawActionsHud, HudAvailable, baseWidth: 280, frameRows: mainWindow.ActionsHudFrameRows)
             { IsOpen = actions.Visible };
         mainWindow.SetActionsHudVisible = visible =>
         {

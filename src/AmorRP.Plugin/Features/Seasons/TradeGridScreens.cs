@@ -131,18 +131,24 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private static void DrawTradeCell(Guid holding, string name, string type, int quantity,
-        string? source, Guid tradeId, Action? onMenu, TradeItem? preview = null)
+    private static bool DrawItemSlot(string type, int quantity, string id)
     {
-        ImGui.PushID(holding.ToString());
         var size = new Vector2(ImGui.GetFrameHeight() * 1.65f);
         ImGui.PushFont(UiBuilder.IconFont);
-        ImGui.Button(ItemTypeIcon(type).ToIconString() + "###TradeItem", size);
+        var clicked = ImGui.Button(ItemTypeIcon(type).ToIconString() + id, size);
         ImGui.PopFont();
         var corner = ImGui.GetItemRectMax();
         var count = quantity.ToString(System.Globalization.CultureInfo.InvariantCulture);
         ImGui.GetWindowDrawList().AddText(corner - ImGui.CalcTextSize(count) - new Vector2(3, 2),
             ImGui.GetColorU32(quantity == 0 ? ImGuiCol.TextDisabled : ImGuiCol.Text), count);
+        return clicked;
+    }
+
+    private static void DrawTradeCell(Guid holding, string name, string type, int quantity,
+        string? source, Guid tradeId, Action? onMenu, TradeItem? preview = null)
+    {
+        ImGui.PushID(holding.ToString());
+        DrawItemSlot(type, quantity, "###TradeItem");
         var hovered = ImGui.IsItemHovered();
         if (source != null && ImGui.BeginDragDropSource())
         {

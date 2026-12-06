@@ -8,23 +8,68 @@ namespace AmorRP.Server.Features.Inventory;
 
 public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOptions> policy)
 {
-    // Called under the season command lock so a stack and its capacity check are atomic.
+    // The caller holds the season lock for the entire inventory mutation.
     public async Task<HoldingRow> AddAsync(Guid season, Guid character, DefinitionRow definition,
         DefinitionRevisionRow revision, int quantity, CancellationToken ct)
     {
-        var holding = await db.Holdings.SingleOrDefaultAsync(x => x.CommunityId == season && x.CharacterId == character
-            && x.DefinitionId == definition.Id && x.DefinitionRevision == revision.Revision, ct)
-            ?? new HoldingRow { CommunityId = season, CharacterId = character, TypeId = definition.TypeId, Name = revision.Name,
-                CategoryId = revision.CategoryId, DefinitionId = definition.Id, DefinitionRevision = revision.Revision };
-        if (holding.Quantity == 0)
-            ApiFault.Require(await db.Holdings.CountAsync(x => x.CommunityId == season && x.CharacterId == character && x.Quantity > 0, ct)
-                < policy.Value.MaxHoldingsPerCharacterCommunity, 409, "inventory_full", "Inventory holding limit reached.");
-        ApiFault.Require(quantity > 0 && (long)holding.Quantity + quantity <= int.MaxValue, 409, "quantity_overflow", "Item stack is full.");
-        holding.Quantity += quantity;
-        if (db.Entry(holding).State == EntityState.Detached) db.Holdings.Add(holding);
-        else holding.Version++;
-        return holding;
+        var owned = db.Holdings.Where(x => x.CommunityId == season && x.CharacterId == character);
+        var holdings = (await owned.Where(x => x.DefinitionId == definition.Id && x.DefinitionRevision == revision.Revision)
+            .ToArrayAsync(ct)).ToList();
+        var occupiedBefore = holdings.Count(x => x.Quantity > 0);
+        var prototype = new HoldingRow { CommunityId = season, TypeId = definition.TypeId, Name = revision.Name,
+            CategoryId = revision.CategoryId, DefinitionId = definition.Id, DefinitionRevision = revision.Revision };
+        var first = AddToStacks(holdings, character, prototype, revision.MaxStackSize, quantity);
+        var extraSlots = holdings.Count(x => x.Quantity > 0) - occupiedBefore;
+        if (extraSlots > 0)
+            ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0, ct) + extraSlots <= policy.Value.MaxHoldingsPerCharacterCommunity,
+                409, "inventory_full", "Inventory holding limit reached.");
+        return first;
     }
+
+    public async Task<HoldingRow> ReceiveAsync(List<HoldingRow> inventory, Guid character, HoldingRow source, int quantity, CancellationToken ct)
+    {
+        var cap = await db.DefinitionRevisions.Where(x => x.CommunityId == source.CommunityId
+            && x.DefinitionId == source.DefinitionId && x.Revision == source.DefinitionRevision)
+            .Select(x => x.MaxStackSize).SingleAsync(ct);
+        return AddToStacks(inventory, character, source, cap, quantity);
+    }
+
+    private HoldingRow AddToStacks(List<HoldingRow> inventory, Guid character, HoldingRow source, int? maxStackSize, int quantity)
+    {
+        var cap = maxStackSize ?? int.MaxValue;
+        var matching = inventory.Where(x => x.CharacterId == character && x.DefinitionId == source.DefinitionId
+            && x.DefinitionRevision == source.DefinitionRevision).OrderByDescending(x => x.Quantity).ThenBy(x => x.Id).ToArray();
+        ApiFault.Require(quantity > 0 && (maxStackSize != null || matching.Length == 0 || (long)matching[0].Quantity + quantity <= cap),
+            409, "quantity_overflow", "Item stack is full.");
+        HoldingRow? first = null;
+        foreach (var stack in matching.Where(x => x.Quantity < cap))
+        {
+            var added = Math.Min(quantity, cap - stack.Quantity);
+            stack.Quantity += added;
+            stack.Version++;
+            first ??= stack;
+            quantity -= added;
+            if (quantity == 0) return first;
+        }
+        ApiFault.Require(((long)quantity + cap - 1) / cap <= policy.Value.MaxHoldingsPerCharacterCommunity,
+            409, "inventory_full", "Inventory holding limit reached.");
+        while (quantity > 0)
+        {
+            var added = Math.Min(quantity, cap);
+            var stack = new HoldingRow { CommunityId = source.CommunityId, CharacterId = character,
+                TypeId = source.TypeId, Name = source.Name, CategoryId = source.CategoryId,
+                DefinitionId = source.DefinitionId, DefinitionRevision = source.DefinitionRevision, Quantity = added };
+            db.Holdings.Add(stack);
+            inventory.Add(stack);
+            first ??= stack;
+            quantity -= added;
+        }
+        return first!;
+    }
+
+    public void RequireCapacity(List<HoldingRow> inventory, Guid character) =>
+        ApiFault.Require(inventory.Count(x => x.CharacterId == character && x.Quantity > 0) <= policy.Value.MaxHoldingsPerCharacterCommunity,
+            409, "inventory_full", "Inventory holding limit reached.");
 
     public async Task TransferAvailableAsync(Guid season, Guid from, Guid to, HoldingRow[] sources, DateTimeOffset now, CancellationToken ct)
     {
@@ -43,21 +88,10 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
                 inventory.Add(source);
                 continue;
             }
-            var target = inventory.FirstOrDefault(x => x.DefinitionId == source.DefinitionId && x.DefinitionRevision == source.DefinitionRevision);
-            if (target == null)
-            {
-                target = new HoldingRow { CommunityId = season, CharacterId = to, TypeId = source.TypeId, Name = source.Name,
-                    CategoryId = source.CategoryId, DefinitionId = source.DefinitionId, DefinitionRevision = source.DefinitionRevision };
-                db.Holdings.Add(target);
-                inventory.Add(target);
-            }
-            ApiFault.Require((long)target.Quantity + quantity <= int.MaxValue, 409, "quantity_overflow", "The receiving stack is full.");
+            await ReceiveAsync(inventory, to, source, quantity, ct);
             source.Quantity -= quantity;
             source.Version++;
-            target.Quantity += quantity;
-            target.Version++;
         }
-        ApiFault.Require(inventory.Count(x => x.Quantity > 0) <= policy.Value.MaxHoldingsPerCharacterCommunity,
-            409, "inventory_full", "The buyer's inventory cannot hold all the offered items.");
+        RequireCapacity(inventory, to);
     }
 }

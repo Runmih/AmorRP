@@ -73,22 +73,9 @@ public sealed partial class TradeService
                 source.CharacterId = recipient; source.Version++;
                 (await db.Letters.SingleAsync(x => x.CommunityId == row.CommunityId && x.Id == source.LetterId, ct)).FirstTradedAt ??= time.GetUtcNow();
             }
-            else
-            {
-                var destination = holdings.SingleOrDefault(x => x.CharacterId == recipient && x.DefinitionId == source.DefinitionId && x.DefinitionRevision == source.DefinitionRevision);
-                if (destination == null)
-                {
-                    destination = new HoldingRow { CommunityId = row.CommunityId, CharacterId = recipient, TypeId = source.TypeId, Name = source.Name, CategoryId = source.CategoryId, DefinitionId = source.DefinitionId, DefinitionRevision = source.DefinitionRevision };
-                    db.Holdings.Add(destination); holdings.Add(destination);
-                }
-                try { destination.Quantity = checked(destination.Quantity + line.Quantity); }
-                catch (OverflowException) { throw new ApiFault(409, "inventory_overflow", "A resulting stack would exceed the supported range."); }
-                destination.Version++;
-            }
+            else await delivery.ReceiveAsync(holdings, recipient, source, line.Quantity, ct);
         }
-        foreach (var id in new[] { row.InitiatorId, row.RecipientId })
-            ApiFault.Require(holdings.Count(x => x.CharacterId == id && x.Quantity > 0) <= policy.Value.MaxHoldingsPerCharacterCommunity,
-                409, "inventory_full", "A participant has insufficient inventory space. Change the offer.");
+        foreach (var id in new[] { row.InitiatorId, row.RecipientId }) delivery.RequireCapacity(holdings, id);
         row.State = "completed"; row.EndReason = "Both participants completed final confirmation of this revision.";
     }
     private async Task<string> CompletionSummaryAsync(TradeRow row, CancellationToken ct)

@@ -7,6 +7,7 @@ public sealed class StatusEffectRevisionRow
     public Guid CommunityId { get; set; }
     public Guid Id { get; set; }
     public int Revision { get; set; }
+    public bool Retired { get; set; }
     public string EffectJson { get; set; } = "";
 }
 

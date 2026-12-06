@@ -48,6 +48,8 @@ public sealed partial class SeasonsPanel
         ImGui.Separator();
     }
 
+    private bool showSuccessfulActivity;
+
     public void DrawActivityLog()
     {
         var pending = session == null ? null : configuration.PendingCommands.FirstOrDefault(
@@ -57,7 +59,12 @@ public sealed partial class SeasonsPanel
             var running = queuedCommand?.Key == pending.Key || Busy && currentCommand?.Key == pending.Key;
             DrawSectionHeading("Pending action");
             Wrapped(running ? "Saving action…" : "Check this action's result before making another change.");
-            Wrapped("Action ID: " + pending.Key);
+            Wrapped(UserFeedback.Action(pending.Read()));
+            if (ImGui.TreeNode("Pending action details"))
+            {
+                Wrapped("Operation key: " + pending.Key);
+                ImGui.TreePop();
+            }
             if (!running)
             {
                 ImGui.BeginDisabled(Busy);
@@ -82,13 +89,15 @@ public sealed partial class SeasonsPanel
             Wrapped(loginFeedback);
             if (loginDiagnostic.Length > 0) Wrapped(loginDiagnostic);
         }
-        if (feedback.History.Count == 0)
+        ImGui.Checkbox("Show successes and informational entries", ref showSuccessfulActivity);
+        var entries = feedback.History.Where(x => showSuccessfulActivity || x.IsError).Reverse().ToArray();
+        if (entries.Length == 0)
         {
-            ImGui.TextDisabled("No recent activity.");
+            ImGui.TextDisabled(showSuccessfulActivity ? "No recent activity." : "No recent errors.");
             return;
         }
         DrawSectionHeading("Recent activity");
-        foreach (var message in feedback.History.Reverse().ToArray())
+        foreach (var message in entries)
         {
             ImGui.PushID(message.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
             ImGui.TextDisabled($"{message.CreatedAt.ToLocalTime():HH:mm:ss} · {message.Origin}");
@@ -128,7 +137,8 @@ public sealed partial class SeasonsPanel
                         tradeRequestMessage = "The trade request ended.";
                     }
                 }
-                actionResult = "Your action was saved. Any chat message has not been sent again.";
+                actionResult = $"{UserFeedback.Action(request)} · The server recorded the action.";
+                actionDiagnostic = "Operation key: " + pending.Key;
                 status = "Refreshing current state."; refreshNeeded = true;
             };
         }, "Checking receipt…");

@@ -42,7 +42,7 @@ public sealed partial class AmorDbContext
                 t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
             });
             e.HasKey(x => new { x.CommunityId, x.Id });
-            e.HasIndex(x => new { x.CommunityId, x.CharacterId, x.DefinitionId, x.DefinitionRevision }).IsUnique();
+            e.HasIndex(x => new { x.CommunityId, x.CharacterId, x.DefinitionId, x.DefinitionRevision });
             e.HasIndex(x => new { x.CommunityId, x.LetterId }).IsUnique();
             e.HasIndex(x => new { x.CommunityId, x.CharacterId, x.TypeId });
             e.HasOne<MembershipRow>().WithMany().HasForeignKey(x => new { x.CommunityId, x.CharacterId }).OnDelete(DeleteBehavior.Restrict);
