@@ -223,6 +223,8 @@ and carry their original recipe revision and optional consumable effect.
 | GET | `/api/v2/seasons/{seasonId}/combat` | Read your combat sheet and equipment | Verified season character |
 | GET | `/api/v2/seasons/{seasonId}/status-effects` | List the latest revision of each status effect | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Publish a new status effect revision | Season owner |
+| DELETE | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Remove an effect from the library while preserving saved references | Season owner |
+| POST | `/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test` | Apply a saved status effect to your own character | Season owner |
 | GET | `/api/v2/seasons/{seasonId}/combat/skills` | Read the skill and spell library | Season owner |
 | PUT | `/api/v2/seasons/{seasonId}/combat/skills` | Save the skill and spell library | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/combat/skill-uses` | Use a class skill or spell | Season member with combat permission and class grant |

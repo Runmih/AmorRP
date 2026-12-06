@@ -10497,6 +10497,105 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/StatusEffect'
+    delete:
+      operationId: deleteStatusEffect
+      summary: Remove an effect from the library while preserving saved references
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: effectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag for the saved status effect revision.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusEffectResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test:
+    post:
+      operationId: testStatusEffect
+      summary: Apply a saved status effect to your own character
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: effectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag for the saved status effect revision.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusEffectResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/skills:
     get:
       operationId: readSkillLibrary
@@ -11381,6 +11480,12 @@ components:
           type: boolean
         appliedStatus:
           type: string
+          nullable: true
+        statusFailure:
+          type: string
+          nullable: true
+        statusHasMoodle:
+          type: boolean
           nullable: true
       required:
       - skill
@@ -13821,6 +13926,11 @@ components:
     Definition:
       type: object
       properties:
+        maxStackSize:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          description: Optional per-stack cap for this Alchemy recipe revision.
         gear:
           allOf:
           - $ref: '#/components/schemas/CombatGear'
@@ -13893,6 +14003,11 @@ components:
     DefinitionWrite:
       type: object
       properties:
+        maxStackSize:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          description: Optional per-stack cap for this Alchemy recipe revision.
         gear:
           allOf:
           - $ref: '#/components/schemas/CombatGear'
@@ -14174,6 +14289,10 @@ components:
           enum:
           - client_action_required
           - none
+        appliedStatus:
+          allOf:
+          - $ref: '#/components/schemas/StatusEffect'
+          nullable: true
       required:
       - holding
       - message
