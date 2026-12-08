@@ -3,6 +3,7 @@ using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 
 namespace AmorRP.Plugin.Features.Shell;
@@ -20,12 +21,15 @@ public sealed class LauncherWindow : Window
     private LauncherDock dock;
     private readonly PanelHandle handle = new();
     private readonly Action openSettings, openLog;
-    private bool expanded, showAdmin;
+    private readonly Func<bool> canJoinDiscord;
+    private readonly Action joinDiscord;
+    private readonly ISharedImmediateTexture discordIcon;
+    private bool expanded, showAdmin, showDiscord;
 
     public LauncherWindow(Configuration configuration, Action save, Action openSettings, Action openLog, Action toggleWriting, Action toggleTrade, Action<WorkspaceKind> toggleWorkspace,
         Func<bool> writingVisible, Func<bool> tradeVisible, Func<WorkspaceKind, bool> workspaceVisible,
         Func<int> requests, Func<int> announcements, Func<bool> canDraw, Func<bool> interfacesVisible,
-        Action toggleInterfaces, Func<bool> canManageCommunity)
+        Action toggleInterfaces, Func<bool> canManageCommunity, Func<bool> canJoinDiscord, Action joinDiscord, ISharedImmediateTexture discordIcon)
         : base("Amor RP launcher###AmorRPLauncher", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize
             | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove
             | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoFocusOnAppearing
@@ -39,6 +43,9 @@ public sealed class LauncherWindow : Window
         this.canDraw = canDraw; this.toggleWorkspace = toggleWorkspace; this.announcements = announcements;
         this.writingVisible = writingVisible; this.tradeVisible = tradeVisible; this.workspaceVisible = workspaceVisible;
         this.canManageCommunity = canManageCommunity;
+        this.canJoinDiscord = canJoinDiscord;
+        this.joinDiscord = joinDiscord;
+        this.discordIcon = discordIcon;
         this.interfacesVisible = interfacesVisible; this.toggleInterfaces = toggleInterfaces;
         RespectCloseHotkey = false;
         DisableWindowSounds = true;
@@ -50,11 +57,12 @@ public sealed class LauncherWindow : Window
     {
         var edge = configuration.QuickBarEdge;
         showAdmin = canManageCommunity();
+        showDiscord = canJoinDiscord();
         expanded = handle.IsExpanded(configuration.QuickBarDocked, edge, configuration.QuickBarAutoHide);
         var viewport = ImGui.GetMainViewport();
         var buttonSize = ImGui.GetFrameHeight() * 1.4f * LauncherDock.ClampPercent(configuration.QuickBarSize, 60, 160, 100) / 100;
         dock = LauncherDock.Place(edge, viewport.WorkPos, viewport.WorkSize, configuration.QuickBarPosition,
-            buttonSize, ImGuiHelpers.GlobalScale, 7 + (showAdmin ? 1 : 0), expanded,
+            buttonSize, ImGuiHelpers.GlobalScale, 7 + (showAdmin ? 1 : 0) + (showDiscord ? 1 : 0), expanded,
             configuration.QuickBarDocked, new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
@@ -138,6 +146,20 @@ public sealed class LauncherWindow : Window
         {
             Next();
             DrawWorkspaceButton("LauncherCommunityManagement", FontAwesomeIcon.Key, size, WorkspaceKind.CommunityManagement);
+        }
+        if (showDiscord)
+        {
+            Next();
+            var hasIcon = discordIcon.TryGetWrap(out var icon, out _);
+            if (ImGui.Button(hasIcon ? "###LauncherDiscord" : "Discord###LauncherDiscord", size)) joinDiscord();
+            if (hasIcon && icon != null)
+            {
+                var side = size * .50f;
+                var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+                ImGui.GetWindowDrawList().AddImage(icon.Handle, center - side / 2, center + side / 2,
+                    Vector2.Zero, Vector2.One, ImGui.GetColorU32(ImGuiCol.Text));
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Join the season Discord");
         }
         Next();
         if (ToggleButton("##LauncherInterfaces", FontAwesomeIcon.PowerOff, size, interfacesVisible(), "automatic HUDs", power: true)) toggleInterfaces();

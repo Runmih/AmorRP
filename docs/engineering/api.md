@@ -64,6 +64,7 @@ and carry their original recipe revision and optional consumable effect.
 | PUT | `/api/v2/seasons/{seasonId}/policies` | Schedule next-week limits and optionally update Gathering settings in one save | Owner |
 | GET | `/api/v2/seasons/{seasonId}/members` | All verified players in the season | Active member |
 | PUT | `/api/v2/seasons/{seasonId}/members/{characterId}/capabilities` | Replace individually granted actions | Owner; members.gameplay.manage can change Trading and items.potion.create only |
+| PUT | `/api/v2/seasons/{seasonId}/members/{characterId}/crafting-limits` | Replace character allowances or restore class allowances | Gameplay permission manager |
 | PUT | `/api/v2/seasons/{seasonId}/members/{characterId}/trade-restriction` | Restrict/restore both trade directions and cancel affected trades | Owner; active nonowner |
 | GET | `/api/v2/seasons/{seasonId}/members/{characterId}/holdings` | Minimal holding summaries for authorized removal; no letter bodies | Self read, or inventory.remove for summaries; no private bodies |
 | GET | `/api/v2/seasons/{seasonId}/members/{characterId}/balances` | Balances for authorized currency adjustment | Self read, or currency.manage for another active member |
@@ -187,8 +188,8 @@ and carry their original recipe revision and optional consumable effect.
 | PUT | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept` | Accept the private offer and register the permit | Addressed character |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}` | Withdraw a permit offer | Offer participant |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/{permitId}` | Release a registered character | Owning group owner |
-| GET | `/api/v2/seasons/{seasonId}/gathering` | Read supply packages and weekly settings | Season member |
-| PUT | `/api/v2/seasons/{seasonId}/gathering` | Save weekly gathering and package settings | Season owner |
+| GET | `/api/v2/seasons/{seasonId}/gathering` | Read supply packages | Season member |
+| PUT | `/api/v2/seasons/{seasonId}/gathering` | Save supply package costs and effects | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/gathering/packages` | Produce supply packages | Gathering and Hunting permission |
 | GET | `/api/v2/seasons/{seasonId}/classes` | Read class policy and own class selection | Season member |
 | PUT | `/api/v2/seasons/{seasonId}/classes/policy` | Set class slots, reset potion price, class grants and group recipe limits | Season owner |

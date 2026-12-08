@@ -16,7 +16,7 @@ public sealed partial class FoundationTests
     public async Task Recipe_items_preserve_type_spend_separate_budget_trade_and_use(string type, bool cooking)
     {
         var ct = TestContext.Current.CancellationToken;
-        using var f = Factory(); await Migrate(f); using var owner = f.CreateClient(); await Login(owner, "1020"); var c = await Create(owner, new SeasonCreate("Crafts", "", "Coins", "C", 12, 5, 12));
+        using var f = Factory(); await Migrate(f); using var owner = f.CreateClient(); await Login(owner, "1020"); var c = await Create(owner, new SeasonCreate("Crafts", "", "Coins", "C", 5));
         using var member = f.CreateClient(); var actor = (await Login(member, "1021")).Character.Id; await Enroll(member, c);
         var prefix = $"/api/v2/seasons/{c.Id}/";
         var categories = (await owner.GetFromJsonAsync<CategoryPage>(prefix + "categories", ct))!.Items;
@@ -25,6 +25,7 @@ public sealed partial class FoundationTests
         using (var denied = Request(HttpMethod.Post, prefix + "inventory/potions", new PotionCreate(recipe.Id, 1, 2)))
         using (var response = await member.SendAsync(denied, ct)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await GrantHome(owner, c, actor, cooking ? "items.cooking.create" : "items.potion.create");
+        await ChangeCraftingLimits(owner, c, actor, new(Alchemy: 12, Cooking: 12));
         var produced = await Command<ProductionResult>(member, HttpMethod.Post, prefix + "inventory/potions", new PotionCreate(recipe.Id, 1, 2));
         Assert.Equal(type, produced.Holding.TypeId); Assert.Equal(6, produced.Quota.Remaining); Assert.Equal(cooking ? "cooking_points" : "potion_points", produced.Quota.Kind);
         var quotas = (await member.GetFromJsonAsync<Quotas>(prefix + "quotas", ct))!.Items;

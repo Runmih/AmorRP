@@ -1,14 +1,19 @@
-using AmorRP.Contracts.Groups;
+using System.Numerics;
+using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Currency;
+using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Shop;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
+    private const string ShopOrderPopup = "Buy product";
     private readonly BackgroundRefresh<ShopProducts> shopRefresh = new(TimeSpan.FromSeconds(15));
     private ShopProduct[] shopProducts = [];
     private Guid? shopSelection, shopGroup, shopDefinition;
@@ -44,7 +49,7 @@ public sealed partial class SeasonsPanel
         if (!ImGui.BeginTabBar("SeasonShopTabs")) return;
         if (ImGui.BeginTabItem("Products"))
         {
-            DrawResetPotion(manage: false);
+            RefreshResetPotion(now);
             DrawShopProducts();
             ImGui.EndTabItem();
         }
@@ -56,7 +61,8 @@ public sealed partial class SeasonsPanel
         }
         if (Owner && ImGui.BeginTabItem("Manage products"))
         {
-            DrawResetPotion(manage: true);
+            RefreshResetPotion(now);
+            DrawResetPotionSettings();
             DrawShopEditor();
             ImGui.EndTabItem();
         }
@@ -66,27 +72,139 @@ public sealed partial class SeasonsPanel
     private void DrawShopProducts()
     {
         var listed = shopProducts.Where(x => x.Listed).ToArray();
-        if (listed.Length == 0) return;
+        var count = listed.Length + (resetPotion == null ? 0 : 1);
+        if (count == 0)
+        {
+            if (shopRefresh.HasLoaded && resetPotionRefresh.HasLoaded) Wrapped("No products available.");
+            return;
+        }
+
+        var available = ImGui.GetContentRegionAvail().X;
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var font = ImGui.GetFontSize();
+        var columns = Math.Clamp((int)((available + gap) / (font * 20 + gap)), 1, Math.Min(3, count));
+        var cardWidth = Math.Max(1, Math.Min(font * 24, (available - gap * (columns - 1)) / columns));
+        var index = 0;
+        if (resetPotion is { } reset)
+        {
+            var details = $"Owned {reset.Owned:N0}";
+            if (reset.PerCharacterLimit > 0) details += $" · Purchased this season {reset.Purchased:N0}/{reset.PerCharacterLimit:N0}";
+            var atLimit = reset.PerCharacterLimit > 0 && reset.Purchased >= reset.PerCharacterLimit;
+            if (DrawShopCard("ResetPotionProduct", cardWidth, FontAwesomeIcon.Flask, reset.Name ?? "Character Reset Potion",
+                "Refunds allocated stat points and clears your chosen classes. Use it from Home → Character.",
+                details, ShopPriceLabel(reset.Price), atLimit ? "Limit reached" : "Buy", atLimit))
+            {
+                shopReceipt = "";
+                Mutate("POST", ResetPotionPath + "/purchases", new ResetPotionBuy(reset.Version));
+            }
+            index++;
+        }
 
         foreach (var product in listed)
-            if (ImGui.Selectable($"{product.Name} · {product.Price} {community!.Currency.Name}###shop{product.Id}", shopSelection == product.Id))
+        {
+            if (index % columns != 0) ImGui.SameLine();
+            index++;
+            var details = product.Stock is { } stock ? $"{stock:N0} in stock" : "";
+            if (product.BuyerLimit is { } limit)
+                details += (details.Length > 0 ? " · " : "") + $"Limit {limit:N0} per buyer";
+            var validPrice = WholeUnits.TryNormalize(product.Price, out _, out var price) && price > 0;
+            if (DrawShopCard(product.Id.ToString(), cardWidth, FontAwesomeIcon.ShoppingBag, product.Name, product.Description,
+                details, validPrice ? ShopPriceLabel(price) : "Price unavailable", product.Stock == 0 ? "Sold out" : "Buy",
+                !validPrice || product.Stock == 0))
             {
                 shopSelection = product.Id;
                 shopGroup = null;
                 shopQuantity = 1;
-                shopReceipt = "";
+                ImGui.OpenPopup(ShopOrderPopup);
+            }
+        }
+        DrawShopOrder(listed.FirstOrDefault(product => product.Id == shopSelection));
+    }
+
+    private string ShopPriceLabel(long amount)
+    {
+        var currency = community!.Currency.Name;
+        return $"{amount:N0} {(amount == 1 && currency == "Coins" ? "Coin" : currency)}";
+    }
+
+    private bool DrawShopCard(string id, float width, FontAwesomeIcon icon, string name, string description,
+        string details, string price, string button, bool unavailable)
+    {
+        var padding = ImGui.GetFontSize() * .72f;
+        var innerWidth = Math.Max(1, width - padding * 2 - 2);
+        var style = ImGui.GetStyle();
+        var gap = style.ItemSpacing;
+        var buttonWidth = ImGui.CalcTextSize(button).X + style.FramePadding.X * 2;
+        var priceSize = ImGui.CalcTextSize(price, false, innerWidth);
+        var sharedLine = priceSize.X + gap.X + buttonWidth <= innerWidth && priceSize.Y <= ImGui.GetTextLineHeight();
+        ImGui.PushFont(UiBuilder.IconFont);
+        var iconSize = ImGui.CalcTextSize(icon.ToIconString());
+        ImGui.PopFont();
+        var titleWidth = Math.Max(1, innerWidth - iconSize.X - gap.X);
+        var height = padding * 2 + Math.Max(iconSize.Y, ImGui.CalcTextSize(name, false, titleWidth).Y)
+            + ImGui.GetFrameHeight() + gap.Y * 4 + 3;
+        if (!sharedLine) height += priceSize.Y + style.FramePadding.Y * 2 + gap.Y;
+        if (!string.IsNullOrWhiteSpace(description)) height += ImGui.CalcTextSize(description, false, innerWidth).Y + gap.Y;
+        if (details.Length > 0) height += ImGui.CalcTextSize(details, false, innerWidth).Y + gap.Y;
+
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .25f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.112f, .089f, .063f, 1));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.46f, .36f, .22f, .75f));
+        var pressed = false;
+        if (ImGui.BeginChild(id, new Vector2(width, height), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+            UiIcons.Draw(icon);
+            ImGui.SameLine();
+            Wrapped(name);
+            ImGui.PopStyleColor();
+            if (!string.IsNullOrWhiteSpace(description)) Wrapped(description);
+            if (details.Length > 0)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled));
+                Wrapped(details);
+                ImGui.PopStyleColor();
             }
 
-        if (listed.FirstOrDefault(x => x.Id == shopSelection) is not { } selected) return;
-        ImGui.Separator();
-        if (selected.Description.Length > 0) Wrapped(selected.Description);
-        if (selected.Stock is { } stock) ImGui.TextUnformatted($"Stock: {stock}");
-        if (selected.BuyerLimit is { } limit) ImGui.TextUnformatted($"Limit per buyer: {limit}");
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+            var start = ImGui.GetCursorPosX();
+            var right = start + Math.Max(0, ImGui.GetContentRegionAvail().X - buttonWidth);
+            ImGui.AlignTextToFramePadding();
+            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+            Wrapped(price);
+            ImGui.PopStyleColor();
+            if (sharedLine) ImGui.SameLine();
+            ImGui.SetCursorPosX(right);
+            ImGui.BeginDisabled(unavailable);
+            pressed = ActionButton(button);
+            ImGui.EndDisabled();
+        }
+        ImGui.EndChild();
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar(2);
+        return pressed;
+    }
 
-        var groups = communityGroups.Where(group => CanGroupAction(group, GroupCapabilities.TreasuryWithdraw))
+    private void DrawShopOrder(ShopProduct? selected)
+    {
+        if (!ImGui.BeginPopupModal(ShopOrderPopup, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        if (selected == null)
+        {
+            Wrapped("This product is no longer available.");
+            if (ImGui.Button("Close")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+            return;
+        }
+
+        Wrapped(selected.Name);
+        var groups = selected.Buyer == "character" ? [] : communityGroups.Where(group => CanGroupAction(group, GroupCapabilities.TreasuryWithdraw))
             .OrderBy(group => group.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         if (selected.Buyer != "character")
         {
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 16);
             if (ImGui.BeginCombo("Pay from", groups.FirstOrDefault(group => group.Id == shopGroup)?.Name
                 ?? (selected.Buyer == "either" ? "Personal balance" : "Choose a group treasury")))
             {
@@ -97,6 +215,7 @@ public sealed partial class SeasonsPanel
             }
             if (selected.Buyer == "group" && groups.Length == 0) Wrapped("This listing requires permission to spend from a group treasury.");
         }
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
         ImGui.InputInt("Quantity", ref shopQuantity);
         var max = serviceLimits?.MaxCreationQuantity ?? 100;
         var fromGroup = selected.Buyer != "character" ? shopGroup : null;
@@ -104,15 +223,19 @@ public sealed partial class SeasonsPanel
         var validQuantity = shopQuantity > 0 && shopQuantity <= max && (selected.Stock == null || shopQuantity <= selected.Stock);
         var validPrice = WholeUnits.TryNormalize(selected.Price, out _, out var unitPrice) && unitPrice > 0;
         var total = (Int128)unitPrice * shopQuantity;
-        if (validQuantity) Wrapped($"Total: {total} {community!.Currency.Name}");
+        if (validQuantity && validPrice && total <= long.MaxValue) Wrapped("Total " + ShopPriceLabel((long)total));
         if (fromGroup.HasValue) Wrapped("Purchased items go to your character’s inventory.");
         ImGui.BeginDisabled(!validBuyer || !validQuantity || !validPrice || total > long.MaxValue);
         if (ActionButton("Buy"))
         {
             shopReceipt = "";
             Mutate("POST", ShopPath + "/purchases", new ShopBuy(selected.Id, selected.Version, shopQuantity, fromGroup));
+            ImGui.CloseCurrentPopup();
         }
         ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
     }
 
     private void LoadShopDraft(ShopProduct? product)
@@ -131,10 +254,33 @@ public sealed partial class SeasonsPanel
     private void DrawShopEditor()
     {
         if (ImGui.Button("New listing")) LoadShopDraft(null);
-        ImGui.SameLine();
-        foreach (var product in shopProducts)
-            if (ImGui.Selectable(product.Name + (product.Listed ? "" : " · hidden") + "###editShop" + product.Id, editingProduct?.Id == product.Id))
-                LoadShopDraft(product);
+        if (ImGui.BeginTable("ShopEditorRows", 4, ListRows))
+        {
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableSetupColumn("Stock", ImGuiTableColumnFlags.WidthFixed);
+            ListActionsColumn();
+            ImGui.TableHeadersRow();
+            foreach (var product in shopProducts)
+            {
+                ImGui.PushID(product.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                if (SelectListRow(product.Name + (product.Listed ? "" : " · hidden") + "###editShop" + product.Id, editingProduct?.Id == product.Id))
+                    LoadShopDraft(product);
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(WholeUnits.TryNormalize(product.Price, out _, out var listingPrice) ? ShopPriceLabel(listingPrice) : "—");
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(product.Stock?.ToString("N0") ?? "Unlimited");
+                ImGui.TableNextColumn();
+                if (RowAction(FontAwesomeIcon.Trash, "Delete listing", destructive: true))
+                    Mutate("DELETE", ShopPath + "/products/" + product.Id, null, product.Etag);
+                ImGui.PopID();
+            }
+            ImGui.EndTable();
+        }
         ImGui.Separator();
         var chosen = definitions.FirstOrDefault(row => row.Id == shopDefinition);
         ImGui.BeginDisabled(editingProduct != null);
@@ -165,14 +311,7 @@ public sealed partial class SeasonsPanel
             Mutate(editingProduct == null ? "POST" : "PUT", ShopPath + "/products" + (editingProduct == null ? "" : "/" + editingProduct.Id), body, editingProduct?.Etag);
         }
         ImGui.EndDisabled();
-        if (editingProduct is { } listing)
-        {
-            ImGui.SameLine();
-            ImGui.BeginDisabled(stale);
-            if (ActionButton("Delete listing"))
-                Mutate("DELETE", ShopPath + "/products/" + listing.Id, null, listing.Etag);
-            ImGui.EndDisabled();
-        }
+
     }
 
     private void ApplyShopSuccess(CommandRequest request, string json)

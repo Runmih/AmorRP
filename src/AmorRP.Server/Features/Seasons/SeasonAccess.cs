@@ -44,7 +44,7 @@ public sealed class SeasonAccess(AmorDbContext db)
     {
         var transfer = await db.OwnershipTransfers.Where(x => x.CommunityId == community.Id && x.Status == "proposed" && x.ExpiresAt > now).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         return new(community.Id, community.Name, community.Description, community.OwnerCharacterId, community.Version, Currency(community),
-            community.OwnerCharacterId == member.CharacterId ? GrantableActions : member.Capabilities.Union(member.ClassCapabilities).Except(member.BlockedGameplayGrants).ToArray(), member.TradingRestricted, Balance(community, member), transfer, community.LogoAssetId, community.LogoVersion, community.SeasonState);
+            community.OwnerCharacterId == member.CharacterId ? GrantableActions : member.Capabilities.Union(member.ClassCapabilities).Except(member.BlockedGameplayGrants).ToArray(), member.TradingRestricted, Balance(community, member), transfer, community.LogoAssetId, community.LogoVersion, community.SeasonState, community.DiscordInviteUrl);
     }
     public static DateTimeOffset Period(DateTimeOffset now)
     {
@@ -56,16 +56,14 @@ public sealed class SeasonAccess(AmorDbContext db)
         var period = Period(now);
         var promoted = period > community.PolicyPeriod;
         return new(community.Id, community.PolicyVersion, period, period.AddDays(7),
-            new(promoted ? community.NextPotionPoints : community.CurrentPotionPoints, promoted ? community.NextLetters : community.CurrentLetters, promoted ? community.NextCookingPoints : community.CurrentCookingPoints),
-            new(community.NextPotionPoints, community.NextLetters, community.NextCookingPoints));
+            new(promoted ? community.NextLetters : community.CurrentLetters),
+            new(community.NextLetters));
     }
-    public static int GatheringPoints(CommunityRow season, DateTimeOffset now) =>
-        Period(now) > season.PolicyPeriod ? season.NextGatheringPoints : season.CurrentGatheringPoints;
     public static void PromotePolicy(CommunityRow community, DateTimeOffset now)
     {
         var period = Period(now);
         if (period <= community.PolicyPeriod) return;
-        community.CurrentGatheringPoints = community.NextGatheringPoints;
-        community.CurrentCookingPoints = community.NextCookingPoints; community.CurrentPotionPoints = community.NextPotionPoints; community.CurrentLetters = community.NextLetters; community.PolicyPeriod = period;
+        community.CurrentLetters = community.NextLetters;
+        community.PolicyPeriod = period;
     }
 }

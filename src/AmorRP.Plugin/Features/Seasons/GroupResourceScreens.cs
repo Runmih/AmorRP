@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
@@ -48,7 +49,7 @@ public sealed partial class SeasonsPanel
         groupStorageRefresh.Start(now, dataGeneration, requests.Token,
             ct => client.GetAsync<GroupStorage>(uri, path, token, ct));
         DrawRefreshState(groupStorageRefresh, "Group storage");
-        if (ImGui.BeginTable("GroupStock", 3, ImGuiTableFlags.RowBg))
+        if (ImGui.BeginTable("GroupStock", 3, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthStretch);
@@ -58,7 +59,7 @@ public sealed partial class SeasonsPanel
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (ImGui.Selectable(item.Name + "###stock" + item.Id, stockSelection == item.Id, ImGuiSelectableFlags.SpanAllColumns))
+                if (SelectListRow(item.Name + "###stock" + item.Id, stockSelection == item.Id, fullWidth: true))
                 { stockSelection = item.Id; withdrawAmount = 1; }
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(TypeName(item.TypeId));
@@ -129,16 +130,26 @@ public sealed partial class SeasonsPanel
             ct => client.GetAsync<GroupShifts>(uri, path, token, ct));
         DrawRefreshState(groupShiftsRefresh, "Staff schedule");
         var owner = group.OwnerCharacterId == session.Character.Id;
-        foreach (var shift in groupShifts.Where(x => x.End > now))
+        if (ImGui.BeginTable("ShiftRows", owner ? 2 : 1, ListRows))
         {
-            ImGui.PushID(shift.Id.ToString());
-            ImGui.TextUnformatted($"{shift.CharacterName} · {shift.Start.LocalDateTime:g} to {shift.End.LocalDateTime:g}");
-            if (owner)
+            ImGui.TableSetupColumn("Shift", ImGuiTableColumnFlags.WidthStretch);
+            if (owner) ListActionsColumn();
+            foreach (var shift in groupShifts.Where(x => x.End > now))
             {
-                ImGui.SameLine();
-                if (ActionButton("Cancel shift")) Mutate("DELETE", path + "/" + shift.Id, null);
+                ImGui.PushID(shift.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                Wrapped($"{shift.CharacterName} · {shift.Start.LocalDateTime:g} to {shift.End.LocalDateTime:g}");
+                if (owner)
+                {
+                    ImGui.TableNextColumn();
+                    if (RowAction(FontAwesomeIcon.Trash, "Cancel shift", destructive: true))
+                        Mutate("DELETE", path + "/" + shift.Id, null);
+                }
+                ImGui.PopID();
             }
-            ImGui.PopID();
+            ImGui.EndTable();
         }
         if (groupShiftsRefresh.HasLoaded && !groupShifts.Any(x => x.End > now)) ImGui.TextDisabled("No upcoming shifts.");
         if (!owner) return;

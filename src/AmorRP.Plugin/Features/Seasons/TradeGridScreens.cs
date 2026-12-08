@@ -131,9 +131,9 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private static bool DrawItemSlot(string type, int quantity, string id)
+    private static bool DrawItemSlot(string type, int quantity, string id, float? cellSize = null)
     {
-        var size = new Vector2(ImGui.GetFrameHeight() * 1.65f);
+        var size = new Vector2(cellSize ?? ImGui.GetFrameHeight() * 1.65f);
         ImGui.PushFont(UiBuilder.IconFont);
         var clicked = ImGui.Button(ItemTypeIcon(type).ToIconString() + id, size);
         ImGui.PopFont();

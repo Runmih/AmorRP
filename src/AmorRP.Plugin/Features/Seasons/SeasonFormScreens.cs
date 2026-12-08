@@ -36,22 +36,16 @@ public sealed partial class SeasonsPanel
         FieldLabel("Description"); WrappedInput("##NewCommunityDescription", ref description, 8192, new(-1, 85), maximumCharacters: SeasonEdit.MaximumDescriptionCharacters);
         FieldLabel("Currency name"); LimitedInput("##NewCurrencyName", ref currencyName, 80, countCodeUnits: true);
         Wrapped("A default coin icon is used until you upload a custom icon in the season profile.");
-        FieldLabel("Initial Alchemy points / character / week"); initialAllowancesEdited |= ImGui.InputInt("##InitialPotionPoints", ref initialPoints);
-        FieldLabel("Initial Cooking points / character / week"); initialAllowancesEdited |= ImGui.InputInt("##InitialCookingPoints", ref initialCooking);
         FieldLabel("Initial written items / character / week"); initialAllowancesEdited |= ImGui.InputInt("##InitialWrittenItems", ref initialLetters);
-        Wrapped("These limits establish your first week's policy. Later policy edits start next Monday.");
-        if (initialPoints == 0) Wrapped("Zero Alchemy points means no Alchemy crafting in the first week.");
         Wrapped("Creates a draft with a fresh economy. Activate it from Season management when ready.");
         ImGui.BeginDisabled(WriteBlocked);
-        if (ImGui.Button("Create season")) Mutate("POST", "api/v2/seasons", new SeasonCreate(name, description, currencyName, symbol, initialPoints, initialLetters, initialCooking));
+        if (ImGui.Button("Create season")) Mutate("POST", "api/v2/seasons", new SeasonCreate(name, description, currencyName, symbol, initialLetters));
         ImGui.EndDisabled();
     }
 
     private void ResetCommunityForms()
     {
         name = description = ""; currencyName = "Coins"; symbol = "C";
-        initialCooking = 0;
-        initialPoints = serviceLimits?.DefaultPotionPoints ?? 0;
         initialLetters = serviceLimits?.DefaultLettersPerWeek ?? 5;
         initialAllowancesEdited = false;
         CloseCreateCommunity?.Invoke();

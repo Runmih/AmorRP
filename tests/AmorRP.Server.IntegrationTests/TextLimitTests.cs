@@ -14,9 +14,9 @@ public sealed partial class FoundationTests
     {
         using var factory = Factory(); await Migrate(factory); using var client = factory.CreateClient(); await Login(client, "795");
         var text = string.Concat(Enumerable.Repeat("🌸", 300));
-        var community = await Create(client, new SeasonCreate("Limit season", text, "Coins", "C", 12, 5));
+        var community = await Create(client, new SeasonCreate("Limit season", text, "Coins", "C", 5));
         Assert.Equal(text, community.Description);
-        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Too long", text + "x", "Coins", "C", 12, 5));
+        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Too long", text + "x", "Coins", "C", 5));
         using var rejectedCreate = await client.SendAsync(create, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedCreate.StatusCode);
         using var patch = Request(HttpMethod.Patch, $"/api/v2/seasons/{community.Id}", new SeasonEdit(community.Name, text + "x"), etag: $"\"season:{community.Id:N}:{community.Version}\"");

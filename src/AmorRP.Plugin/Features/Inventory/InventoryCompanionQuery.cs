@@ -18,7 +18,7 @@ internal sealed class InventoryCompanionQuery
         section is InventoryCompanionSection.All or InventoryCompanionSection.Consumables or InventoryCompanionSection.Writing or InventoryCompanionSection.Equipment or InventoryCompanionSection.Alchemy;
     public string[] Types => Section switch
     {
-        InventoryCompanionSection.All => CraftingTypes.All,
+        InventoryCompanionSection.All => CraftingTypes.Inventory,
         InventoryCompanionSection.Consumables => CraftingTypes.Consumables.Except(CraftingTypes.Alchemy).ToArray(),
         InventoryCompanionSection.Alchemy => CraftingTypes.Alchemy,
         InventoryCompanionSection.Equipment => CraftingTypes.Blacksmithing,
@@ -32,7 +32,7 @@ internal sealed class InventoryCompanionQuery
         var query = "sort=" + (Sort switch { 1 => "type", 2 => "category", _ => "name" });
         if (Search.Trim().Length > 0) query += "&search=" + Uri.EscapeDataString(Search.Trim());
         if (Types.Contains(Type)) query += "&typeId=" + Type;
-        else if (Section != InventoryCompanionSection.All) query += "&typeIds=" + string.Join(",", Types);
+        else query += "&typeIds=" + string.Join(",", Types);
         return query;
     }
 

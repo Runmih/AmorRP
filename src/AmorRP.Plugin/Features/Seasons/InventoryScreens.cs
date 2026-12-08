@@ -20,7 +20,7 @@ public sealed partial class SeasonsPanel
     private string? holdingCursor, compactCursor, memberHoldingCursor;
     private Guid? memberInventoryFor, memberHoldingSelection;
     private string search = "";
-    private string appliedInventoryQuery = "sort=name";
+    private string appliedInventoryQuery = "sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory);
     private string filterType = "";
     private int filterCategory, sort;
     private int loadedInventoryTab;
@@ -36,7 +36,7 @@ public sealed partial class SeasonsPanel
         var args = new List<string> { "sort=" + new[] { "name", "type", "category" }[sort] };
         if (search.Length > 0) args.Add("search=" + Uri.EscapeDataString(search));
         if (filterType.Length > 0) args.Add("typeId=" + filterType);
-        else if (inventoryTab != 0) args.Add("typeIds=" + string.Join(",", InventoryTypes()));
+        else args.Add("typeIds=" + string.Join(",", InventoryTypes()));
         if (inventoryTab == 0 && filterCategory > 0 && filterCategory <= categories.Length) args.Add("categoryId=" + categories[filterCategory - 1].Id);
         return string.Join("&", args);
     }
@@ -84,7 +84,7 @@ public sealed partial class SeasonsPanel
         textEditor.Clear();
         categories = []; definitions = []; holdings = []; compact = []; memberHoldings = []; quotas = null; details = null;
         holdingSelection = memberInventoryFor = memberInventoryRequestedFor = null; holdingCursor = compactCursor = memberHoldingCursor = null;
-        pinned = []; filterType = ""; filterCategory = sort = loadedInventoryTab = inventoryTab = 0; search = ""; appliedInventoryQuery = "sort=name";
+        pinned = []; filterType = ""; filterCategory = sort = loadedInventoryTab = inventoryTab = 0; search = ""; appliedInventoryQuery = "sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory);
         memberHoldingSelection = null;
         discardTarget = null; removeItemsConfirmed = false; discardQuantity = removeQuantity = 1; itemRemovalReason = "";
         ClearCreationDrafts(); destination = -1;
@@ -106,7 +106,7 @@ public sealed partial class SeasonsPanel
     }
     // One type registry feeds both the fixed category tabs and All's dependent
     // type choices. Add future types to their family here.
-    private static readonly (string Id, int Tab)[] inventoryTypes = AmorRP.Core.Items.CraftingTypes.Consumables.Select(x => (Id: x, Tab: 1)).Concat(CraftingTypes.Writing.Select(x => (Id: x, Tab: 2))).Concat(CraftingTypes.Blacksmithing.Select(x => (Id: x, Tab: 3))).ToArray();
+    private static readonly (string Id, int Tab)[] inventoryTypes = AmorRP.Core.Items.CraftingTypes.Consumables.Select(x => (Id: x, Tab: 1)).Concat(CraftingTypes.Blacksmithing.Select(x => (Id: x, Tab: 3))).ToArray();
     private string[] InventoryTypes()
     {
         var allowed = inventoryTab == 0 && filterCategory > 0 && filterCategory <= categories.Length ? categories[filterCategory - 1].AllowedTypeIds : null;

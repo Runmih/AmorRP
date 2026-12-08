@@ -5,6 +5,10 @@ public sealed class MembershipRow
     public Guid[] ClassIds { get; set; } = [];
     public string[] ClassCapabilities { get; set; } = [];
     public string[] BlockedGameplayGrants { get; set; } = [];
+    public int? AlchemyLimit { get; set; }
+    public int? CookingLimit { get; set; }
+    public int? GatheringLimit { get; set; }
+    public int? BlacksmithingLimit { get; set; }
     public int ClassSelectionVersion { get; set; } = 1;
     public Guid CommunityId { get; set; }
     public Guid CharacterId { get; set; }

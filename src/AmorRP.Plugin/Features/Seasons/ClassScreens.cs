@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
@@ -136,21 +137,20 @@ public sealed partial class SeasonsPanel
         var grants = c.Grants;
         if (grants.Any(CraftingTypes.ClassGameplayGrants.Contains)) DrawSectionHeading("Crafting");
         var alchemy = grants.Contains("items.potion.create")
-            ? DrawClassCraftBonus("Alchemy bonus", bonus.Alchemy, policies?.Current.PotionPoints) : 0;
+            ? DrawClassAllowance("Alchemy points", bonus.Alchemy) : 0;
         var cooking = grants.Contains("items.cooking.create")
-            ? DrawClassCraftBonus("Cooking bonus", bonus.Cooking, policies?.Current.CookingPoints) : 0;
+            ? DrawClassAllowance("Cooking points", bonus.Cooking) : 0;
         var gatheringPoints = grants.Contains(CraftingTypes.GatherPermission)
-            ? DrawClassCraftBonus("Gathering and Hunting bonus", bonus.Gathering, gathering?.WeeklyPoints) : 0;
+            ? DrawClassAllowance("Gathering and Hunting points", bonus.Gathering) : 0;
         var blacksmithing = grants.Contains(CraftingTypes.BlacksmithPermission)
-            ? DrawClassCraftBonus("Blacksmithing bonus", bonus.Blacksmithing, combatPolicy?.BlacksmithingPoints) : 0;
+            ? DrawClassAllowance("Blacksmithing points", bonus.Blacksmithing) : 0;
         var updated = new ClassCraftingBonuses(alchemy, cooking, gatheringPoints, blacksmithing);
         return updated == bonus ? c : c with { Crafting = updated };
     }
 
-    private static int DrawClassCraftBonus(string label, int bonus, int? baseline)
+    private static int DrawClassAllowance(string label, int bonus)
     {
         if (ImGui.InputInt(label, ref bonus)) bonus = Math.Clamp(bonus, 0, 100000);
-        if (baseline is { } points) ImGui.TextDisabled($"Season base {points:N0} · With class {points + bonus:N0}");
         return bonus;
     }
 
@@ -175,8 +175,6 @@ public sealed partial class SeasonsPanel
     private void DrawClassPolicy()
     {
         ReadSkillLibrary();
-        ReadGathering();
-        ReadCombatPolicy();
         DrawRefreshState(classRefresh, "Class settings");
         if (classState is not { } state || classDraft is not { } draft || community is not { } season) return;
         var slots = draft.Slots;
@@ -197,18 +195,26 @@ public sealed partial class SeasonsPanel
 
         if (BeginModeratorEditor("ClassEditor"))
         {
-            foreach (var row in draft.Classes)
+            if (ImGui.BeginTable("ClassRows", 2, ListRows))
             {
-                ImGui.PushID(row.Id.ToString());
-                if (ImGui.SmallButton("Delete"))
+                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+                ListActionsColumn();
+                foreach (var row in draft.Classes)
                 {
-                    draft = draft with { Classes = draft.Classes.Where(x => x.Id != row.Id).ToArray() };
-                    if (editingClass == row.Id) editingClass = null;
+                    ImGui.PushID(row.Id.ToString());
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    if (SelectListRow(row.Name.Replace("##", "# #") + "###Class_" + row.Id, editingClass == row.Id))
+                        editingClass = row.Id;
+                    ImGui.TableNextColumn();
+                    if (RowAction(FontAwesomeIcon.Trash, "Delete class", destructive: true))
+                    {
+                        draft = draft with { Classes = draft.Classes.Where(x => x.Id != row.Id).ToArray() };
+                        if (editingClass == row.Id) editingClass = null;
+                    }
+                    ImGui.PopID();
                 }
-                ImGui.SameLine();
-                if (ImGui.Selectable(row.Name.Replace("##", "# #") + "###Class_" + row.Id, editingClass == row.Id))
-                    editingClass = row.Id;
-                ImGui.PopID();
+                ImGui.EndTable();
             }
             NextModeratorEditorColumn();
             var index = Array.FindIndex(draft.Classes, c => c.Id == editingClass);

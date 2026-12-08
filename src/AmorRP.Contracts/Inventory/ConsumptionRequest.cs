@@ -1,3 +1,4 @@
 namespace AmorRP.Contracts.Inventory;
 
-public sealed record ConsumptionRequest(int ExpectedHoldingVersion, bool ChatConsent, string Destination);
+public sealed record ConsumptionRequest(int ExpectedHoldingVersion, bool ChatConsent, string Destination,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PotionSlot = null);

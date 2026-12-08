@@ -4,7 +4,6 @@ using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.History;
 using AmorRP.Contracts.Common;
 using AmorRP.Server.Features.Authentication;
-using AmorRP.Server.Features.Gathering;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using AmorRP.Server.Options;
@@ -14,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace AmorRP.Server.Features.Seasons;
 
 public sealed partial class SeasonResourceService(AmorDbContext db, SessionAccess sessions, SeasonAccess access, CommandStore commands,
-    PageCursor pages, IOptions<ServicePolicyOptions> policy, TimeProvider time, AmorRP.Server.Features.Trading.TradeReservations trades, SeasonService seasons, GatheringService gathering)
+    PageCursor pages, IOptions<ServicePolicyOptions> policy, TimeProvider time, AmorRP.Server.Features.Trading.TradeReservations trades, SeasonService seasons)
 {
     public async Task<IResult> ListAsync(HttpContext http, CancellationToken ct)
     {
@@ -31,8 +30,7 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
     public async Task<IResult> CreateAsync(HttpContext http, SeasonCreate body, CancellationToken ct)
     {
         ApiFault.Text(body.Name, 80); ValidateDescription(body.Description); ApiFault.Text(body.CurrencyName, 80); ApiFault.Text(body.CurrencySymbol, 16, false);
-        ValidatePolicy(body.WeeklyPotionPoints, body.WeeklyLetters);
-        ApiFault.Require(body.WeeklyCookingPoints >= 0 && body.WeeklyCookingPoints <= policy.Value.MaxWeeklyPotionPoints, 422, "invalid_policy", "Cooking points exceed the supported range.");
+        ValidateWritingAllowance(body.WeeklyLetters);
         var session = await sessions.GetAsync(http, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, ["character:" + session.CharacterId], ct);
@@ -50,8 +48,6 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
             SeasonState = "draft",
             CreatedByCharacterId = session.CharacterId,
             CurrencyName = body.CurrencyName.Trim(), CurrencySymbol = body.CurrencySymbol, PolicyPeriod = SeasonAccess.Period(time.GetUtcNow()),
-            CurrentPotionPoints = body.WeeklyPotionPoints, NextPotionPoints = body.WeeklyPotionPoints,
-            CurrentCookingPoints = body.WeeklyCookingPoints, NextCookingPoints = body.WeeklyCookingPoints,
             CurrentLetters = body.WeeklyLetters, NextLetters = body.WeeklyLetters };
         var member = new MembershipRow { CommunityId = community.Id, CharacterId = session.CharacterId };
         db.Seasons.Add(community); AmorRP.Server.Features.Catalog.CatalogService.Seed(db, community.Id); db.Memberships.Add(member);
@@ -95,19 +91,22 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
                 ApiFault.Require(community.OwnerCharacterId == session.CharacterId || string.Equals(edit.Name?.Trim(), community.Name, StringComparison.Ordinal), 403, "owner_required", "Only the owner may rename the season.");
                 CommandStore.Match(http, CommandStore.ETag("season", community.Id, community.Version));
                 ApiFault.Text(edit.Name, 80); ValidateDescription(edit.Description);
+                if (edit.DiscordInviteUrl is { } invite)
+                {
+                    SeasonAccess.Owner(community, session.CharacterId);
+                    ApiFault.Require(AmorRP.Core.Items.DiscordInvite.TryNormalize(invite, out var url), 422,
+                        "invalid_discord_invite", "Enter a Discord invite URL starting with https://discord.gg/ or https://discord.com/invite/.");
+                    community.DiscordInviteUrl = url;
+                }
                 community.Name = edit.Name!.Trim(); community.Description = edit.Description; community.Version++;
                 payload = await access.ViewAsync(community, member, time.GetUtcNow(), ct); http.Response.Headers.ETag = CommandStore.ETag("season", community.Id, community.Version); break;
             case PolicyEdit edit:
-                CommandStore.Match(http, CommandStore.ETag("policy", community.Id, community.PolicyVersion)); ValidatePolicy(edit.PotionPoints, edit.Letters);
-                ApiFault.Require(edit.CookingPoints >= 0 && edit.CookingPoints <= policy.Value.MaxWeeklyPotionPoints, 422, "invalid_policy", "Cooking points exceed the supported range.");
+                CommandStore.Match(http, CommandStore.ETag("policy", community.Id, community.PolicyVersion)); ValidateWritingAllowance(edit.Letters);
                 var now = time.GetUtcNow();
                 SeasonAccess.PromotePolicy(community, now);
-                var gatheringSettings = edit.Gathering == null ? null : await gathering.ApplySettingsAsync(community, edit.Gathering, now, ct);
-                community.NextCookingPoints = edit.CookingPoints;
-                community.NextPotionPoints = edit.PotionPoints;
                 community.NextLetters = edit.Letters;
                 community.PolicyVersion++;
-                payload = SeasonAccess.Policies(community, now) with { Gathering = gatheringSettings };
+                payload = SeasonAccess.Policies(community, now);
                 http.Response.Headers.ETag = CommandStore.ETag("policy", community.Id, community.PolicyVersion);
                 break;
             case CurrencyEdit edit:
@@ -121,7 +120,7 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
         var response = payload == null ? (object)new Receipt(op.Id) : new CommandResult<object>(op.Id, payload);
         var result = await commands.SaveAsync(http, op, response, ct); await tx.CommitAsync(ct); return result;
     }
-    private void ValidatePolicy(int points, int letters) => ApiFault.Require(points >= 0 && points <= policy.Value.MaxWeeklyPotionPoints && letters >= 0 && letters <= policy.Value.MaxWeeklyLetters,
-        422, "invalid_request", "Weekly limits exceed supported bounds.");
+    private void ValidateWritingAllowance(int letters) => ApiFault.Require(letters >= 0 && letters <= policy.Value.MaxWeeklyLetters,
+        422, "invalid_request", "Writing allowance exceeds supported bounds.");
 
 }

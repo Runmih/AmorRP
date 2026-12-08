@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using System.Globalization;
 using System.Numerics;
 using AmorRP.Contracts.Groups;
@@ -64,10 +65,18 @@ public sealed partial class SeasonsPanel
                 if (ActionButton("Publish announcement")) Mutate("POST", GroupPath(group) + "/announcements", new AnnouncementWrite(groupAnnouncementTitle, groupAnnouncementMessage));
                 ImGui.EndDisabled();
             }
-            if (groupPrivate != null) foreach (var item in groupPrivate.Announcements)
+            if (groupPrivate is { Announcements.Length: > 0 } privateContent && ImGui.BeginTable("GroupAnnouncementRows", 1, ListRows))
             {
-                if (ImGui.Selectable(item.Title + "###ga" + item.Id, announcementOpen == item.Id)) announcementOpen = announcementOpen == item.Id ? null : item.Id;
-                if (announcementOpen == item.Id) Wrapped(item.Message);
+                ImGui.TableSetupColumn("Title", ImGuiTableColumnFlags.WidthStretch);
+                foreach (var item in privateContent.Announcements)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    if (SelectListRow(item.Title + "###ga" + item.Id, announcementOpen == item.Id))
+                        announcementOpen = announcementOpen == item.Id ? null : item.Id;
+                    if (announcementOpen == item.Id) Wrapped(item.Message);
+                }
+                ImGui.EndTable();
             }
             if (groupPrivate?.Announcements.Length == 0) Wrapped("No group announcements yet.");
             ImGui.EndTabItem();
@@ -108,15 +117,22 @@ public sealed partial class SeasonsPanel
         LoadGroupPrivate(group);
         if (groupPrivate != null)
         {
-            foreach (var member in groupPrivate.Members)
+            if (ImGui.BeginTable("GroupMemberRows", 1, ListRows))
             {
-                var label = member.Name + " @ " + member.World + (member.IsOwner ? " · owner" : "");
-                if (!OwnSelectedGroup || member.IsOwner) { Wrapped(label); continue; }
-                if (ImGui.Selectable(label + "###staff" + member.CharacterId, groupStaffSelection == member.CharacterId))
+                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+                foreach (var member in groupPrivate.Members)
                 {
-                    groupStaffSelection = member.CharacterId;
-                    groupStaffDraft.Clear();
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    var label = member.Name + " @ " + member.World + (member.IsOwner ? " · owner" : "");
+                    if (!OwnSelectedGroup || member.IsOwner) { Wrapped(label); continue; }
+                    if (SelectListRow(label + "###staff" + member.CharacterId, groupStaffSelection == member.CharacterId))
+                    {
+                        groupStaffSelection = member.CharacterId;
+                        groupStaffDraft.Clear();
+                    }
                 }
+                ImGui.EndTable();
             }
             if (groupPrivate.NextCursor != null && ActionButton("More group members", mutation: false)) LoadGroupPrivate(group, true, true);
             if (OwnSelectedGroup && groupPrivate.Members.FirstOrDefault(member => member.CharacterId == groupStaffSelection && !member.IsOwner) is { } selectedMember)
@@ -148,15 +164,33 @@ public sealed partial class SeasonsPanel
     private void DrawGroupEvents(AmorRP.Contracts.Groups.Group group, bool management = true)
     {
         DrawRefreshState(hubRefresh, "Group events");
-        foreach (var item in hub.Events.Where(x => x.GroupId == group.Id))
+        var canManage = management && CanGroupAction(group, GroupCapabilities.Events);
+        if (ImGui.BeginTable("GroupEventRows", canManage ? 2 : 1, ListRows))
         {
-            ImGui.PushID(item.Id.ToString()); DrawEvent(item);
-            if (management && CanGroupAction(group, GroupCapabilities.Events))
+            ImGui.TableSetupColumn("Event", ImGuiTableColumnFlags.WidthStretch);
+            if (canManage) ListActionsColumn(2);
+            foreach (var item in hub.Events.Where(x => x.GroupId == group.Id))
             {
-                if (ImGui.SmallButton("Edit")) { eventEditId = item.Id; eventEditVersion = item.Version; eventTitle = item.Title; eventDescription = item.Description; eventLocation = item.Location; eventStart = item.StartsAt.ToString("yyyy-MM-dd HH:mm"); eventEnd = item.EndsAt.ToString("yyyy-MM-dd HH:mm"); }
-                ImGui.SameLine(); if (ActionButton("Cancel event")) Mutate("DELETE", GroupPath(group) + "/events/" + item.Id, null, ETag("group-event", item.Id, item.Version));
+                ImGui.PushID(item.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                DrawEvent(item);
+                if (canManage)
+                {
+                    ImGui.TableNextColumn();
+                    if (RowAction(FontAwesomeIcon.Edit, "Edit event", mutation: false))
+                    {
+                        eventEditId = item.Id; eventEditVersion = item.Version;
+                        eventTitle = item.Title; eventDescription = item.Description; eventLocation = item.Location;
+                        eventStart = item.StartsAt.ToString("yyyy-MM-dd HH:mm"); eventEnd = item.EndsAt.ToString("yyyy-MM-dd HH:mm");
+                    }
+                    ImGui.SameLine();
+                    if (RowAction(FontAwesomeIcon.Trash, "Cancel event", destructive: true))
+                        Mutate("DELETE", GroupPath(group) + "/events/" + item.Id, null, ETag("group-event", item.Id, item.Version));
+                }
+                ImGui.PopID();
             }
-            ImGui.PopID();
+            ImGui.EndTable();
         }
         if (!management || !CanGroupAction(group, GroupCapabilities.Events)) return;
         if (ImGui.Button("New event")) NewGroupEvent();

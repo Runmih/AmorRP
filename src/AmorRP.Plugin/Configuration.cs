@@ -12,6 +12,7 @@ public sealed class Configuration : IPluginConfiguration
     public CoinHudSettings CoinHud { get; set; } = new();
     public CoinHudSettings HealthHud { get; set; } = new() { FloatX = 85, FloatY = 70 };
     public CoinHudSettings ActionsHud { get; set; } = new() { FloatX = 72, FloatY = 56 };
+    public CoinHudSettings PotionHud { get; set; } = new() { FloatX = 72, FloatY = 80, HideWhenEmpty = true };
     public ActionsGridSettings ActionsGrid { get; set; } = new();
     public bool ShowFavoriteEvents { get; set; } = true;
     public bool ShowLauncher { get; set; } = true;

@@ -127,7 +127,7 @@ public sealed partial class SeasonsPanel
         if (ImGui.Combo("##WritingSort", ref sortOrder, new[] { "Sort: title", "Sort: type" }, 2))
         { writingLogQuery.Sort = sortOrder; ResetWritingLogFilters(); }
         DrawRefreshState(writingLogRefresh, "Writing"); ImGui.Separator();
-        if (ImGui.BeginTable("WritingEntries", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+        if (ImGui.BeginTable("WritingEntries", 2, ListRows))
         {
             ImGui.TableSetupColumn("Title", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthFixed);
@@ -136,7 +136,7 @@ public sealed partial class SeasonsPanel
             {
                 ImGui.PushID(item.Id.ToString());
                 ImGui.TableNextRow(); ImGui.TableNextColumn();
-                if (ImGui.Selectable(item.Name + "###WritingEntry", writingLogSelection == item.Id, ImGuiSelectableFlags.SpanAllColumns))
+                if (SelectListRow(item.Name + "###WritingEntry", writingLogSelection == item.Id, fullWidth: true))
                 {
                     writingLogSelection = item.Id; writingLogDetails = null; writingLogComposing = false;
                     writingLogRefresh.Invalidate();

@@ -41,8 +41,7 @@ public sealed partial class SeasonsPanel
         if (request.Operation.Kind == CommandKind.CreateSeason)
         {
             name = description = ""; currencyName = "Coins"; symbol = "C";
-            initialCooking = 0;
-            initialPoints = serviceLimits?.DefaultPotionPoints ?? 0; initialLetters = serviceLimits?.DefaultLettersPerWeek ?? 5;
+            initialLetters = serviceLimits?.DefaultLettersPerWeek ?? 5;
             initialAllowancesEdited = false;
             CloseCreateCommunity?.Invoke();
         }

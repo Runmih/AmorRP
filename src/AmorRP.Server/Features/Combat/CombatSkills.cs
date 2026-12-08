@@ -88,7 +88,7 @@ public sealed partial class CombatService
             {
                 var status = await effects.ModifierAsync(id, member.CharacterId, "attack", ct);
                 roll = Roll(actor, skill.RollAbility, CombatRules.WeaponProficiency, status);
-                difficulty = await ArmorClassAsync(target, await GearAsync(target, target.ArmorId, "armor", ct), ct);
+                difficulty = await TargetArmorClassAsync(target, ct);
                 applied = CombatRules.Hits(roll.Die, roll.Total, difficulty.Value);
                 critical = roll.Die == 20;
             }

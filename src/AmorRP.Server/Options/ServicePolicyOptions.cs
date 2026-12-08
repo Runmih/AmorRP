@@ -18,7 +18,6 @@ public sealed class ServicePolicyOptions
     [Range(60, 10000)] public int LoginRequestsPerMinute { get; set; } = 1200;
     [Range(1, 10000)] public int MaxRetainedSeasonsPerCreator { get; set; } = 30;
     [Range(0, 10000)] public int DefaultLettersPerWeek { get; set; } = 5;
-    [Range(0, 1000000)] public int DefaultPotionPoints { get; set; }
     [Range(1, 500)] public int ChatMessageTextElements { get; set; } = 200;
     [Range(1, 1000)] public int DefinitionNameTextElements { get; set; } = 80;
     [Range(1, 300)] public int DefinitionDescriptionTextElements { get; set; } = 300;
@@ -33,7 +32,7 @@ public sealed class ServicePolicyOptions
 
     public PublicLimits ToContract()
     {
-        return new PublicLimits(DefaultLettersPerWeek, DefaultPotionPoints, ChatMessageTextElements,
+        return new PublicLimits(DefaultLettersPerWeek, ChatMessageTextElements,
             LetterTitleTextElements, LetterBodyTextElements, MaxPageSize,
             MaxHoldingsPerCharacterCommunity, MaxTradeLinesPerSide, MaxCreationQuantity,
             TradeLifetimeSeconds, "Monday", "00:00:00", MaxRequestBytes, MaxWeeklyPotionPoints, MaxWeeklyLetters, OwnershipProposalHours, MaxCurrencyIconBytes, 128, MaxCategoriesPerCommunity, MaxDefinitionsPerCommunity, DefinitionNameTextElements, DefinitionDescriptionTextElements, MaxCommunityLogoBytes, 2048, 512);

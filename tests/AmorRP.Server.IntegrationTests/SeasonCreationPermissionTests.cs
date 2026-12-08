@@ -22,7 +22,7 @@ public sealed partial class FoundationTests
         var context = (await admin.GetFromJsonAsync<SeasonContext>("/api/v2/seasons/context", TestContext.Current.CancellationToken))!;
         Assert.Contains(SeasonCapabilities.Create, context.MyCapabilities);
         Assert.Empty((await ordinary.GetFromJsonAsync<SeasonContext>("/api/v2/seasons/context", TestContext.Current.CancellationToken))!.MyCapabilities);
-        var body = new SeasonCreate("Denied", "", "Coins", "C", 0, 5);
+        var body = new SeasonCreate("Denied", "", "Coins", "C", 5);
         using (var request = Request(HttpMethod.Post, "/api/v2/seasons", body))
             Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.SendAsync(request, TestContext.Current.CancellationToken)).StatusCode);
         // Owning an existing season is scoped authority, not global creation permission.

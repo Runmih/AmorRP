@@ -30,7 +30,7 @@ public sealed partial class FoundationTests
         var community = await Create(owner); await Enroll(member, community);
         var transfer = await Command<OwnershipTransfer>(owner, HttpMethod.Post, $"/api/v2/seasons/{community.Id}/ownership-transfers", new OwnershipProposal(recipient.Character.Id));
         await Command<OwnershipTransfer>(member, HttpMethod.Post, $"/api/v2/seasons/{community.Id}/ownership-transfers/{transfer.Id}/accept");
-        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Bypass", "", "Coins", "", 0, 5));
+        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Bypass", "", "Coins", "", 5));
         using var rejected = await owner.SendAsync(create, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
         Assert.Contains("season_retention_limit_reached", await rejected.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -50,7 +50,7 @@ public sealed partial class FoundationTests
         });
         await Migrate(factory); using var client = factory.CreateClient(); await Login(client, "755");
         await DeleteResourceCommunity(client, await Create(client));
-        var body = new SeasonCreate("Final slot", "", "Coins", "", 0, 5);
+        var body = new SeasonCreate("Final slot", "", "Coins", "", 5);
         var keys = new[] { Guid.CreateVersion7(clock.GetUtcNow()), Guid.CreateVersion7(clock.GetUtcNow()) };
         var responses = await Task.WhenAll(keys.Select(async key =>
         {
@@ -120,7 +120,7 @@ public sealed partial class FoundationTests
         });
         await Migrate(factory); using var client = factory.CreateClient(); await Login(client, "750");
         for (var i = 0; i < 2; i++) await DeleteResourceCommunity(client, await Create(client, "Retained " + i));
-        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Another", "", "Coins", "", 0, 5));
+        using var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Another", "", "Coins", "", 5));
         using var response = await client.SendAsync(create, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("season_retention_limit_reached", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));

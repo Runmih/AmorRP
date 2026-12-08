@@ -57,7 +57,7 @@ public sealed partial class SeasonsPanel
         RefreshCommunityFeatures();
         shopRefresh.Invalidate();
         combatRefresh.Invalidate();
-        equipmentRefresh.Invalidate();
+        companionInventoryRefresh.Invalidate();
         combatPolicyRefresh.Invalidate();
         resetPotionRefresh.Invalidate();
         permitsRefresh.Invalidate();
@@ -100,7 +100,7 @@ public sealed partial class SeasonsPanel
         if (policyRefresh.TryCollect(now, dataGeneration, out var policy))
         {
             policies = policy;
-            if (scheduledPolicyDraft == null || !WeeklyLimitsEdited) LoadScheduledPolicy(policy);
+            if (scheduledPolicyDraft == null || !WritingAllowanceEdited) LoadScheduledPolicy(policy);
         }
         if (ownershipRefresh.TryCollect(now, dataGeneration, out var ownership)) transfer = ownership;
         if (groupsRefresh.TryCollect(now, dataGeneration, out var groups)) AcceptCommunityGroups(groups);

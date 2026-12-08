@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using System.Numerics;
 using System.Text;
 using AmorRP.Contracts.Combat;
@@ -56,11 +57,18 @@ public sealed partial class SeasonsPanel
             var ability = Math.Max(0, Array.IndexOf(abilities, gear.Ability));
             var count = gear.DiceCount;
             var sides = gear.DiceSides;
+            var twoHanded = gear.TwoHanded;
             ImGui.Combo("Attack and damage stat", ref ability, abilities, abilities.Length);
             ImGui.InputInt("Damage dice count", ref count);
             ImGui.InputInt("Sides per die", ref sides);
-            recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200));
+            ImGui.Checkbox("Two-handed", ref twoHanded);
+            recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200), twoHanded);
             ImGui.TextDisabled($"Damage: {recipeGear.DiceCount}d{recipeGear.DiceSides} + {recipeGear.Ability} modifier");
+        }
+        else if (type == "shield")
+        {
+            recipeGear = new("shield", null, 2);
+            ImGui.TextUnformatted("Off-hand · +2 AC");
         }
         else
         {
@@ -79,26 +87,29 @@ public sealed partial class SeasonsPanel
         ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
         if (ImGui.Button("+ New recipe")) NewRecipe();
         var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId)).ToArray();
-        if (ImGui.BeginTable("RecipeRows", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+        if (ImGui.BeginTable("RecipeRows", 5, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Cost", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableSetupColumn("Access", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed);
+            ListActionsColumn();
             ImGui.TableHeadersRow();
             foreach (var recipe in recipes)
             {
                 ImGui.PushID(recipe.Id.ToString());
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (ImGui.Selectable(recipe.Name + "###Recipe", definitionEditId == recipe.Id)) SelectRecipe(recipe);
+                if (SelectListRow(recipe.Name + "###Recipe", definitionEditId == recipe.Id)) SelectRecipe(recipe);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{recipe.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(RecipeAccessLabel(recipe.GroupId));
                 ImGui.TableNextColumn();
-                if (recipe.Retired) ImGui.TextDisabled("Retired");
-                else if (ActionButton(recipe.Enabled ? "Enabled##RecipeStatus" : "Disabled##RecipeStatus"))
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextDisabled(recipe.Retired ? "Retired" : recipe.Enabled ? "Enabled" : "Disabled");
+                ImGui.TableNextColumn();
+                if (!recipe.Retired && RowAction(FontAwesomeIcon.PowerOff, recipe.Enabled ? "Disable recipe" : "Enable recipe", active: recipe.Enabled))
                 {
                     var body = new DefinitionWrite(recipe.TypeId, recipe.Name, recipe.CategoryId, recipe.Description,
                         !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, recipe.StatPoints, recipe.MaxStackSize);

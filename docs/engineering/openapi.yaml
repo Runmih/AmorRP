@@ -1333,6 +1333,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MemberCapabilities'
+  /api/v2/seasons/{seasonId}/members/{characterId}/crafting-limits:
+    put:
+      operationId: setMemberCraftingLimits
+      summary: Replace one character's crafting allowances or restore their class allowances
+      security:
+      - Session: []
+      x-authorization-policy: Season owner or members.gameplay.manage, with the owner's limits protected from other members
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: *id002
+      - name: characterId
+        in: path
+        required: true
+        schema: *id002
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCraftingLimits'
+      responses:
+        '200':
+          description: Updated character
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetMemberCapabilitiesResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
   /api/v2/seasons/{seasonId}/members/{characterId}/trade-restriction:
     put:
       operationId: setTradeRestriction
@@ -8783,7 +8834,7 @@ paths:
   /api/v2/seasons/{seasonId}/gathering:
     get:
       operationId: readGathering
-      summary: Read supply packages and weekly settings
+      summary: Read supply packages
       security:
       - Session: []
       parameters:
@@ -8826,7 +8877,7 @@ paths:
       x-implementation-status: implemented
     put:
       operationId: editGathering
-      summary: Save weekly gathering and package settings
+      summary: Save supply package costs and effects
       security:
       - Session: []
       parameters:
@@ -11540,11 +11591,15 @@ components:
     CombatGear:
       type: object
       properties:
+        twoHanded:
+          type: boolean
+          default: false
         form:
           type: string
           enum:
           - melee
           - armor
+          - shield
         ability:
           type: string
           enum:
@@ -11589,6 +11644,18 @@ components:
     CombatSheet:
       type: object
       properties:
+        offHand:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/EquippedItem'
+        potions:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            nullable: true
+            allOf:
+            - $ref: '#/components/schemas/Holding'
         version:
           type: integer
           format: int32
@@ -11655,10 +11722,6 @@ components:
           type: integer
           minimum: 0
           maximum: 60
-        blacksmithingPoints:
-          type: integer
-          minimum: 0
-          maximum: 100000
         downedEffect:
           allOf:
           - $ref: '#/components/schemas/MoodleEffect'
@@ -11666,7 +11729,6 @@ components:
       required:
       - version
       - statPoints
-      - blacksmithingPoints
       - downedEffect
     CombatAllocation:
       type: object
@@ -11696,6 +11758,10 @@ components:
           enum:
           - weapon
           - armor
+          - offhand
+          - potion1
+          - potion2
+          - potion3
         holdingId:
           type: string
           format: uuid
@@ -12562,22 +12628,12 @@ components:
       properties:
         version:
           type: integer
-        weeklyPoints:
-          type: integer
-        nextWeeklyPoints:
-          type: integer
-        resetAt:
-          type: string
-          format: date-time
         packages:
           type: array
           items:
             $ref: '#/components/schemas/SupplyPackage'
       required:
       - version
-      - weeklyPoints
-      - nextWeeklyPoints
-      - resetAt
       - packages
       additionalProperties: false
     GatheringSettingsResult:
@@ -12597,8 +12653,6 @@ components:
       properties:
         expectedVersion:
           type: integer
-        weeklyPoints:
-          type: integer
         alchemyCost:
           type: integer
         alchemyBonus:
@@ -12609,7 +12663,6 @@ components:
           type: integer
       required:
       - expectedVersion
-      - weeklyPoints
       - alchemyCost
       - alchemyBonus
       - cookingCost
@@ -13214,10 +13267,6 @@ components:
           type: integer
           format: int32
           minimum: 0
-        defaultPotionPoints:
-          type: integer
-          format: int32
-          minimum: 0
         chatMessageTextElements:
           type: integer
           format: int32
@@ -13312,7 +13361,6 @@ components:
           default: 512
       required:
       - defaultLettersPerWeek
-      - defaultPotionPoints
       - chatMessageTextElements
       - letterTitleTextElements
       - letterBodyTextElements
@@ -13617,6 +13665,10 @@ components:
     Season:
       type: object
       properties:
+        discordInviteUrl:
+          type: string
+          maxLength: 256
+          description: The season's optional HTTPS Discord invite. Only the season owner can change it.
         seasonState:
           type: string
           enum:
@@ -13676,30 +13728,25 @@ components:
           maxLength: 16
           deprecated: true
           description: Legacy M2 compatibility field; custom image changes use the currency icon endpoint.
-        weeklyPotionPoints:
-          type: integer
-          format: int32
-          minimum: 0
         weeklyLetters:
           type: integer
           format: int32
           minimum: 0
           default: 5
-        weeklyCookingPoints:
-          type: integer
-          minimum: 0
-          maximum: 1000000
       required:
       - name
       - description
       - currencyName
       - currencySymbol
-      - weeklyPotionPoints
       - weeklyLetters
       additionalProperties: false
     SeasonEdit:
       type: object
       properties:
+        discordInviteUrl:
+          type: string
+          maxLength: 256
+          description: The season's optional HTTPS Discord invite. Only the season owner can change it.
         name: *id009
         description:
           type: string
@@ -13711,20 +13758,11 @@ components:
     PolicyValues:
       type: object
       properties:
-        potionPoints:
-          type: integer
-          format: int32
-          minimum: 0
         letters:
           type: integer
           format: int32
           minimum: 0
-        cookingPoints:
-          type: integer
-          minimum: 0
-          maximum: 1000000
       required:
-      - potionPoints
       - letters
       additionalProperties: true
     SeasonPolicies:
@@ -13738,8 +13776,6 @@ components:
           $ref: '#/components/schemas/PolicyValues'
         next:
           $ref: '#/components/schemas/PolicyValues'
-        gathering:
-          $ref: '#/components/schemas/GatheringSettings'
       required:
       - seasonId
       - version
@@ -13751,28 +13787,22 @@ components:
     PolicyEdit:
       type: object
       properties:
-        potionPoints:
-          type: integer
-          format: int32
-          minimum: 0
         letters:
           type: integer
           format: int32
           minimum: 0
-        cookingPoints:
-          type: integer
-          minimum: 0
-          maximum: 1000000
-        gathering:
-          $ref: '#/components/schemas/GatheringSettingsEdit'
       required:
-      - potionPoints
       - letters
       additionalProperties: false
-      description: Schedules next-week limits and optionally updates Gathering settings in the same transaction.
+      description: Schedules the season writing allowance for the next reset.
     Member:
       type: object
       properties:
+        craftingLimits:
+          nullable: true
+          description: Overrides are visible to the character and authorized staff.
+          allOf:
+          - $ref: '#/components/schemas/MemberCraftingLimits'
         combatRestricted:
           type: boolean
           default: false
@@ -13811,6 +13841,15 @@ components:
       - version
       - etag
       additionalProperties: true
+    MemberCraftingLimits:
+      type: object
+      description: Null or omitted fields use the character's class allowance. A number overrides that discipline until changed.
+      properties:
+        alchemy: {type: integer, minimum: 0, nullable: true}
+        cooking: {type: integer, minimum: 0, nullable: true}
+        gathering: {type: integer, minimum: 0, nullable: true}
+        blacksmithing: {type: integer, minimum: 0, nullable: true}
+      additionalProperties: false
     MemberCapabilities:
       type: object
       properties:
@@ -13962,6 +14001,9 @@ components:
           - meal
           - drink
           - dessert
+          - weapon
+          - armor
+          - shield
         revision: *id010
         typeDataVersion: *id010
         name: *id009
@@ -14035,6 +14077,9 @@ components:
           - meal
           - drink
           - dessert
+          - weapon
+          - armor
+          - shield
         name: *id009
         categoryId: *id002
         description:
@@ -14068,6 +14113,9 @@ components:
           - meal
           - drink
           - dessert
+          - weapon
+          - armor
+          - shield
           - book
           - letter
           - note
@@ -14263,6 +14311,11 @@ components:
     ConsumptionRequest:
       type: object
       properties:
+        potionSlot:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: When present, the selected HUD slot must still hold the item.
         expectedHoldingVersion: *id010
         chatConsent:
           type: boolean

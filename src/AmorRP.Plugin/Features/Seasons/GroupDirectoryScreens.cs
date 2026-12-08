@@ -38,17 +38,16 @@ public sealed partial class SeasonsPanel
             Wrapped(favoriteGroupsOnly ? "No matching favorites." : communityGroups.Length == 0 ? "No groups yet." : "No matching groups.");
             return;
         }
-        if (!ImGui.BeginTable("GroupDirectoryRows", 2, ImGuiTableFlags.RowBg)) return;
+        if (!ImGui.BeginTable("GroupDirectoryRows", 2, ListRows)) return;
         ImGui.TableSetupColumn("Group", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Favorite", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight());
+        ListActionsColumn();
         Group? selected = null;
         foreach (var group in rows)
         {
             ImGui.PushID(group.Id.ToString());
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            ImGui.AlignTextToFramePadding();
-            if (ImGui.Selectable(group.Name + "###nested" + group.Id, selectedGroupId == group.Id))
+            if (SelectListRow(group.Name + "###nested" + group.Id, selectedGroupId == group.Id))
                 selected = group;
             ImGui.TableNextColumn();
             DrawFavoriteStar(group);
@@ -70,7 +69,7 @@ public sealed partial class SeasonsPanel
         if (ImGui.IsItemVisible())
         {
             var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5f;
-            var color = group.IsFavorite ? ImGui.GetColorU32(InventoryGold) : ImGui.GetColorU32(ImGuiCol.Text);
+            var color = group.IsFavorite ? ImGui.GetColorU32(InventoryGold) : ImGui.GetColorU32(ImGuiCol.TextDisabled);
             var draw = ImGui.GetWindowDrawList();
             var previous = center - new Vector2(0, size * .35f);
             for (var point = 1; point <= 10; point++)

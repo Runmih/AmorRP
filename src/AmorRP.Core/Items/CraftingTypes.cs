@@ -12,7 +12,7 @@ public static class CraftingTypes
     public const string CookingSupplies = "cooking-supplies";
     public static readonly string[] Alchemy = ["potion", "poison", "explosive", "drug", "medicine"];
     public static readonly string[] Cooking = ["meal", "drink", "dessert"];
-    public static readonly string[] Blacksmithing = ["weapon", "armor"];
+    public static readonly string[] Blacksmithing = ["weapon", "armor", "shield"];
     public static readonly string[] Writing = ["book", "letter", "note"];
     public static readonly string[] Consumables = [..Alchemy, ..Cooking, AlchemySupplies, CookingSupplies];
     public static readonly string[] Stackable = [..Consumables, ..Blacksmithing];
@@ -25,10 +25,12 @@ public static class CraftingTypes
         _ => Alchemy
     };
 
+    public static readonly string[] Inventory = [..Stackable];
+
     public static bool IsConsumable(string type) => Consumables.Contains(type);
     public static bool IsStackable(string type) => Stackable.Contains(type);
     public static bool IsSupply(string type) => type is AlchemySupplies or CookingSupplies;
-    public static bool IsGear(string type) => type is "weapon" or "armor";
+    public static bool IsGear(string type) => Blacksmithing.Contains(type);
     public static bool IsRecipe(string type) => Alchemy.Contains(type) || Cooking.Contains(type) || IsGear(type);
     public static bool IsCooking(string type) => Cooking.Contains(type);
     public static string CraftPermission(string type) => IsGear(type) ? BlacksmithPermission : IsCooking(type) ? "items.cooking.create" : "items.potion.create";

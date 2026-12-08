@@ -59,7 +59,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     private string? membersCursor;
     private Guid? selected;
     private string name = "", description = "", currencyName = "Coins", symbol = "C";
-    private int initialPoints, initialCooking, initialLetters = 5;
+    private int initialLetters = 5;
     private Guid? memberSelection;
     private bool grantPermitListings, grantGathering, grantBlacksmithing, grantBlacksmithDefinitions, combatAllowed;
     private bool grantCoins, grantPotions, grantRemoval, grantDefinitions, grantGeneralModeration, grantAnnouncements, grantGameplayPermissions, grantGroupCreation, grantGroupManagement, grantCooking, grantCookingDefinitions;
@@ -67,7 +67,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     private string reason = "", delta = "";
     private Balance? selectedMemberBalance;
     private Guid? balanceFor;
-    private int nextPoints, nextLetters, nextCooking;
+    private int nextLetters;
 
     public void Draw(string backendUrl, bool compactMode = false, WorkspaceKind? workspace = null)
     {
@@ -373,7 +373,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 if (active?.SeasonState == "archived") { writingLogComposing = false; editingLetter = null; }
                 serviceCompatible = true; serviceLimits = capability.Limits; connectedServerVersion = capability.ServerVersion;
                 seasonContext = seasons; previouslyActiveSeason = observedActive; observedSeason = true;
-                if (lastRefresh == default && !initialAllowancesEdited) { initialPoints = capability.Limits.DefaultPotionPoints; initialLetters = capability.Limits.DefaultLettersPerWeek; }
+                if (lastRefresh == default && !initialAllowancesEdited) initialLetters = capability.Limits.DefaultLettersPerWeek;
                 if (changedCommunity) { ClearCommunityViews(); ClearMemberSearch(); }
                 communities = list.ToArray(); community = active; selected = active?.Id;
                 if (saved != null) { saved.SelectedCommunityId = selected; save(); }

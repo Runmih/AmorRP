@@ -97,6 +97,8 @@ public sealed partial class SeasonsPanel
         {
             var updated = JsonSerializer.Deserialize<CommandResult<Season>>(json, FoundationClient.Json)!.Result;
             var submitted = JsonSerializer.Deserialize<SeasonEdit>(request.Json!, FoundationClient.Json)!;
+            if (submitted.DiscordInviteUrl != null)
+                savedDiscordInvite = discordInviteDraft = updated.DiscordInviteUrl;
             community = updated; communities = communities.Select(x => x.Id == updated.Id ? updated : x).ToArray();
             if (editCommunityName == submitted.Name) editCommunityName = updated.Name;
             if (editDescription == submitted.Description) editDescription = updated.Description;
@@ -114,6 +116,7 @@ public sealed partial class SeasonsPanel
     private void ClearHomeViews()
     {
         homeDraftLoaded = homeDescriptionExpanded = false; editCommunityName = savedCommunityName = savedHomeDescription = savedCurrencyName = "";
+        discordInviteDraft = savedDiscordInvite = "";
         ClearSelectedAnnouncements();
     }
 }

@@ -29,6 +29,7 @@ public sealed class MainWindow : Window, IDisposable
         communities.CloseCreateCommunity = () => CloseCreateCommunity?.Invoke();
         communities.SetFavoriteEventsVisible = visible => SetFavoriteEventsVisible?.Invoke(visible);
         communities.SetCoinHudVisible = visible => SetCoinHudVisible?.Invoke(visible);
+        communities.SetPotionHudVisible = visible => SetPotionHudVisible?.Invoke(visible);
         communities.SetHealthHudVisible = visible => SetHealthHudVisible?.Invoke(visible);
         communities.SetActionsHudVisible = visible => SetActionsHudVisible?.Invoke(visible);
         communities.SetLauncherVisible = visible => SetLauncherVisible?.Invoke(visible);
@@ -60,6 +61,11 @@ public sealed class MainWindow : Window, IDisposable
     public void DrawActionsHud(CombatSheet[] sheets) => communities.DrawActionsHud(sheets);
     public Action<bool>? SetActionsHudVisible { get; set; }
     public int ActionsHudFrameRows(CombatSheet[] sheets) => communities.ActionsHudFrameRows(sheets);
+    public Action<bool>? SetPotionHudVisible { get; set; }
+    public CombatSheet[] PotionHudRows() => communities.PotionHudRows();
+    public void DrawPotionHud(CombatSheet[] rows) => communities.DrawPotionHud(rows);
+    public bool HasDiscordInvite => communities.HasDiscordInvite;
+    public void OpenDiscordInvite() => communities.OpenDiscordInvite();
     public Action<bool>? SetHealthHudVisible { get; set; }
     public Action<bool>? SetCoinHudVisible { get; set; }
     public Action<bool>? SetFavoriteEventsVisible { get; set; }

@@ -97,7 +97,8 @@ public sealed class Plugin : IDalamudPlugin
             () => GameplayAvailable ? mainWindow.PendingTradeRequests : 0,
             () => GameplayAvailable ? mainWindow.UnreadAnnouncements : 0, () => playerState.IsLoaded,
             () => configuration.ShowAttachedInterfaces, ToggleAttachedInterfaces,
-            () => mainWindow.CanOpenCommunityManagement)
+            () => mainWindow.CanOpenCommunityManagement, () => GameplayAvailable && mainWindow.HasDiscordInvite, mainWindow.OpenDiscordInvite,
+            textures.GetFromManifestResource(typeof(Plugin).Assembly, "AmorRP.Plugin.Assets.Branding.discord.png"))
             { IsOpen = configuration.ShowLauncher };
         mainWindow.SetLauncherVisible = visible => launcherWindow.IsOpen = visible;
         var billingForm = new SeasonFormWindow("Amor RP — Billing###AmorRPContextBilling", mainWindow.DrawContextBilling,
@@ -138,6 +139,17 @@ public sealed class Plugin : IDalamudPlugin
             SaveHud, mainWindow.HealthHudRows, mainWindow.DrawHealthHud, HudAvailable) { IsOpen = health.Visible };
         mainWindow.SetHealthHudVisible = visible => healthWindow.IsOpen = visible;
         windows.AddWindow(healthWindow);
+        var potions = configuration.PotionHud;
+        var potionWindow = new DockedHudWindow<AmorRP.Contracts.Combat.CombatSheet>(
+            "Amor RP — Potions###AmorRPPotionHud", "##PotionContent", potions.Layout, potions.Move, () => potions.Docked = !potions.Docked,
+            SaveHud, mainWindow.PotionHudRows, mainWindow.DrawPotionHud, HudAvailable, baseWidth: 205,
+            frameRows: rows => rows.Length == 0 ? 1 : 2) { IsOpen = potions.Visible };
+        mainWindow.SetPotionHudVisible = visible =>
+        {
+            potionWindow.IsOpen = visible;
+            if (visible) potionWindow.Reveal();
+        };
+        windows.AddWindow(potionWindow);
         var actions = configuration.ActionsHud;
         actionsWindow = new("Amor RP — Actions###AmorRPCombatActionsWorkspace", "##ActionsContent",
             actions.Layout, actions.Move, () => actions.Docked = !actions.Docked, SaveHud,

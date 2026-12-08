@@ -19,7 +19,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
     internal static IEnumerable<SeasonClass> Selected(CommunityRow season, MembershipRow member) =>
         member.ClassIds.Length == 0 ? [] : Classes(season).Where(c => member.ClassIds.Contains(c.Id));
 
-    internal static int WeeklyBonus(CommunityRow season, MembershipRow member, string kind)
+    internal static int CraftingAllowance(CommunityRow season, MembershipRow member, string kind)
     {
         if (member.ClassIds.Length == 0) return 0;
         var grant = kind switch

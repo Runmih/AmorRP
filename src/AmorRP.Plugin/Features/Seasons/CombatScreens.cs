@@ -14,11 +14,9 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<CombatSheet> combatRefresh = new(TimeSpan.FromSeconds(3));
-    private readonly BackgroundRefresh<Holding[]> equipmentRefresh = new(TimeSpan.FromSeconds(15));
     private readonly BackgroundRefresh<CombatPolicy> combatPolicyRefresh = new(TimeSpan.FromSeconds(30));
     private CombatSheet? combatSheet;
     private CombatPolicy? combatPolicy, combatDraft;
-    private Holding[] equipment = [];
     private readonly int[] allocation = new int[6];
     private string combatFeedback = "";
     private int staffHp = CombatRules.StartingHitPoints;
@@ -30,14 +28,12 @@ public sealed partial class SeasonsPanel
     private void ResetCombat()
     {
         combatRefresh.Reset();
-        equipmentRefresh.Reset();
         combatPolicyRefresh.Reset();
         ResetSkillLibrary();
         resetPotionRefresh.Reset();
         combatSheet = null;
         combatPolicy = combatDraft = null;
         resetPotion = null;
-        equipment = [];
         Array.Clear(allocation);
         ResetActionsTarget();
         combatFeedback = "";
@@ -73,7 +69,7 @@ public sealed partial class SeasonsPanel
     private void DrawCharacterEquipment()
     {
         if (combatSheet is not { } sheet) return;
-        if (ImGui.CollapsingHeader("Equipment")) DrawEquipment(sheet);
+
         if (sheet.ResetPotions > 0)
         {
             ImGui.TextUnformatted($"Character Reset Potions: {sheet.ResetPotions}");
@@ -90,7 +86,7 @@ public sealed partial class SeasonsPanel
         var draftCost = sheet.Scores.Select((score, index) => CombatRules.AllocationCost(score, allocation[index])).Sum();
         ImGui.TextUnformatted($"Unspent points: {Math.Max(0, sheet.AvailablePoints - draftCost)}");
         if (sheet.BonusPoints > 0) ImGui.TextDisabled($"Permanent points earned from potions: {sheet.BonusPoints}");
-        if (ImGui.BeginTable("CombatStats", 4, ImGuiTableFlags.RowBg))
+        if (ImGui.BeginTable("CombatStats", 4, ListRows))
         {
             ImGui.TableSetupColumn("Ability");
             ImGui.TableSetupColumn("Score");
@@ -137,47 +133,12 @@ public sealed partial class SeasonsPanel
 
     private static string Signed(int n) => n >= 0 ? $"+{n}" : n.ToString();
 
-    private void DrawEquipment(CombatSheet sheet)
+    private static string GearLabel(CombatGear gear) => gear.Form switch
     {
-        var now = DateTimeOffset.UtcNow;
-        if (equipmentRefresh.TryCollect(now, dataGeneration, out var result)) equipment = result;
-        var path = $"api/v2/seasons/{community!.Id}/inventory?typeIds=weapon,armor&sort=name";
-        var uri = origin!;
-        var token = session!.AccessToken;
-        equipmentRefresh.Start(now, dataGeneration, requests.Token, async ct =>
-        {
-            var items = new List<Holding>();
-            string? cursor = null;
-            do
-            {
-                var page = await client.GetAsync<HoldingPage>(uri, cursor == null ? path : path + "&cursor=" + Uri.EscapeDataString(cursor), token, ct);
-                items.AddRange(page.Items);
-                cursor = page.NextCursor;
-            } while (cursor != null);
-            return items.ToArray();
-        });
-        DrawRefreshState(equipmentRefresh, "Equipment");
-        DrawEquipmentSlot("weapon", sheet.Weapon, sheet.Version);
-        DrawEquipmentSlot("armor", sheet.Armor, sheet.Version);
-    }
-
-    private void DrawEquipmentSlot(string slot, EquippedItem? worn, int version)
-    {
-        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        if (ImGui.BeginCombo(TypeName(slot), worn?.Name ?? "Empty"))
-        {
-            if (worn != null && ImGui.Selectable("Unequip")) Mutate("PUT", CombatPath + "/equipment", new CombatEquip(version, slot, null));
-            foreach (var item in equipment.Where(x => x.TypeId == slot && x.Available > 0))
-                if (ImGui.Selectable(item.Name + "###gear" + item.Id, worn?.HoldingId == item.Id) && worn?.HoldingId != item.Id)
-                    Mutate("PUT", CombatPath + "/equipment", new CombatEquip(version, slot, item.Id));
-            ImGui.EndCombo();
-        }
-        ImGui.EndDisabled();
-        if (worn != null) ImGui.TextDisabled(GearLabel(worn.Gear));
-    }
-
-    private static string GearLabel(CombatGear gear) =>
-        gear.Form == "armor" ? $"Armor class {gear.Value}" : $"{gear.Ability} · {gear.DiceCount}d{gear.DiceSides}";
+        "armor" => $"Armor class {gear.Value}",
+        "shield" => $"+{gear.Value} AC",
+        _ => $"{gear.Ability} · {gear.DiceCount}d{gear.DiceSides}" + (gear.TwoHanded ? " · Two-handed" : "")
+    };
 
     public CombatSheet[] HealthHudRows() => combatSheet is { } sheet && community?.SeasonState == "active" ? [sheet] : [];
     public void DrawHealthHud(CombatSheet[] sheets)
@@ -245,9 +206,7 @@ public sealed partial class SeasonsPanel
         combatDraft = updated with
         {
             StatPoints = draft.StatPoints == submitted.StatPoints ? updated.StatPoints : draft.StatPoints,
-            DownedEffect = draft.DownedEffect == submitted.DownedEffect ? updated.DownedEffect : draft.DownedEffect,
-            BlacksmithingPoints = draft.BlacksmithingPoints == submitted.BlacksmithingPoints
-                ? updated.BlacksmithingPoints : draft.BlacksmithingPoints
+            DownedEffect = draft.DownedEffect == submitted.DownedEffect ? updated.DownedEffect : draft.DownedEffect
         };
         combatPolicyRefresh.Invalidate();
     }

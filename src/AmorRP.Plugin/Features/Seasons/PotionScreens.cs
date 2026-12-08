@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Features.Crafting;
@@ -15,12 +16,22 @@ public sealed partial class SeasonsPanel
     {
         if (community == null) { DrawNoSeason(); return; }
         var shown = compact;
-        foreach (var item in shown)
+        if (ImGui.BeginTable("CompactConsumableRows", 2, ListRows))
         {
-            ImGui.PushID(item.Id.ToString());
-            if (ImGui.SmallButton(pinned.Contains(item.Id) ? "Unpin" : "Pin")) TogglePin(item.Id);
-            ImGui.SameLine(); if (ImGui.Selectable($"{item.Name} ×{item.Available}", holdingSelection == item.Id)) ReadHolding(item);
-            ImGui.PopID();
+            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
+            ListActionsColumn();
+            foreach (var item in shown)
+            {
+                ImGui.PushID(item.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                if (SelectListRow($"{item.Name} ×{item.Available}", holdingSelection == item.Id)) ReadHolding(item);
+                ImGui.TableNextColumn();
+                var isPinned = pinned.Contains(item.Id);
+                if (RowAction(FontAwesomeIcon.Thumbtack, isPinned ? "Unpin" : "Pin", active: isPinned, mutation: false)) TogglePin(item.Id);
+                ImGui.PopID();
+            }
+            ImGui.EndTable();
         }
         if (shown.Length == 0) Wrapped("You have no consumables. Craft them or receive them in a trade.");
         LoadMoreInventory(true);
@@ -57,7 +68,7 @@ public sealed partial class SeasonsPanel
         ImGui.InputTextWithHint("##ProductionSearch", "Search recipes…", ref productionSearch, 100);
         var recipes = CraftingRecipeSelection.View(definitions, craftDiscipline, productionSearch);
         recipeChoice = productionSelection.Resolve(recipes);
-        if (ImGui.BeginTable("ProductionRecipeRows", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+        if (ImGui.BeginTable("ProductionRecipeRows", 3, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Cost", ImGuiTableColumnFlags.WidthFixed);
@@ -69,7 +80,7 @@ public sealed partial class SeasonsPanel
                 ImGui.PushID(row.Id.ToString());
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (ImGui.Selectable(row.Name + "###ProductionRecipe", recipeChoice == i, ImGuiSelectableFlags.SpanAllColumns))
+                if (SelectListRow(row.Name + "###ProductionRecipe", recipeChoice == i, fullWidth: true))
                 {
                     recipeChoice = i;
                     productionSelection.Select(row.Id);

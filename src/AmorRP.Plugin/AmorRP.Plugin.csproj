@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets/default-coin.png" />
+    <EmbeddedResource Include="Assets/Branding/discord.png" />
     <EmbeddedResource Include="Assets/Fonts/Caveat-Regular.ttf" />
     <None Include="../../licenses/Caveat-OFL.txt" Link="Caveat-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets/Branding/icon.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" />

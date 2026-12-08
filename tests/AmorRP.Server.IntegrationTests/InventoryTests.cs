@@ -87,7 +87,7 @@ public sealed partial class FoundationTests
         Assert.Equal(9, (await c.GetFromJsonAsync<Quotas>($"/api/v2/seasons/{g.Id}/quotas", TestContext.Current.CancellationToken))!.Items.Single(x => x.Kind == "potion_points").Used);
     }
     [Fact]
-    public async Task Per_character_quota_survives_permission_changes_and_rolls_to_scheduled_week()
+    public async Task Per_character_quota_survives_permission_changes_and_resets_under_the_current_override()
     {
         using var f = Factory(); await Migrate(f); using var owner = f.CreateClient(); await Login(owner, "302"); var g = await Create(owner); var recipe = await Recipe(owner, g, 12);
         using var a = f.CreateClient(); var ta = await Login(a, "303"); using var b = f.CreateClient(); var tb = await Login(b, "304"); var inv = g; await Enroll(a, inv); await Enroll(b, inv); await GrantPotions(owner, g, ta.Character.Id); await GrantPotions(owner, g, tb.Character.Id);
@@ -97,7 +97,8 @@ public sealed partial class FoundationTests
         await Command<Member>(owner, HttpMethod.Put, $"/api/v2/seasons/{g.Id}/members/{ta.Character.Id}/capabilities", new MemberCapabilities([]), membership.Etag);
         await Enroll(a, g); await GrantPotions(owner, g, ta.Character.Id);
         Assert.Equal(0, (await a.GetFromJsonAsync<Quotas>($"/api/v2/seasons/{g.Id}/quotas", TestContext.Current.CancellationToken))!.Items.Single(x => x.Kind == "potion_points").Remaining);
-        await Command<SeasonPolicies>(owner, HttpMethod.Put, $"/api/v2/seasons/{g.Id}/policies", new PolicyEdit(24, 2), $"\"policy:{g.Id:N}:1\"");
+        await ChangeCraftingLimits(owner, g, ta.Character.Id, new(Alchemy: 24));
+        await Command<SeasonPolicies>(owner, HttpMethod.Put, $"/api/v2/seasons/{g.Id}/policies", new PolicyEdit(2), $"\"policy:{g.Id:N}:1\"");
         clock.UtcNow = AmorRP.Server.Features.Seasons.SeasonAccess.Period(clock.UtcNow).AddDays(7).AddMinutes(1);
         // Access expiry is independent; renew the saved verified character without creating a new identity.
         await Login(a, "303", known: ta.Character.Id);

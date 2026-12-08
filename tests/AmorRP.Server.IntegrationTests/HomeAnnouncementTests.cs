@@ -48,7 +48,7 @@ public sealed partial class FoundationTests
         using (var grant = Request(HttpMethod.Put, path, new MemberCapabilities(["items.potion.create"]), etag: row.Etag))
         using (var denied = await moderator.SendAsync(grant, TestContext.Current.CancellationToken)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         foreach (var deniedCommand in new[] {
-            Request(HttpMethod.Put, $"/api/v2/seasons/{g.Id}/policies", new PolicyEdit(10, 10), etag: "\"unused\""),
+            Request(HttpMethod.Put, $"/api/v2/seasons/{g.Id}/policies", new PolicyEdit(10), etag: "\"unused\""),
             Request(HttpMethod.Post, $"/api/v2/seasons/{g.Id}/currency/adjustments", new CurrencyAdjustment(mod, "1", "Forbidden")) })
         {
             using (deniedCommand) using (var denied = await moderator.SendAsync(deniedCommand, TestContext.Current.CancellationToken)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);

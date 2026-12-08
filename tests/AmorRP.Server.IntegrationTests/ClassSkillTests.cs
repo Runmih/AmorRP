@@ -74,7 +74,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Class_crafting_bonuses_take_the_highest_and_member_restrictions_win_without_refilling_usage()
+    public async Task Class_crafting_limits_take_the_highest_and_allow_admin_overrides_without_refilling_usage()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -85,12 +85,12 @@ public sealed partial class FoundationTests
         var recipe = await Recipe(owner, season);
         var root = $"/api/v2/seasons/{season.Id}";
         using var member = factory.CreateClient();
-        var id = (await Login(member, "21811")).Character.Id;
+        var id = (await Login(member, "21811", configureCrafting: false)).Character.Id;
         await Enroll(member, season);
         const string grant = "items.potion.create";
         async Task<Quota> QuotaAsync() => (await member.GetFromJsonAsync<Quotas>(root + "/quotas", ct))!.Items.Single(quota => quota.Kind == "potion_points");
 
-        var baseline = (await QuotaAsync()).Limit;
+        Assert.Equal(0, (await QuotaAsync()).Limit);
         var novice = new SeasonClass(Guid.NewGuid(), "Apprentice", "", [grant], Crafting: new(Alchemy: 4));
         var master = new SeasonClass(Guid.NewGuid(), "Journeyman", "", [grant], Crafting: new(Alchemy: 7));
         var policy = await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy",
@@ -99,18 +99,32 @@ public sealed partial class FoundationTests
             new ClassSelectionEdit(policy.PolicyVersion, 1, [novice.Id], 0));
         var requestBody = new PotionCreate(recipe.Id, recipe.Revision, 1);
         var production = await Command<ProductionResult>(member, HttpMethod.Post, root + "/inventory/potions", requestBody);
-        Assert.Equal(baseline + 4, production.Quota.Limit);
+        Assert.Equal(4, production.Quota.Limit);
         await Command<ClassSelection>(member, HttpMethod.Put, root + "/classes/selection",
             new ClassSelectionEdit(policy.PolicyVersion, selected.SelectionVersion, [novice.Id, master.Id], 0));
         var combined = await QuotaAsync();
-        Assert.Equal(baseline + 7, combined.Limit);
+        Assert.Equal(7, combined.Limit);
         Assert.Equal(production.Quota.Used, combined.Used);
+
+        var overridden = await ChangeCraftingLimits(owner, season, id, new(Alchemy: 1));
+        Assert.Equal(1, overridden.CraftingLimits?.Alchemy);
+        var lowered = await QuotaAsync();
+        Assert.Equal(combined.Used, lowered.Used);
+        Assert.Equal(0, lowered.Remaining);
+        using (var invalid = Request(HttpMethod.Put, root + $"/members/{id}/crafting-limits",
+            new MemberCraftingLimits(Alchemy: -1), etag: overridden.Etag))
+        using (var response = await owner.SendAsync(invalid, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using (var deniedOverride = Request(HttpMethod.Put, root + $"/members/{id}/crafting-limits",
+            new MemberCraftingLimits(Alchemy: 500), etag: overridden.Etag))
+        using (var response = await member.SendAsync(deniedOverride, ct)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await ChangeCraftingLimits(owner, season, id, new());
+        Assert.Equal(combined, await QuotaAsync());
 
         var row = await Member(owner, season, id);
         await Command<Member>(owner, HttpMethod.Put, root + $"/members/{id}/capabilities",
             new MemberCapabilities([grant], BlockedGameplayGrants: [grant]), row.Etag);
         var restricted = await QuotaAsync();
-        Assert.Equal(baseline, restricted.Limit);
+        Assert.Equal(0, restricted.Limit);
         Assert.Equal(combined.Used, restricted.Used);
         using var request = Request(HttpMethod.Post, root + "/inventory/potions", requestBody);
         using var denied = await member.SendAsync(request, ct);

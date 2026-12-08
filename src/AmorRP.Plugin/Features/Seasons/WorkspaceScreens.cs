@@ -95,7 +95,12 @@ public sealed partial class SeasonsPanel
                 DrawSeasonManagement();
             ImGui.EndTabItem();
         }
-        if (CanGeneralModerate && ImGui.BeginTabItem("Profile")) { DrawHomeProfile(); DrawOwnershipCancellation(); ImGui.EndTabItem(); }
+        if (CanGeneralModerate && ImGui.BeginTabItem("Profile")) {
+            DrawHomeProfile();
+            if (Owner) DrawDiscordInviteEditor();
+            DrawOwnershipCancellation();
+            ImGui.EndTabItem();
+        }
         var membersFlags = requestedManagementMembers ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
         if ((CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.BeginTabItem("Members", membersFlags))
         {
@@ -115,12 +120,9 @@ public sealed partial class SeasonsPanel
                 ImGui.Spacing();
                 DrawDownedMoodleSettings();
             }
-            if (ImGui.CollapsingHeader("Weekly limits")) DrawWeeklyPolicy();
-            ImGui.EndTabItem();
-        }
-        if (Owner && ImGui.BeginTabItem("Character Settings"))
-        {
-            DrawStatPointSettings();
+            if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
+            if (ImGui.CollapsingHeader("Supply packages")) DrawGatheringSettings();
+            if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
             ImGui.EndTabItem();
         }
         if (Owner && ImGui.BeginTabItem("Classes"))

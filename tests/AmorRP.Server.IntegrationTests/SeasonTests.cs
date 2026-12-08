@@ -35,7 +35,7 @@ public sealed partial class FoundationTests
         using var f = SeasonFactory(); await Migrate(f);
         using var ordinary = f.CreateClient(); await Login(ordinary, "90002");
         Assert.False((await ordinary.GetFromJsonAsync<SeasonContext>("/api/v2/seasons/context", TestContext.Current.CancellationToken))!.IsAdministrator);
-        using (var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Forbidden", "", "Coins", "C", 0, 5)))
+        using (var create = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("Forbidden", "", "Coins", "C", 5)))
         {
             create.Headers.Add("X-Lodestone-Id", "90001");
             Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.SendAsync(create, TestContext.Current.CancellationToken)).StatusCode);
@@ -47,7 +47,7 @@ public sealed partial class FoundationTests
         using (var activate = Request(HttpMethod.Post, $"/api/v2/seasons/{draft.Id}/activation", new SeasonTransition(draft.Name), etag: $"\"season:{draft.Id:N}:1\""))
             Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.SendAsync(activate, TestContext.Current.CancellationToken)).StatusCode);
         using var empty = SeasonFactory(configured: false); using var noAdmin = empty.CreateClient(); await Login(noAdmin, "90001");
-        using var denied = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("No administrator", "", "Coins", "C", 0, 5));
+        using var denied = Request(HttpMethod.Post, "/api/v2/seasons", new SeasonCreate("No administrator", "", "Coins", "C", 5));
         Assert.Equal(HttpStatusCode.Forbidden, (await noAdmin.SendAsync(denied, TestContext.Current.CancellationToken)).StatusCode);
     }
 
@@ -79,6 +79,7 @@ public sealed partial class FoundationTests
         using var f = SeasonFactory(); await Migrate(f); using var admin = f.CreateClient(); var identity = await Login(admin, "90001");
         using var other = f.CreateClient(); var otherIdentity = await Login(other, "90005");
         var first = await Draft(admin, "Spring"); await Transition(admin, first);
+        await ChangeCraftingLimits(admin, first, identity.Character.Id, new(Alchemy: 12));
         var recipe = await Recipe(admin, first);
         var potion = (await Command<ProductionResult>(admin, HttpMethod.Post, $"/api/v2/seasons/{first.Id}/inventory/potions", new PotionCreate(recipe.Id, 1, 2))).Holding;
         var category = (await admin.GetFromJsonAsync<CategoryPage>($"/api/v2/seasons/{first.Id}/categories", TestContext.Current.CancellationToken))!.Items.Single(x => x.AllowedTypeIds.Contains("letter"));

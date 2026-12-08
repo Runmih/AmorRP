@@ -20,8 +20,9 @@ public sealed partial class FoundationTests
         var season = await Create(owner);
         var prefix = $"/api/v2/seasons/{season.Id}";
         var recipe = await Recipe(owner, season, cost: 25);
+        await ChangeCraftingLimits(owner, season, ownerId, new(Alchemy: 12, Gathering: 8));
         var design = await Command<GatheringSettings>(owner, HttpMethod.Put, prefix + "/gathering",
-            new GatheringSettingsEdit(0, 8, 2, 20, 3, 10));
+            new GatheringSettingsEdit(0, 2, 20, 3, 10));
         var pack = Assert.Single(design.Packages, x => x.TypeId == CraftingTypes.AlchemySupplies);
         var gather = new GatherSupplies(pack.TypeId, pack.Revision, 2);
 
@@ -49,7 +50,7 @@ public sealed partial class FoundationTests
         var crafted = await Command<ProductionResult>(owner, HttpMethod.Post, prefix + "/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, 1));
         Assert.Equal(7, crafted.Quota.Remaining);
 
-        clock.UtcNow = design.ResetAt.AddMinutes(1);
+        clock.UtcNow = crafted.Quota.ResetAt.AddMinutes(1);
         Assert.Equal(ownerId, (await Login(owner, "21321", known: ownerId)).Character.Id);
         var reset = (await owner.GetFromJsonAsync<Quotas>(prefix + "/quotas", ct))!;
         Assert.Equal(12, Assert.Single(reset.Items, x => x.Kind == "potion_points").Remaining);
@@ -58,7 +59,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Weekly_limits_and_gathering_save_together_and_reject_stale_drafts()
+    public async Task Supply_package_edits_reject_stale_drafts()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -66,22 +67,15 @@ public sealed partial class FoundationTests
         using var owner = factory.CreateClient();
         await Login(owner, "21323");
         var season = await Create(owner);
-        var prefix = $"/api/v2/seasons/{season.Id}";
-        var policyPath = prefix + "/policies";
-        using var initial = await owner.GetAsync(policyPath, ct);
-
-        var draft = new PolicyEdit(20, 9, 15, new GatheringSettingsEdit(0, 8, 2, 20, 3, 10));
-        var saved = await Command<SeasonPolicies>(owner, HttpMethod.Put, policyPath, draft, initial.Headers.ETag!.ToString());
-        Assert.Equal(12, saved.Current.PotionPoints);
-        Assert.Equal(new PolicyValues(20, 9, 15), saved.Next);
-        Assert.Equal(8, saved.Gathering!.NextWeeklyPoints);
-        Assert.Equal(20, Assert.Single(saved.Gathering.Packages, package => package.TypeId == CraftingTypes.AlchemySupplies).BonusPoints);
-
-        using var latest = await owner.GetAsync(policyPath, ct);
-        using var stale = Request(HttpMethod.Put, policyPath, draft with { PotionPoints = 21 }, etag: latest.Headers.ETag!.ToString());
-        using var denied = await owner.SendAsync(stale, ct);
-        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
-        Assert.Equal(saved.Next, (await owner.GetFromJsonAsync<SeasonPolicies>(policyPath, ct))!.Next);
-        Assert.Equal(saved.Gathering.Version, (await owner.GetFromJsonAsync<GatheringSettings>(prefix + "/gathering", ct))!.Version);
+        var path = $"/api/v2/seasons/{season.Id}/gathering";
+        var draft = new GatheringSettingsEdit(0, 2, 20, 3, 10);
+        var saved = await Command<GatheringSettings>(owner, HttpMethod.Put, path, draft);
+        Assert.Equal(20, Assert.Single(saved.Packages, package => package.TypeId == CraftingTypes.AlchemySupplies).BonusPoints);
+        using (var request = Request(HttpMethod.Put, path, draft with { AlchemyBonus = 25 }))
+        using (var conflict = await owner.SendAsync(request, ct))
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var unchanged = (await owner.GetFromJsonAsync<GatheringSettings>(path, ct))!;
+        Assert.Equal(saved.Version, unchanged.Version);
+        Assert.Equal(saved.Packages, unchanged.Packages);
     }
 }

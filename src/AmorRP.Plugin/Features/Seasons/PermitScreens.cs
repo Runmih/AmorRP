@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Permits;
@@ -164,23 +165,26 @@ public sealed partial class SeasonsPanel
 
         var hasBuyer = DrawPermitBuyer(groups);
         if (groups.Length == 0) ImGui.TextDisabled("Purchases use a group treasury and require a group owner.");
-        if (!ImGui.BeginTable("PermitListings", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH)) return;
+        if (!ImGui.BeginTable("PermitListings", 3, ListRows)) return;
         ImGui.TableSetupColumn("Slave name", ImGuiTableColumnFlags.WidthStretch, 0.55f);
         ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+        ListActionsColumn();
         ImGui.TableHeadersRow();
         foreach (var listing in listings)
         {
             ImGui.PushID(listing.CharacterId.ToString());
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(listing.CharacterName);
             ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted($"{listing.Total} {community!.Currency.Name}");
+            ImGui.TableNextColumn();
             if (listing.CharacterId != playerId && groups.Length > 0)
             {
-                ImGui.SameLine();
                 ImGui.BeginDisabled(!hasBuyer);
-                if (ActionButton("Buy") && permitBuyerGroup is { } groupId)
+                if (RowAction(FontAwesomeIcon.ShoppingCart, "Buy permit") && permitBuyerGroup is { } groupId)
                     Mutate("POST", PermitsPath + "/purchases", new PermitPurchase(listing.CharacterId, groupId, listing.Total), listing.Etag);
                 ImGui.EndDisabled();
             }

@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace AmorRP.Server.Features.Gathering;
 
 public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
-    CommandStore commands, InventoryService inventory, InventoryDelivery delivery, CatalogService catalog, TimeProvider time, IOptions<ServicePolicyOptions> limits)
+    CommandStore commands, InventoryService inventory, InventoryDelivery delivery, CatalogService catalog, IOptions<ServicePolicyOptions> limits)
 {
     public const string QuotaKind = "gathering_points";
 
@@ -29,24 +29,20 @@ public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, S
         RunAsync(h, seasonId, body, "gathering.policy", (season, member, _) =>
         {
             SeasonAccess.Owner(season, member.CharacterId);
-            return ApplySettingsAsync(season, body, time.GetUtcNow(), ct);
+            return SavePackagesAsync(season, body, ct);
         }, ct);
 
-    internal async Task<GatheringSettings> ApplySettingsAsync(CommunityRow season, GatheringSettingsEdit body, DateTimeOffset now, CancellationToken ct)
+    private async Task<GatheringSettings> SavePackagesAsync(CommunityRow season, GatheringSettingsEdit body, CancellationToken ct)
     {
         var max = limits.Value.MaxWeeklyPotionPoints;
         ApiFault.Require(season.GatheringVersion == body.ExpectedVersion, 409, "gathering_policy_changed", "Gathering settings changed. Reload them before saving.");
-        ApiFault.Require(body.WeeklyPoints >= 0 && body.WeeklyPoints <= max
-            && new[] { body.AlchemyCost, body.AlchemyBonus, body.CookingCost, body.CookingBonus }.All(x => x > 0 && x <= max),
-            422, "invalid_gathering_policy", "Use a valid budget and positive costs and bonuses.");
-        SeasonAccess.PromotePolicy(season, now);
-        if (season.GatheringVersion == 0) season.CurrentGatheringPoints = body.WeeklyPoints;
-        season.NextGatheringPoints = body.WeeklyPoints;
+        ApiFault.Require(new[] { body.AlchemyCost, body.AlchemyBonus, body.CookingCost, body.CookingBonus }.All(x => x > 0 && x <= max),
+            422, "invalid_gathering_policy", "Use positive costs and bonuses.");
         season.GatheringVersion++;
         var alchemy = await SavePackageAsync(season.Id, CraftingTypes.AlchemySupplies, "Alchemy Supplies", body.AlchemyCost, body.AlchemyBonus, ct);
         var cooking = await SavePackageAsync(season.Id, CraftingTypes.CookingSupplies, "Cooking Supplies", body.CookingCost, body.CookingBonus, ct);
         season.InventoryVersion++;
-        return View(season, [alchemy, cooking], now);
+        return new(season.GatheringVersion, [alchemy, cooking]);
     }
 
     public Task<IResult> GatherAsync(HttpContext h, Guid seasonId, GatherSupplies body, CancellationToken ct) =>
@@ -84,8 +80,8 @@ public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, S
             var quota = await inventory.QuotaAsync(season, member.CharacterId, CraftingTypes.QuotaKind(craftType), ct);
             ApiFault.Require(revision.BonusPoints > 0 && (long)InventoryService.EffectiveQuotaLimit(season, member, quota) + quota.Bonus + revision.BonusPoints <= int.MaxValue,
                 409, "quota_overflow", "The points would exceed the supported numeric range. The package is still available.");
-            if (db.Entry(quota).State == EntityState.Detached) db.Quotas.Add(quota);
             quota.Bonus += revision.BonusPoints;
+            inventory.TrackQuota(quota, InventoryService.EffectiveQuotaLimit(season, member, quota));
             holding.Quantity--; holding.Version++; season.InventoryVersion++;
             op.SubjectCharacterId = member.CharacterId;
             op.Summary = $"Used {revision.Name} for {revision.BonusPoints} crafting points.";
@@ -123,11 +119,8 @@ public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, S
             join r in db.DefinitionRevisions on new { d.CommunityId, DefinitionId = d.Id, d.Revision } equals new { r.CommunityId, r.DefinitionId, r.Revision }
             where d.CommunityId == season.Id && (d.TypeId == CraftingTypes.AlchemySupplies || d.TypeId == CraftingTypes.CookingSupplies)
             orderby d.TypeId select new SupplyPackage(d.TypeId, r.Name, r.Revision, r.CreationCost, r.BonusPoints)).ToArrayAsync(ct);
-        return View(season, rows, time.GetUtcNow());
+        return new(season.GatheringVersion, rows);
     }
-
-    private static GatheringSettings View(CommunityRow season, SupplyPackage[] rows, DateTimeOffset now) =>
-        new(season.GatheringVersion, SeasonAccess.GatheringPoints(season, now), season.NextGatheringPoints, SeasonAccess.Period(now).AddDays(7), rows);
 
     private async Task<IResult> RunAsync<T>(HttpContext h, Guid seasonId, object body, string kind,
         Func<CommunityRow, MembershipRow, OperationRow, Task<T>> action, CancellationToken ct)

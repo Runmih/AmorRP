@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
@@ -37,18 +38,33 @@ public sealed partial class SeasonsPanel
     {
         if (!CanCreateSeasons && !IsSeasonAdministrator) return;
         Wrapped("One season is active at a time. Activating another archives the current season. Each season keeps its own groups, items, finances and records.");
-        foreach (var entry in seasonContext!.Seasons)
+        if (ImGui.BeginTable("SeasonRows", 3, ListRows))
         {
-            ImGui.PushID(entry.Id.ToString()); ImGui.Separator();
-            ImGui.TextUnformatted(entry.Name); ImGui.SameLine(); ImGui.TextDisabled(entry.State);
-            ImGui.BeginDisabled(WriteBlocked);
-            if (IsSeasonAdministrator && entry.State == "draft" && ImGui.SmallButton("Activate season"))
-            { transitionSeason = entry.Id; activateSeason = true; seasonConfirmation = ""; }
-            if (IsSeasonAdministrator && entry.State == "active" && ImGui.SmallButton("Archive season"))
-            { transitionSeason = entry.Id; activateSeason = false; seasonConfirmation = ""; }
-            ImGui.EndDisabled(); ImGui.PopID();
+            ImGui.TableSetupColumn("Season", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("State", ImGuiTableColumnFlags.WidthFixed);
+            ListActionsColumn();
+            foreach (var entry in seasonContext!.Seasons)
+            {
+                ImGui.PushID(entry.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(entry.Name);
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextDisabled(entry.State);
+                ImGui.TableNextColumn();
+                ImGui.BeginDisabled(WriteBlocked);
+                if (IsSeasonAdministrator && entry.State == "draft" && RowAction(FontAwesomeIcon.Play, "Activate season", mutation: false))
+                { transitionSeason = entry.Id; activateSeason = true; seasonConfirmation = ""; }
+                if (IsSeasonAdministrator && entry.State == "active" && RowAction(FontAwesomeIcon.Archive, "Archive season", destructive: true, mutation: false))
+                { transitionSeason = entry.Id; activateSeason = false; seasonConfirmation = ""; }
+                ImGui.EndDisabled();
+                ImGui.PopID();
+            }
+            ImGui.EndTable();
         }
-        var target = seasonContext.Seasons.FirstOrDefault(x => x.Id == transitionSeason);
+        var target = seasonContext!.Seasons.FirstOrDefault(x => x.Id == transitionSeason);
         if (!IsSeasonAdministrator || target == null) return;
         ImGui.Separator();
         Wrapped(activateSeason

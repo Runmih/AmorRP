@@ -32,7 +32,7 @@ public sealed partial class FoundationTests : PostgresTestDatabase
         b.ConfigureServices(s => { s.RemoveAll<Microsoft.Extensions.Options.IOptions<AmorRP.Server.Options.SeasonPolicyOptions>>(); s.AddSingleton(Microsoft.Extensions.Options.Options.Create(seasonPolicy)); s.RemoveAll<IDurableIdentityProvider>(); s.AddSingleton<IDurableIdentityProvider>(provider); s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); });
     });
     private async Task Migrate(WebApplicationFactory<Program> f) { await using var scope = f.Services.CreateAsyncScope(); await scope.ServiceProvider.GetRequiredService<AmorDbContext>().Database.MigrateAsync(TestContext.Current.CancellationToken); }
-    private async Task<SessionTokens> Login(HttpClient c, string id, string owner = "owner", Guid? known = null)
+    private async Task<SessionTokens> Login(HttpClient c, string id, string owner = "owner", Guid? known = null, bool configureCrafting = true)
     {
         var api = "/api/v2";
         using var start = Request(HttpMethod.Post, api + "/auth/login-attempts", new LoginStart("Person " + id, "35", "Zalera", known));
@@ -48,7 +48,9 @@ public sealed partial class FoundationTests : PostgresTestDatabase
         var tokens = (await tokensResponse.Content.ReadFromJsonAsync<CommandResult<SessionTokens>>(TestContext.Current.CancellationToken))!.Result;
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         using var discovery = await c.GetAsync("/api/v2/seasons", TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.OK, discovery.StatusCode); return tokens;
+        Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
+        if (configureCrafting && known == null) await SetFixtureCraftingLimits(characterId: tokens.Character.Id);
+        return tokens;
     }
     private HttpRequestMessage Request(HttpMethod method, string path, object? body = null, Guid? key = null, string? etag = null)
     {
@@ -61,7 +63,7 @@ public sealed partial class FoundationTests : PostgresTestDatabase
         Assert.True(response.IsSuccessStatusCode, $"{path}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
         return (await response.Content.ReadFromJsonAsync<CommandResult<T>>(TestContext.Current.CancellationToken))!.Result;
     }
-    private Task<Season> Create(HttpClient c, string name = "Test season") => Create(c, new SeasonCreate(name, "RP only", "Coins", "C", 12, 5));
+    private Task<Season> Create(HttpClient c, string name = "Test season") => Create(c, new SeasonCreate(name, "RP only", "Coins", "C", 5));
     private async Task AuthorizeCreator(HttpClient c)
     {
         await using var db = new AmorDbContext(new DbContextOptionsBuilder<AmorDbContext>().UseNpgsql(Connection).Options);
@@ -81,9 +83,32 @@ public sealed partial class FoundationTests : PostgresTestDatabase
     {
         await AuthorizeCreator(c);
         var draft = await Command<Season>(c, HttpMethod.Post, "/api/v2/seasons", body);
-        return await ActivateForTest(c, draft);
+        var season = await ActivateForTest(c, draft);
+        await SetFixtureCraftingLimits(seasonId: season.Id);
+        return season;
     }
-    private Task<Season> Draft(HttpClient c, string name = "Test season") => Command<Season>(c, HttpMethod.Post, "/api/v2/seasons", new SeasonCreate(name, "RP only", "Coins", "C", 12, 5));
+
+    // Fixtures for unrelated features use explicit per-character allowances.
+    private async Task SetFixtureCraftingLimits(Guid? characterId = null, Guid? seasonId = null, MemberCraftingLimits? limits = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        limits ??= new(Alchemy: 12, Blacksmithing: 10);
+        await using var db = new AmorDbContext(new DbContextOptionsBuilder<AmorDbContext>().UseNpgsql(Connection).Options);
+        await db.Memberships.Where(row => (!characterId.HasValue || row.CharacterId == characterId)
+            && (!seasonId.HasValue || row.CommunityId == seasonId)).ExecuteUpdateAsync(fields => fields
+                .SetProperty(row => row.AlchemyLimit, limits.Alchemy)
+                .SetProperty(row => row.CookingLimit, limits.Cooking)
+                .SetProperty(row => row.GatheringLimit, limits.Gathering)
+                .SetProperty(row => row.BlacksmithingLimit, limits.Blacksmithing), ct);
+    }
+
+    private async Task<Member> ChangeCraftingLimits(HttpClient owner, Season season, Guid characterId, MemberCraftingLimits limits)
+    {
+        var member = await Member(owner, season, characterId);
+        return await Command<Member>(owner, HttpMethod.Put, $"/api/v2/seasons/{season.Id}/members/{characterId}/crafting-limits",
+            limits, member.Etag);
+    }
+    private Task<Season> Draft(HttpClient c, string name = "Test season") => Command<Season>(c, HttpMethod.Post, "/api/v2/seasons", new SeasonCreate(name, "RP only", "Coins", "C", 5));
     private async Task<Season> Enroll(HttpClient c, Season season)
     {
         var list = await c.GetFromJsonAsync<SeasonPage>("/api/v2/seasons", TestContext.Current.CancellationToken);
@@ -165,12 +190,12 @@ public sealed partial class FoundationTests : PostgresTestDatabase
         await Command<Member>(owner, HttpMethod.Put, $"/api/v2/seasons/{community.Id}/members/{tokens.Character.Id}/capabilities", new MemberCapabilities([]), target.Etag);
         var joined = await Enroll(member, invitation); Assert.Equal("7", joined.MyBalance.Owned); Assert.Empty(joined.MyCapabilities);
         using var policies = await owner.GetAsync($"/api/v2/seasons/{community.Id}/policies", TestContext.Current.CancellationToken);
-        var changed = await Command<SeasonPolicies>(owner, HttpMethod.Put, $"/api/v2/seasons/{community.Id}/policies", new PolicyEdit(20, 9), policies.Headers.ETag!.ToString());
-        Assert.Equal(12, changed.Current.PotionPoints); Assert.Equal(20, changed.Next.PotionPoints);
+        var changed = await Command<SeasonPolicies>(owner, HttpMethod.Put, $"/api/v2/seasons/{community.Id}/policies", new PolicyEdit(9), policies.Headers.ETag!.ToString());
+        Assert.Equal(5, changed.Current.Letters); Assert.Equal(9, changed.Next.Letters);
         clock.UtcNow = changed.NextResetAt;
         // Obtain a new login after the ordinary 30-minute access credential expiry.
         await Login(owner, "140"); var next = (await owner.GetFromJsonAsync<SeasonPolicies>($"/api/v2/seasons/{community.Id}/policies", TestContext.Current.CancellationToken))!;
-        Assert.Equal(20, next.Current.PotionPoints); Assert.Equal(9, next.Current.Letters);
+        Assert.Equal(9, next.Current.Letters);
     }
     [Fact]
     public async Task Ownership_requires_recipient_acceptance_and_former_owner_loses_authority()
@@ -180,7 +205,7 @@ public sealed partial class FoundationTests : PostgresTestDatabase
         var transfer = await Command<OwnershipTransfer>(owner, HttpMethod.Post, $"/api/v2/seasons/{community.Id}/ownership-transfers", new OwnershipProposal(token.Character.Id));
         using var wrong = Request(HttpMethod.Post, $"/api/v2/seasons/{community.Id}/ownership-transfers/{transfer.Id}/accept"); Assert.Equal(HttpStatusCode.Forbidden, (await owner.SendAsync(wrong, TestContext.Current.CancellationToken)).StatusCode);
         await Command<OwnershipTransfer>(member, HttpMethod.Post, $"/api/v2/seasons/{community.Id}/ownership-transfers/{transfer.Id}/accept");
-        using var permissionEdit = Request(HttpMethod.Put, $"/api/v2/seasons/{community.Id}/policies", new PolicyEdit(12, 5), etag: $"\"policy:{community.Id:N}:1\""); Assert.Equal(HttpStatusCode.Forbidden, (await owner.SendAsync(permissionEdit, TestContext.Current.CancellationToken)).StatusCode);
+        using var permissionEdit = Request(HttpMethod.Put, $"/api/v2/seasons/{community.Id}/policies", new PolicyEdit(5), etag: $"\"policy:{community.Id:N}:1\""); Assert.Equal(HttpStatusCode.Forbidden, (await owner.SendAsync(permissionEdit, TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(token.Character.Id, (await member.GetFromJsonAsync<Season>($"/api/v2/seasons/{community.Id}", TestContext.Current.CancellationToken))!.OwnerCharacterId);
     }
 

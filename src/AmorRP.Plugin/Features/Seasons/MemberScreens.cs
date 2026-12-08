@@ -21,6 +21,7 @@ public sealed partial class SeasonsPanel
         if (!members.Any(x => x.Character.Id == row.Character.Id)) members = [..members, row];
         inspectorRefresh.Reset();
         memberSelection = row.Character.Id; memberDraftEtag = row.Etag;
+        LoadMemberCraftingLimits(row, row.CraftingLimits ?? new MemberCraftingLimits());
         LoadPersonalNote(row);
         blockedGameplayGrants.Clear();
         blockedGameplayGrants.UnionWith(row.BlockedGameplayGrants ?? []);
@@ -58,11 +59,18 @@ public sealed partial class SeasonsPanel
             .Where(x => view != MemberView.Directory || x.Status == "active").ToArray();
         if (appliedMemberSearch.Length > 0 && visibleMembers.Length == 0) Wrapped("No members found.");
         Member? clickedMember = null;
-        foreach (var row in visibleMembers)
+        if (ImGui.BeginTable("MemberRows", 1, ListRows))
         {
-            ImGui.PushID(row.Character.Id.ToString());
-            if (ImGui.Selectable(row.Character.DisplayName + "###Member", memberSelection == row.Character.Id)) clickedMember = row;
-            ImGui.PopID();
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+            foreach (var row in visibleMembers)
+            {
+                ImGui.PushID(row.Character.Id.ToString());
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                if (SelectListRow(row.Character.DisplayName + "###Member", memberSelection == row.Character.Id)) clickedMember = row;
+                ImGui.PopID();
+            }
+            ImGui.EndTable();
         }
         if (clickedMember != null) RequestMemberSelection(clickedMember);
         DrawMemberSwitchDialog();
@@ -94,6 +102,8 @@ public sealed partial class SeasonsPanel
                 }
                 else DrawMemberAuthorizations(target);
             }
+            if (view == MemberView.Management && CanManageGameplay && target.Status == "active" && (!target.IsOwner || Owner))
+                DrawMemberCraftingLimits(target);
             if (view == MemberView.Management && CanGeneralModerate && target.Status == "active") DrawCombatHealthAdmin(target);
             if (view != MemberView.Directory && Owner && target.Status == "active" && !target.IsOwner) DrawCommunityPermissions(target);
             if (view != MemberView.Directory && CanCoins && target.Status == "active")
@@ -112,6 +122,7 @@ public sealed partial class SeasonsPanel
         if (current == null) return false;
         var caps = current.Capabilities;
         return !blockedGameplayGrants.SetEquals(current.BlockedGameplayGrants ?? []) || personalNote != savedPersonalNote
+            || (craftingLimitsTarget == (community!.Id, current.Character.Id) && craftingLimitsDraft != savedCraftingLimits)
             || delta.Length > 0 || reason.Length > 0 || itemRemovalReason.Length > 0
             || tradingAllowed == current.TradingRestricted || grantCoins != caps.Contains("currency.manage")
             || grantGathering != caps.Contains(CraftingTypes.GatherPermission)

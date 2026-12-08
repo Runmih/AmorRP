@@ -14,7 +14,7 @@ public sealed record CapabilitiesResponse(
 public sealed record ItemTypeInfo(string Id, int TypeDataVersion, bool CanUse, bool Stackable);
 
 public sealed record PublicLimits(
-    int DefaultLettersPerWeek, int DefaultPotionPoints,
+    int DefaultLettersPerWeek,
     int ChatMessageTextElements, int LetterTitleTextElements, int LetterBodyTextElements,
     int MaxPageSize, int MaxHoldingsPerCharacterCommunity, int MaxTradeLinesPerSide,
     int MaxCreationQuantity, int TradeLifetimeSeconds, string ResetWeekdayUtc,

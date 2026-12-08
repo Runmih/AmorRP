@@ -7,6 +7,7 @@ using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
 using AmorRP.Server.Features.Currency;
 using AmorRP.Server.Features.Moodles;
+using AmorRP.Server.Features.Inventory;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Features.Shop;
 using AmorRP.Server.Infrastructure.Persistence;
@@ -48,8 +49,10 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         ApiFault.Require(type == "weapon"
             ? gear is { Form: "melee", Ability: not null, Value: 0, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 }
                 && CombatRules.Abilities.Contains(gear.Ability)
-            : gear is { Form: "armor", Ability: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0 },
-            422, "invalid_gear", "Choose valid weapon damage dice and an ability, or an armor class from 10 to 25.");
+            : type == "armor"
+                ? gear is { Form: "armor", Ability: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false }
+                : gear is { Form: "shield", Ability: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+            422, "invalid_gear", "Choose valid weapon dice and ability, armor class from 10 to 25, or a shield with +2 AC.");
         return JsonSerializer.Serialize(gear);
     }
 
@@ -74,14 +77,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     private static int Available(CommunityRow season, CombatSheetRow sheet) =>
         Math.Max(0, season.StatPointAllowance + sheet.BonusPoints - sheet.Allocated.Sum(offset => CombatRules.ScoreCost(CombatRules.BaseScore + offset)));
 
-    private async Task<EquippedItem?> GearAsync(CombatSheetRow sheet, Guid? id, string type, CancellationToken ct)
+    private async Task<EquippedItem?> GearAsync(CombatSheetRow sheet, Guid? id, string type, CancellationToken ct, bool includeReserved = false)
     {
         if (id == null) return null;
         var gear = await (from holding in db.Holdings
             join revision in db.DefinitionRevisions on new { holding.CommunityId, holding.DefinitionId, Revision = holding.DefinitionRevision }
                 equals new { revision.CommunityId, DefinitionId = (Guid?)revision.DefinitionId, Revision = (int?)revision.Revision }
             where holding.CommunityId == sheet.CommunityId && holding.Id == id && holding.CharacterId == sheet.CharacterId
-                && holding.TypeId == type && holding.Quantity > holding.Reserved
+                && holding.TypeId == type && holding.Quantity > (includeReserved ? 0 : holding.Reserved)
             select new { holding.Name, revision.GearJson }).SingleOrDefaultAsync(ct);
         return Gear(gear?.GearJson) is { } data ? new(id.Value, gear!.Name, data) : null;
     }
@@ -103,20 +106,42 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         sheet.HitPoints = Math.Clamp(sheet.HitPoints + maximum - oldMaximum, 1, maximum);
     }
 
-    private async Task<int> ArmorClassAsync(CombatSheetRow sheet, EquippedItem? armor, CancellationToken ct)
+    private async Task<int> ArmorClassAsync(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, CancellationToken ct) =>
+        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX")) + (shield?.Gear.Value ?? 0)
+        + await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "ac", ct);
+
+    private async Task<int> TargetArmorClassAsync(CombatSheetRow sheet, CancellationToken ct)
     {
-        var baseline = armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX");
-        return baseline + await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "ac", ct);
+        var armor = await GearAsync(sheet, sheet.ArmorId, "armor", ct);
+        var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
+        return await ArmorClassAsync(sheet, armor, shield, ct);
+    }
+
+    private async Task<AmorRP.Contracts.Inventory.Holding?[]> EquippedPotionsAsync(CombatSheetRow sheet, CancellationToken ct)
+    {
+        var ids = sheet.EquippedPotionIds.OfType<Guid>().ToArray();
+        if (ids.Length == 0) return new AmorRP.Contracts.Inventory.Holding?[CombatEquip.PotionSlotCount];
+        var rows = await db.Holdings.Where(x => x.CommunityId == sheet.CommunityId && x.CharacterId == sheet.CharacterId
+            && ids.Contains(x.Id) && CraftingTypes.Alchemy.Contains(x.TypeId) && x.Quantity > 0).ToDictionaryAsync(x => x.Id, ct);
+        return sheet.EquippedPotionIds.Select(id => id.HasValue && rows.TryGetValue(id.Value, out var row) ? InventoryService.View(row) : null).ToArray();
+    }
+
+    public async Task RequirePotionSlotAsync(Guid season, Guid character, int slot, Guid holdingId, CancellationToken ct)
+    {
+        var sheet = await SheetAsync(season, character, false, ct);
+        ApiFault.Require(slot >= 0 && slot < CombatEquip.PotionSlotCount && sheet.EquippedPotionIds[slot] == holdingId,
+            409, "potion_slot_changed", "That potion is no longer equipped in this slot.");
     }
 
     private async Task<CombatSheet> ViewAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, CancellationToken ct)
     {
         var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
         var armor = await GearAsync(sheet, sheet.ArmorId, "armor", ct);
+        var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
         var library = Library(season);
         return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
-            sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
-            library.Version, GrantedSkills(season, member, library));
+            sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
+            library.Version, GrantedSkills(season, member, library), shield, await EquippedPotionsAsync(sheet, ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -127,7 +152,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private static CombatPolicy ViewPolicy(CommunityRow season) => new(season.CombatPolicyVersion,
-        season.StatPointAllowance, season.BlacksmithingPoints, MoodleService.DownedEffect(season.DownedEffectJson));
+        season.StatPointAllowance, MoodleService.DownedEffect(season.DownedEffectJson));
 
     private async Task<IResult> PolicyAsync(HttpContext h, Guid id, CancellationToken ct)
     {
@@ -142,10 +167,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         {
             SeasonAccess.Owner(season, member.CharacterId);
             ApiFault.Require(body.Version == season.CombatPolicyVersion, 409, "combat_policy_changed", "Refresh the combat settings.");
-            ApiFault.Require(body.StatPoints is >= 0 and <= 60 && body.BlacksmithingPoints is >= 0 and <= 100000,
-                422, "invalid_combat_policy", "Choose a stat allowance up to 60 and a valid Blacksmithing limit.");
+            ApiFault.Require(body.StatPoints is >= 0 and <= 60,
+                422, "invalid_combat_policy", "Choose a stat allowance up to 60.");
             season.StatPointAllowance = body.StatPoints;
-            season.BlacksmithingPoints = body.BlacksmithingPoints;
             season.DownedEffectJson = MoodleService.Encode(body.DownedEffect ?? MoodleService.DownedEffect(null), ownership: true);
             season.CombatPolicyVersion++;
             operation.Summary = "Updated combat rules and the Downed effect.";
@@ -180,15 +204,54 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         {
             var sheet = await SheetAsync(id, member.CharacterId, true, ct);
             CheckVersion(sheet, body.Version);
-            ApiFault.Require(CraftingTypes.IsGear(body.Slot), 422, "invalid_slot", "Choose the weapon or armor slot.");
-            ApiFault.Require(body.HoldingId == null || await GearAsync(sheet, body.HoldingId, body.Slot, ct) != null,
-                409, "gear_unavailable", "Choose an available item in your own inventory.");
-            if (body.Slot == "weapon") sheet.WeaponId = body.HoldingId;
-            else sheet.ArmorId = body.HoldingId;
+            var potionSlot = -1;
+            for (var index = 0; index < CombatEquip.PotionSlotCount; index++)
+                if (body.Slot == CombatEquip.PotionSlot(index)) potionSlot = index;
+            if (potionSlot >= 0)
+                await EquipPotionAsync(sheet, potionSlot, body.HoldingId, ct);
+            else
+                await EquipGearAsync(sheet, body.Slot, body.HoldingId, ct);
             sheet.Version++;
             operation.Summary = "Updated equipped " + body.Slot + ".";
             return await ViewAsync(season, member, sheet, ct);
         }, ct);
+
+    private async Task EquipPotionAsync(CombatSheetRow sheet, int index, Guid? holdingId, CancellationToken ct)
+    {
+        if (holdingId is { } id)
+        {
+            ApiFault.Require(await db.Holdings.AnyAsync(x => x.CommunityId == sheet.CommunityId && x.CharacterId == sheet.CharacterId
+                && x.Id == id && CraftingTypes.Alchemy.Contains(x.TypeId) && x.Quantity > x.Reserved, ct),
+                409, "potion_unavailable", "Choose an available Alchemy stack in your own inventory.");
+            // Move an already equipped stack when it is assigned to another slot.
+            var previous = Array.IndexOf(sheet.EquippedPotionIds, holdingId);
+            if (previous >= 0) sheet.EquippedPotionIds[previous] = null;
+        }
+        sheet.EquippedPotionIds[index] = holdingId;
+    }
+
+    private async Task EquipGearAsync(CombatSheetRow sheet, string slot, Guid? id, CancellationToken ct)
+    {
+        ApiFault.Require(slot is "weapon" or "armor" or "offhand", 422, "invalid_slot", "Choose Weapon, Armor, Off-hand or a potion slot.");
+        var gear = await GearAsync(sheet, id, slot == "offhand" ? "shield" : slot, ct);
+        ApiFault.Require(id == null || gear != null, 409, "gear_unavailable", "Choose an available item that fits this slot.");
+        switch (slot)
+        {
+            case "weapon":
+                sheet.WeaponId = id;
+                if (gear?.Gear.TwoHanded == true) sheet.OffHandId = null;
+                break;
+            case "armor":
+                sheet.ArmorId = id;
+                break;
+            case "offhand":
+                if (id != null)
+                    ApiFault.Require((await GearAsync(sheet, sheet.WeaponId, "weapon", ct, includeReserved: true))?.Gear.TwoHanded != true,
+                        409, "offhand_occupied", "The equipped two-handed weapon occupies your off-hand.");
+                sheet.OffHandId = id;
+                break;
+        }
+    }
 
     private static void ValidateDestination(string destination) =>
         ApiFault.Require(destination == "" || ItemText.Destination(destination), 422, "invalid_chat_destination",
@@ -224,7 +287,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             ApiFault.Require(weapon != null, 409, "weapon_required", "Equip an available weapon first.");
             var target = await SheetAsync(id, body.TargetId, false, ct);
             ApiFault.Require(target.HitPoints > 0, 409, "target_downed", "That character is already Downed.");
-            var ac = await ArmorClassAsync(target, await GearAsync(target, target.ArmorId, "armor", ct), ct);
+            var ac = await TargetArmorClassAsync(target, ct);
             var status = await effects.ModifierAsync(id, member.CharacterId, "attack", ct);
             var roll = Roll(attacker, weapon!.Gear.Ability!, CombatRules.WeaponProficiency, status);
             var hit = CombatRules.Hits(roll.Die, roll.Total, ac);

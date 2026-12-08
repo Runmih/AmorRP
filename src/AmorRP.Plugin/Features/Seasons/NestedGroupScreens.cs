@@ -76,9 +76,18 @@ public sealed partial class SeasonsPanel
         else
         {
             var shownGroups = communityGroups.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-            foreach (var row in shownGroups)
-                if (ImGui.Selectable(row.Name + "###nested" + row.Id, selectedGroupId == row.Id)) RequestGroupChange(row);
             if (shownGroups.Length == 0) Wrapped("No groups yet.");
+            else if (ImGui.BeginTable("AdminGroupRows", 1, ListRows))
+            {
+                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+                foreach (var row in shownGroups)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    if (SelectListRow(row.Name + "###nested" + row.Id, selectedGroupId == row.Id)) RequestGroupChange(row);
+                }
+                ImGui.EndTable();
+            }
         }
         DrawGroupSwitchDialog();
         ImGui.EndChild(); ImGui.TableNextColumn(); ImGui.BeginChild("CommunityGroupProfile", Vector2.Zero, true); ImGui.PushItemWidth(-1);

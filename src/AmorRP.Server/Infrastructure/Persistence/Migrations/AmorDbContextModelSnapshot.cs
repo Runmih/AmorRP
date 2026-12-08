@@ -272,8 +272,17 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("BonusPoints")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<Guid?[]>("EquippedPotionIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("ARRAY[NULL, NULL, NULL]::uuid[]");
+
                     b.Property<int>("HitPoints")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("OffHandId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("ResetPotions")
                         .HasColumnType("integer");
@@ -299,6 +308,8 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] - 2) / 2.0)");
 
                             t.HasCheckConstraint("ck_combat_points_and_potions", "\"BonusPoints\" BETWEEN 0 AND 60 AND \"ResetPurchases\" >= \"ResetPotions\" AND \"ResetPotions\" >= 0");
+
+                            t.HasCheckConstraint("ck_combat_potion_slots", "cardinality(\"EquippedPotionIds\") = 3");
                         });
                 });
 
@@ -394,6 +405,10 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("DiscordInviteUrl")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<string>("DownedEffectJson")
                         .HasColumnType("text");
@@ -1143,7 +1158,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.ToTable("holdings", null, t =>
                         {
-                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
+                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
 
                             t.HasCheckConstraint("ck_holding_quantity", "\"Quantity\" >= 0 AND \"Reserved\" >= 0 AND \"Reserved\" <= \"Quantity\"");
                         });
@@ -1382,7 +1397,13 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("AlchemyLimit")
+                        .HasColumnType("integer");
+
                     b.Property<int>("BalanceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("BlacksmithingLimit")
                         .HasColumnType("integer");
 
                     b.PrimitiveCollection<string[]>("BlockedGameplayGrants")
@@ -1420,9 +1441,15 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<int?>("CookingLimit")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int?>("GatheringLimit")
+                        .HasColumnType("integer");
 
                     b.Property<long>("LastCollectionAttempt")
                         .HasColumnType("bigint");

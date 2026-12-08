@@ -21,8 +21,25 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
 {
     public static Holding View(HoldingRow x) => new(x.Id, x.CommunityId, x.CharacterId, x.TypeId, x.Name, x.CategoryId,
         x.Quantity, x.Reserved, x.Quantity - x.Reserved, x.Version, x.DefinitionId, x.DefinitionRevision, x.LetterId);
-    internal static int EffectiveQuotaLimit(CommunityRow season, MembershipRow member, QuotaRow quota) =>
-        quota.Limit + SeasonClassService.WeeklyBonus(season, member, quota.Kind);
+    internal static int EffectiveQuotaLimit(CommunityRow season, MembershipRow member, QuotaRow quota)
+    {
+        var custom = quota.Kind switch
+        {
+            "potion_points" => member.AlchemyLimit,
+            "cooking_points" => member.CookingLimit,
+            GatheringService.QuotaKind => member.GatheringLimit,
+            CombatRules.BlacksmithingQuota => member.BlacksmithingLimit,
+            _ => null
+        };
+        return quota.Kind == "letters" ? quota.Limit : custom ?? SeasonClassService.CraftingAllowance(season, member, quota.Kind);
+    }
+
+    internal void TrackQuota(QuotaRow quota, int limit)
+    {
+        // Keep already spent points when an allowance is reduced midweek.
+        quota.Limit = Math.Max(Math.Min(limit, int.MaxValue - quota.Bonus), quota.Used - quota.Bonus);
+        if (db.Entry(quota).State == EntityState.Detached) db.Quotas.Add(quota);
+    }
 
     internal static Quota ViewQuota(CommunityRow season, MembershipRow member, QuotaRow quota)
     {
@@ -35,7 +52,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         var period = SeasonAccess.Period(time.GetUtcNow());
         return await db.Quotas.SingleOrDefaultAsync(x => x.CommunityId == community.Id && x.CharacterId == actor && x.Kind == kind && x.PeriodStart == period, ct)
             ?? new QuotaRow { CommunityId = community.Id, CharacterId = actor, Kind = kind, PeriodStart = period,
-                Limit = kind == CombatRules.BlacksmithingQuota ? community.BlacksmithingPoints : kind == GatheringService.QuotaKind ? SeasonAccess.GatheringPoints(community, time.GetUtcNow()) : kind == "cooking_points" ? SeasonAccess.Policies(community, time.GetUtcNow()).Current.CookingPoints : kind == "potion_points" ? SeasonAccess.Policies(community, time.GetUtcNow()).Current.PotionPoints : SeasonAccess.Policies(community, time.GetUtcNow()).Current.Letters };
+                Limit = kind == "letters" ? SeasonAccess.Policies(community, time.GetUtcNow()).Current.Letters : 0 };
     }
     internal async Task<Quota> SpendAsync(CommunityRow community, MembershipRow member, string kind, int cost, CancellationToken ct)
     {
@@ -43,7 +60,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         var before = ViewQuota(community, member, quota);
         ApiFault.Require(cost > 0 && cost <= before.Remaining && cost <= int.MaxValue - quota.Used,
             409, "quota_exhausted", "Weekly allowance is insufficient. No items were created.");
-        if (db.Entry(quota).State == EntityState.Detached) db.Quotas.Add(quota);
+        TrackQuota(quota, before.Limit);
         quota.Used += cost;
         return ViewQuota(community, member, quota);
     }
@@ -186,6 +203,8 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
                 "Leave the destination blank or choose a supported destination with chat permission.");
             ApiFault.Require(target == actor, 403, "invalid_use", "You may only use your own items.");
             var revision = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == holding.DefinitionId && x.Revision == holding.DefinitionRevision, ct);
+            if (use.PotionSlot is { } slot)
+                await combat.RequirePotionSlotAsync(communityId, actor, slot, holding.Id, ct);
             message = revision.UseMessage;
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);

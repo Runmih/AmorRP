@@ -13,6 +13,8 @@ public sealed class CombatSheetRow
     public int HitPoints { get; set; } = CombatRules.StartingHitPoints;
     public Guid? WeaponId { get; set; }
     public Guid? ArmorId { get; set; }
+    public Guid? OffHandId { get; set; }
+    public Guid?[] EquippedPotionIds { get; set; } = new Guid?[AmorRP.Contracts.Combat.CombatEquip.PotionSlotCount];
     public int ResetPotions { get; set; }
     public int ResetPurchases { get; set; }
     public DateTimeOffset? StayedStandingPeriod { get; set; }
@@ -40,8 +42,11 @@ public sealed partial class AmorDbContext
             {
                 checks.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] - 2) / 2.0)");
                 checks.HasCheckConstraint("ck_combat_allocated", "cardinality(\"Allocated\") = 6 AND 0 <= ALL(\"Allocated\") AND 12 >= ALL(\"Allocated\")");
+                checks.HasCheckConstraint("ck_combat_potion_slots",
+                    $"cardinality(\"EquippedPotionIds\") = {AmorRP.Contracts.Combat.CombatEquip.PotionSlotCount}");
                 checks.HasCheckConstraint("ck_combat_points_and_potions", "\"BonusPoints\" BETWEEN 0 AND 60 AND \"ResetPurchases\" >= \"ResetPotions\" AND \"ResetPotions\" >= 0");
             });
+            e.Property(x => x.EquippedPotionIds).HasDefaultValueSql("ARRAY[NULL, NULL, NULL]::uuid[]");
             e.HasKey(x => new { x.CommunityId, x.CharacterId });
             e.HasOne<MembershipRow>().WithMany().HasForeignKey(x => new { x.CommunityId, x.CharacterId }).OnDelete(DeleteBehavior.Restrict);
         });

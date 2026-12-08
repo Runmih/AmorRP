@@ -85,31 +85,31 @@ public sealed partial class SeasonsPanel
 
         if (BeginModeratorEditor("SkillEditor"))
         {
-            if (ImGui.BeginTable("AbilityList", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+            if (ImGui.BeginTable("AbilityList", 3, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
-                ImGui.TableSetupColumn("##Actions", ImGuiTableColumnFlags.WidthFixed);
+                ListActionsColumn();
                 ImGui.TableHeadersRow();
                 foreach (var skill in draft)
                 {
                     ImGui.PushID(skill.Id.ToString());
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
-                    if (ImGui.Selectable(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
+                    if (SelectListRow(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
                         editingSkill = skill.Id;
                     ImGui.TableNextColumn();
+                    ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted(skill.Kind == "spell" ? "Spell" : "Skill");
                     ImGui.TableNextColumn();
                     var inUse = classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(skill.Id) == true) == true;
                     ImGui.BeginDisabled(inUse);
-                    if (ImGui.SmallButton("Delete"))
+                    if (RowAction(FontAwesomeIcon.Trash, "Delete ability", destructive: true,
+                        tooltip: inUse ? "Remove this ability from its classes first" : null))
                     {
                         draft = draft.Where(row => row.Id != skill.Id).ToArray();
                         if (editingSkill == skill.Id) editingSkill = null;
                     }
-                    if (inUse && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip("Remove this ability from its classes first.");
                     ImGui.EndDisabled();
                     ImGui.PopID();
                 }

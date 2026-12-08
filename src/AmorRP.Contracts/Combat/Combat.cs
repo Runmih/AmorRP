@@ -2,13 +2,18 @@ using AmorRP.Contracts.Inventory;
 
 namespace AmorRP.Contracts.Combat;
 
-public sealed record CombatGear(string Form, string? Ability, int Value, int DiceCount = 0, int DiceSides = 0);
+public sealed record CombatGear(string Form, string? Ability, int Value, int DiceCount = 0, int DiceSides = 0, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TwoHanded = false);
 public sealed record EquippedItem(Guid HoldingId, string Name, CombatGear Gear);
 public sealed record CombatSheet(int Version, int[] Scores, int AvailablePoints, int BonusPoints, int HitPoints, int MaxHitPoints,
-    int ArmorClass, EquippedItem? Weapon, EquippedItem? Armor, bool CanAttack, int ResetPotions, int SkillLibraryVersion = 0, CombatSkill[]? Skills = null);
-public sealed record CombatPolicy(int Version, int StatPoints, int BlacksmithingPoints, MoodleEffect? DownedEffect);
+    int ArmorClass, EquippedItem? Weapon, EquippedItem? Armor, bool CanAttack, int ResetPotions, int SkillLibraryVersion = 0, CombatSkill[]? Skills = null,
+    EquippedItem? OffHand = null, Holding?[]? Potions = null);
+public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect);
 public sealed record CombatAllocation(int Version, int[] Points);
-public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId);
+public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
+{
+    public const int PotionSlotCount = 3;
+    public static string PotionSlot(int index) => "potion" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 public sealed record CombatAttack(Guid TargetId, string Destination = "");
 public sealed record CombatCheck(string Ability, string Destination = "");
 public sealed record CombatRoll(string Ability, int Die, int Modifier, int Proficiency, int Total, int StatusModifier = 0);

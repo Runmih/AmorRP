@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
@@ -51,24 +52,32 @@ public sealed partial class SeasonsPanel
             statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
         if (BeginModeratorEditor("StatusEffectEditor"))
         {
-            foreach (var effect in statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
+            if (ImGui.BeginTable("EffectRows", 2, ListRows))
             {
-                ImGui.PushID(effect.Id.ToString());
-                var path = StatusEffectsPath + "/" + effect.Id;
-                var etag = ETag("status-effect", effect.Id, effect.Revision);
-                if (ImGui.SmallButton("Delete"))
-                    Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
-                ImGui.SameLine();
-                if (ImGui.SmallButton("Apply to self"))
+                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+                ListActionsColumn(2);
+                foreach (var effect in statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    statusTestResult = "";
-                    Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
+                    ImGui.PushID(effect.Id.ToString());
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    if (SelectListRow(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
+                        statusDraft = effect;
+
+                    ImGui.TableNextColumn();
+                    var path = StatusEffectsPath + "/" + effect.Id;
+                    var etag = ETag("status-effect", effect.Id, effect.Revision);
+                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: "Apply the saved effect to yourself for its configured duration"))
+                    {
+                        statusTestResult = "";
+                        Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
+                    }
+                    ImGui.SameLine();
+                    if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
+                        Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
+                    ImGui.PopID();
                 }
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the saved effect on your character for its configured duration.");
-                ImGui.SameLine();
-                if (ImGui.Selectable(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
-                    statusDraft = effect;
-                ImGui.PopID();
+                ImGui.EndTable();
             }
             NextModeratorEditorColumn();
 

@@ -9,10 +9,10 @@ public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<GatheringSettings> gatheringRefresh = new(TimeSpan.FromSeconds(20));
     private GatheringSettings? gathering;
-    private int gatherQuantity = 1, gatherWeeklyPoints, alchemySupplyCost = 1, alchemySupplyBonus = 1, cookingSupplyCost = 1, cookingSupplyBonus = 1;
+    private int gatherQuantity = 1, alchemySupplyCost = 1, alchemySupplyBonus = 1, cookingSupplyCost = 1, cookingSupplyBonus = 1;
     private GatheringSettingsEdit? savedGatheringDraft;
     private bool configureSupplies;
-    private GatheringSettingsEdit GatheringDraft => new(savedGatheringDraft!.ExpectedVersion, gatherWeeklyPoints,
+    private GatheringSettingsEdit GatheringDraft => new(savedGatheringDraft!.ExpectedVersion,
         alchemySupplyCost, alchemySupplyBonus, cookingSupplyCost, cookingSupplyBonus);
     private bool GatheringEdited => savedGatheringDraft != null && (configureSupplies || savedGatheringDraft != GatheringDraft);
     private string gatheringFeedback = "";
@@ -53,7 +53,7 @@ public sealed partial class SeasonsPanel
         if (gathering == null) return;
         if (gathering.Packages.Length == 0)
         {
-            Wrapped("The season owner can configure supply packages in Season Management → Weekly limits.");
+            Wrapped("The season owner can configure supply packages in Season Management → Gameplay → Supply packages.");
             return;
         }
         var allowance = quotas?.Items.FirstOrDefault(x => x.Kind == "gathering_points");
@@ -76,33 +76,37 @@ public sealed partial class SeasonsPanel
 
     private void LoadGatheringDraft(GatheringSettings settings)
     {
-        gatherWeeklyPoints = settings.NextWeeklyPoints;
         var alchemy = settings.Packages.FirstOrDefault(pack => pack.TypeId == CraftingTypes.AlchemySupplies);
         var cooking = settings.Packages.FirstOrDefault(pack => pack.TypeId == CraftingTypes.CookingSupplies);
         alchemySupplyCost = alchemy?.Cost ?? 1;
         alchemySupplyBonus = alchemy?.BonusPoints ?? 1;
         cookingSupplyCost = cooking?.Cost ?? 1;
         cookingSupplyBonus = cooking?.BonusPoints ?? 1;
-        savedGatheringDraft = new(settings.Version, gatherWeeklyPoints, alchemySupplyCost, alchemySupplyBonus, cookingSupplyCost, cookingSupplyBonus);
+        savedGatheringDraft = new(settings.Version, alchemySupplyCost, alchemySupplyBonus, cookingSupplyCost, cookingSupplyBonus);
         configureSupplies = false;
     }
 
-    private bool ValidGatheringDraft(int max) => gatherWeeklyPoints >= 0 && gatherWeeklyPoints <= max &&
-        new[] { alchemySupplyCost, alchemySupplyBonus, cookingSupplyCost, cookingSupplyBonus }.All(x => x > 0 && x <= max);
+    private bool ValidGatheringDraft(int max) => new[] { alchemySupplyCost, alchemySupplyBonus, cookingSupplyCost, cookingSupplyBonus }.All(x => x > 0 && x <= max);
 
     private void DrawGatheringSettings()
     {
+        ReadGathering();
         DrawRefreshState(gatheringRefresh, "Gathering");
-        if (gathering == null) return;
-        ImGui.TextDisabled($"Active limit: {gathering.WeeklyPoints:N0}");
-        ImGui.InputInt("Weekly points per character", ref gatherWeeklyPoints);
+        if (gathering == null || savedGatheringDraft == null) return;
+        var stale = gathering.Version != savedGatheringDraft.ExpectedVersion;
+        if (stale && ImGui.Button("Reload saved supply settings")) LoadGatheringDraft(gathering);
+        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || stale);
         if (gathering.Packages.Length == 0)
             ImGui.Checkbox("Configure supply packages", ref configureSupplies);
         ImGui.InputInt("Alchemy Supplies cost", ref alchemySupplyCost);
         ImGui.InputInt("Alchemy Supplies bonus", ref alchemySupplyBonus);
         ImGui.InputInt("Cooking Supplies cost", ref cookingSupplyCost);
         ImGui.InputInt("Cooking Supplies bonus", ref cookingSupplyBonus);
-        ImGui.TextDisabled("Supply costs and bonuses apply to new packages immediately.");
+        var max = serviceLimits?.MaxWeeklyPotionPoints ?? 1000000;
+        ImGui.BeginDisabled(!GatheringEdited || !ValidGatheringDraft(max));
+        if (ActionButton("Save supply packages")) Mutate("PUT", GatheringPath, GatheringDraft);
+        ImGui.EndDisabled();
+        ImGui.EndDisabled();
     }
 
     private void DrawSupplyUseButton(HoldingDetails detail)
