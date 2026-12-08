@@ -20,6 +20,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ICommandManager commands;
     private readonly IPlayerState playerState;
     private readonly List<TitleBarButton> logButtons = [];
+    private readonly Window[] menuWindows;
+    private readonly TitleBarButton discordButton;
+    private bool discordButtonVisible;
     private readonly ActivityLogWindow activityLogWindow;
     private readonly WindowSystem windows = new(WindowNamespace);
     private readonly WindowSystem launcherWindows = new(WindowNamespace);
@@ -91,14 +94,13 @@ public sealed class Plugin : IDalamudPlugin
         activityLogWindow = new(mainWindow.DrawActivityLog);
         launcherWindow = new(configuration, () => pluginInterface.SavePluginConfig(configuration), Open, OpenLog,
             () => ToggleWorkspace(WorkspaceKind.Writing),
-            ToggleTrade,
+            ToggleTradeRequests,
             ToggleWorkspace,
-            () => IsWorkspaceOpen(WorkspaceKind.Writing), () => GameplayAvailable && (tradeWindow.IsOpen || tradeRequestWindow.IsOpen), IsWorkspaceOpen,
-            () => GameplayAvailable ? mainWindow.PendingTradeRequests : 0,
+            () => IsWorkspaceOpen(WorkspaceKind.Writing), () => GameplayAvailable && tradeRequestWindow.IsOpen, IsWorkspaceOpen,
+            () => GameplayAvailable ? (mainWindow.PendingTradeRequests, mainWindow.HasOutgoingTradeRequest) : default,
             () => GameplayAvailable ? mainWindow.UnreadAnnouncements : 0, () => playerState.IsLoaded,
             () => configuration.ShowAttachedInterfaces, ToggleAttachedInterfaces,
-            () => mainWindow.CanOpenCommunityManagement, () => GameplayAvailable && mainWindow.HasDiscordInvite, mainWindow.OpenDiscordInvite,
-            textures.GetFromManifestResource(typeof(Plugin).Assembly, "AmorRP.Plugin.Assets.Branding.discord.png"))
+            () => mainWindow.CanOpenCommunityManagement)
             { IsOpen = configuration.ShowLauncher };
         mainWindow.SetLauncherVisible = visible => launcherWindow.IsOpen = visible;
         var billingForm = new SeasonFormWindow("Amor RP — Billing###AmorRPContextBilling", mainWindow.DrawContextBilling,
@@ -161,13 +163,14 @@ public sealed class Plugin : IDalamudPlugin
             if (visible) actionsWindow.Reveal();
         };
         windows.AddWindow(actionsWindow);
-        foreach (var menu in (Window[])[mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, .. workspaceWindows.Values])
+        discordButton = MenuWindowButtons.Discord(mainWindow.OpenDiscordInvite);
+        menuWindows = [mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, activityLogWindow, .. workspaceWindows.Values];
+        foreach (var menu in menuWindows)
         {
-            if (MenuWindowButtons.Add(menu, Open, OpenLog, mainWindow.RefreshData) is { } logButton) logButtons.Add(logButton);
+            if (MenuWindowButtons.Add(menu, Open, OpenLog, mainWindow.RefreshData, isLog: menu == activityLogWindow) is { } logButton)
+                logButtons.Add(logButton);
             windows.AddWindow(menu);
         }
-        MenuWindowButtons.Add(activityLogWindow, Open, OpenLog, mainWindow.RefreshData, isLog: true);
-        windows.AddWindow(activityLogWindow);
         launcherWindows.AddWindow(launcherWindow);
         commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "/amorrp → Settings" });
         pluginInterface.UiBuilder.Draw += Draw;
@@ -185,6 +188,7 @@ public sealed class Plugin : IDalamudPlugin
             mainWindow.SetInventoryVisible(IsWorkspaceOpen(WorkspaceKind.Inventory) && playerState.IsLoaded);
             mainWindow.SetWritingLogVisible(IsWorkspaceOpen(WorkspaceKind.Writing) && playerState.IsLoaded);
             mainWindow.Tick();
+            UpdateDiscordButton();
             foreach (var button in logButtons)
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;
             windows.Draw();
@@ -274,11 +278,22 @@ public sealed class Plugin : IDalamudPlugin
         else ToggleWindow(workspaceWindows[kind], () => mainWindow.ShowWorkspace(kind));
     }
 
-    private void ToggleTrade()
+    private void UpdateDiscordButton()
+    {
+        var visible = mainWindow.HasDiscordInvite;
+        if (discordButtonVisible == visible) return;
+        discordButtonVisible = visible;
+        foreach (var menu in menuWindows)
+        {
+            if (visible) menu.TitleBarButtons.Add(discordButton);
+            else menu.TitleBarButtons.Remove(discordButton);
+        }
+    }
+
+    private void ToggleTradeRequests()
     {
         if (!TryUseGameplay()) return;
-        if (tradeWindow.IsOpen) tradeWindow.IsOpen = false;
-        else ToggleWindow(tradeRequestWindow, mainWindow.OpenTradeFromLauncher);
+        ToggleWindow(tradeRequestWindow, mainWindow.OpenTradeRequests);
     }
 
     private static void ToggleWindow(Window window, Action open)

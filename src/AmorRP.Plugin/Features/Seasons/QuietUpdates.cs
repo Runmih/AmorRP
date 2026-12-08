@@ -15,7 +15,11 @@ public sealed partial class SeasonsPanel
             if (hadActiveMoodleGrants == false) hadActiveMoodleGrants = null;
         }
         if (targets.HasFlag(RefreshTargets.OwnershipEffect)) ownershipEffectRefresh.Invalidate();
-        if (targets.HasFlag(RefreshTargets.Classes)) classRefresh.Invalidate();
+        if (targets.HasFlag(RefreshTargets.Classes))
+        {
+            classRefresh.Invalidate();
+            combatRefresh.Invalidate();
+        }
         if (targets.HasFlag(RefreshTargets.Groups))
         { groupsRefresh.Invalidate(); hubRefresh.Invalidate(); favoriteRefresh.Invalidate(); inventoryRefresh.Invalidate(); }
         if (targets.HasFlag(RefreshTargets.Inventory))

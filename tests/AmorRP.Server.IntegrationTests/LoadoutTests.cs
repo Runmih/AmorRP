@@ -48,6 +48,24 @@ public sealed partial class FoundationTests
         using (var blocked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "offhand", shield.Id)))
         using (var response = await client.SendAsync(blocked, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
+        Assert.Empty(sheet.Potions!);
+        using (var locked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "potion1", potion.Id)))
+        using (var response = await client.SendAsync(locked, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var trainee = new SeasonClass(Guid.NewGuid(), "Trainee", "", [], PotionSlots: 1);
+        var medic = new SeasonClass(Guid.NewGuid(), "Medic", "", [], PotionSlots: 2);
+        var settings = new ClassPolicy(2, 1000, [trainee, medic]);
+        var policyPath = root + "/classes/policy";
+        using (var invalid = Request(HttpMethod.Put, policyPath,
+            new ClassPolicyEdit(1, settings with { Classes = [medic with { PotionSlots = CombatEquip.MaximumPotionSlots + 1 }] })))
+        using (var response = await client.SendAsync(invalid, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var policy = await Command<ClassSelection>(client, HttpMethod.Put, policyPath, new ClassPolicyEdit(1, settings));
+        await Command<ClassSelection>(client, HttpMethod.Put, root + "/classes/selection",
+            new ClassSelectionEdit(policy.PolicyVersion, policy.SelectionVersion, [trainee.Id, medic.Id], 0));
+        sheet = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Equal(2, sheet.Potions!.Length);
+        using (var locked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "potion3", potion.Id)))
+        using (var response = await client.SendAsync(locked, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
         sheet = await Equip("potion1", potion);
         Assert.Equal(potion.Id, sheet.Potions![0]!.Id);
         sheet = await Equip("potion2", potion);
@@ -60,6 +78,17 @@ public sealed partial class FoundationTests
         Assert.Equal(1, used.Holding.Available);
         var persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
         Assert.Equal(1, persisted.Potions![1]!.Available);
+        policy = await Command<ClassSelection>(client, HttpMethod.Put, policyPath,
+            new ClassPolicyEdit(policy.PolicyVersion, settings with { Classes = [trainee, medic with { PotionSlots = 0 }] }));
+        persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Null(Assert.Single(persisted.Potions!));
+        using (var removed = Request(HttpMethod.Post, usePath, new ConsumptionRequest(used.Holding.Version, false, "", 1)))
+        using (var response = await client.SendAsync(removed, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await Command<ClassSelection>(client, HttpMethod.Put, policyPath, new ClassPolicyEdit(policy.PolicyVersion, settings));
+        persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Equal(2, persisted.Potions!.Length);
+        Assert.All(persisted.Potions, Assert.Null);
+        Assert.Equal(1, (await CurrentHolding(client, season, potion.Id)).Available);
     }
 
     [Fact]

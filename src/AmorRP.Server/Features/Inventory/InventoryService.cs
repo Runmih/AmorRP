@@ -204,7 +204,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             ApiFault.Require(target == actor, 403, "invalid_use", "You may only use your own items.");
             var revision = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == holding.DefinitionId && x.Revision == holding.DefinitionRevision, ct);
             if (use.PotionSlot is { } slot)
-                await combat.RequirePotionSlotAsync(communityId, actor, slot, holding.Id, ct);
+                await combat.RequirePotionSlotAsync(community, member, slot, holding.Id, ct);
             message = revision.UseMessage;
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);

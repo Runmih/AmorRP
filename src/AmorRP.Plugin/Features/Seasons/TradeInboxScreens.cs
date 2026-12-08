@@ -16,6 +16,8 @@ public sealed partial class SeasonsPanel
     private string inboxError = "";
 
     public int PendingTradeRequests => session == null ? 0 : tradeInbox.Pending(DateTimeOffset.UtcNow).Length;
+    public bool HasOutgoingTradeRequest => session != null && ActiveTrade is { State: "invited" } trade
+        && trade.Initiator.Character.Id == session.Character.Id && trade.ExpiresAt > DateTimeOffset.UtcNow;
     public string TradeNotificationStatus => inboxError.Length > 0 ? inboxError : tradePollError;
 
     public void OpenTradeFromLauncher()
@@ -25,11 +27,13 @@ public sealed partial class SeasonsPanel
             SetTradeRequestWindow?.Invoke(false);
             OpenTradeWindow?.Invoke();
         }
-        else
-        {
-            nextTradePoll = default;
-            SetTradeRequestWindow?.Invoke(true);
-        }
+        else OpenTradeRequests();
+    }
+
+    public void OpenTradeRequests()
+    {
+        nextTradePoll = default;
+        SetTradeRequestWindow?.Invoke(true);
     }
 
     private void TickTradeInbox()

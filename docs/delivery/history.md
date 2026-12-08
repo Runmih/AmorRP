@@ -21,6 +21,7 @@ in the [milestone plan](../planning/README.md).
 | 0.4.0.4 | Shared media/version foundations, canonical requests, main-only release tooling and condensed current documentation | [Maintenance evidence](release-0.4.0.4.md); 381 tests and both matching source workflows passed |
 | 0.4.0.5 | Equal-sized Power icon, launcher window toggles/highlights and shared dark/gold styling including Trade and Settings | [UI release evidence](release-0.4.0.5.md); 381 tests and both matching source workflows passed; in-game visual/lifecycle checks pending |
 | 0.20.0.0 | Compact shop product cards, potion and gear loadouts, season Discord invites, and class-based crafting allowances with member overrides | Deploy the server migration before installing the matching plugin |
+| 0.20.0.1 | Equipped gear silhouette, class-based potion slots, Discord invite on Overview and window headers, and a request-only trade launcher | Deploy both server and plugin. Potion slot allowances default to zero. |
 
 ## Boundaries retained from earlier decisions
 

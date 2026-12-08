@@ -149,8 +149,12 @@ public sealed partial class SeasonsPanel
             ImGui.TableSetupColumn("Equipped", ImGuiTableColumnFlags.WidthStretch, .44f);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            ImGui.BeginChild("LoadoutInventory", new(0, 0));
-            DrawSectionHeading(potions ? "Potion inventory" : "Gear inventory");
+            DrawSectionHeading(potions ? "Potion inventory" : "Gear Inventory");
+            ImGui.TableNextColumn();
+            DrawSectionHeading(potions ? "Equipped potions" : "Equipped Gear");
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.BeginChild("LoadoutInventory", new(0, 0), true);
             DrawCompanionContents(potions, gear);
             ImGui.EndChild();
             ImGui.TableNextColumn();
@@ -165,7 +169,7 @@ public sealed partial class SeasonsPanel
         if (!companionInventoryRefresh.HasLoaded && companionHoldings.Items.Length == 0) return;
         var available = ImGui.GetContentRegionAvail().Y;
         var listHeight = companionSelection.HasValue ? Math.Max(ImGui.GetFrameHeight() * 2, available * .48f) : 0;
-        ImGui.BeginChild("CompanionItemList", new(0, listHeight), true);
+        ImGui.BeginChild("CompanionItemList", new(0, listHeight), !potions && !gear);
         if (potions || gear) DrawLoadoutGrid(potions);
         else if (ImGui.BeginTable("CompanionHoldings", 3, ListRows))
         {

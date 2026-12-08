@@ -11650,8 +11650,8 @@ components:
           - $ref: '#/components/schemas/EquippedItem'
         potions:
           type: array
-          minItems: 3
           maxItems: 3
+          description: One entry per potion slot. The highest allowance of the selected classes applies, with zero slots by default.
           items:
             nullable: true
             allOf:
@@ -12395,6 +12395,11 @@ components:
           type: string
           enum: [normal, stay_standing]
           default: normal
+        potionSlots:
+          type: integer
+          minimum: 0
+          maximum: 3
+          default: 0
       required:
       - id
       - name

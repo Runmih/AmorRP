@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Core.Combat;
 using AmorRP.Server.Features.Combat;
@@ -18,6 +19,12 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
 
     internal static IEnumerable<SeasonClass> Selected(CommunityRow season, MembershipRow member) =>
         member.ClassIds.Length == 0 ? [] : Classes(season).Where(c => member.ClassIds.Contains(c.Id));
+
+    internal static int PotionCapacity(CommunityRow season, MembershipRow member) =>
+        Selected(season, member).Select(c => c.PotionSlots).DefaultIfEmpty().Max();
+
+    private static int PotionCapacity(SeasonClass[] classes, Guid[] selected) =>
+        classes.Where(c => selected.Contains(c.Id)).Select(c => c.PotionSlots).DefaultIfEmpty().Max();
 
     internal static int CraftingAllowance(CommunityRow season, MembershipRow member, string kind)
     {
@@ -90,17 +97,32 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
                 c.Grants != null && c.Grants.Distinct().Count() == c.Grants.Length && c.Grants.All(CraftingTypes.ClassGameplayGrants.Contains)
                 && (c.SkillIds == null || (c.SkillIds.Length <= 16 && c.SkillIds.Distinct().Count() == c.SkillIds.Length && c.SkillIds.All(skillIds.Contains)))
                 && c.DownedBehavior is "normal" or "stay_standing"
+                && c.PotionSlots is >= 0 and <= CombatEquip.MaximumPotionSlots
                 && (c.Crafting is not { } bonus || (ValidBonus(bonus.Alchemy, c, 0) && ValidBonus(bonus.Cooking, c, 1)
                     && ValidBonus(bonus.Gathering, c, 2) && ValidBonus(bonus.Blacksmithing, c, 3))),
-                422, "invalid_class", "Choose valid class grants, crafting bonuses, skills and Downed behavior.");
+                422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, skills and Downed behavior.");
 
+        var previousClasses = Classes(season);
         season.ClassSlots = policy.Slots;
         season.GroupRecipeLimit = policy.GroupRecipeLimit;
         season.ClassCatalog = JsonSerializer.Serialize(policy.Classes);
         season.ClassPolicyVersion++;
         season.InventoryVersion++;
         var members = await db.Memberships.Where(m => m.CommunityId == id && m.ClassIds.Length > 0).ToArrayAsync(ct);
-        foreach (var chosen in members) ApplyGrants(policy, chosen);
+        var changedCapacity = new Dictionary<Guid, int>();
+        foreach (var chosen in members)
+        {
+            ApplyGrants(policy, chosen);
+            var previousCapacity = PotionCapacity(previousClasses, chosen.ClassIds);
+            var capacity = PotionCapacity(policy.Classes, chosen.ClassIds);
+            if (previousCapacity != capacity) changedCapacity.Add(chosen.CharacterId, Math.Min(previousCapacity, capacity));
+        }
+        if (changedCapacity.Count > 0)
+        {
+            var affected = changedCapacity.Keys.ToArray();
+            var sheets = await db.CombatSheets.Where(sheet => sheet.CommunityId == id && affected.Contains(sheet.CharacterId)).ToArrayAsync(ct);
+            foreach (var sheet in sheets) CombatService.TrimPotionSlots(sheet, changedCapacity[sheet.CharacterId]);
+        }
         var op = commands.New(h, scope, edit, actor, id, "classes.configure");
         op.Summary = "Updated classes and recipe limits.";
         var result = await commands.SaveAsync(h, op, new CommandResult<ClassSelection>(op.Id, View(season, member)), ct);
@@ -129,6 +151,10 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         var retained = member.ClassIds.Intersect(policy.Classes.Select(c => c.Id)).ToArray();
         ApiFault.Require(selected.Intersect(retained).Count() >= Math.Min(policy.Slots, retained.Length), 409,
             "reset_potion_required", "Use a Character Reset Potion before replacing chosen classes.");
+        var previousCapacity = PotionCapacity(policy.Classes, member.ClassIds);
+        var capacity = PotionCapacity(policy.Classes, selected);
+        if (previousCapacity != capacity && await db.CombatSheets.FindAsync([id, actor], ct) is { } sheet)
+            CombatService.TrimPotionSlots(sheet, Math.Min(previousCapacity, capacity));
         member.ClassIds = selected;
         member.ClassSelectionVersion++;
         ApplyGrants(policy, member);

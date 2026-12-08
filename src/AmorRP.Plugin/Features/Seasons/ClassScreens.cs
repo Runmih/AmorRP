@@ -1,4 +1,5 @@
 using Dalamud.Interface;
+using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
@@ -95,6 +96,7 @@ public sealed partial class SeasonsPanel
         var names = (classState?.Abilities ?? []).Where(skill => c.SkillIds?.Contains(skill.Id) == true).Select(skill => skill.Name).ToArray();
         if (names.Length > 0) Wrapped(string.Join(" · ", names));
         if (c.DownedBehavior == "stay_standing") ImGui.TextDisabled("Stay Standing · Once per week");
+        if (c.PotionSlots > 0) ImGui.TextDisabled($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}");
     }
 
     private void DrawClassSelection()
@@ -226,6 +228,11 @@ public sealed partial class SeasonsPanel
                 if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
                 if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
                     c = c with { Description = description };
+                ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
+                var potionSlots = c.PotionSlots;
+                if (ImGui.InputInt("Potion slots", ref potionSlots))
+                    c = c with { PotionSlots = Math.Clamp(potionSlots, 0, CombatEquip.MaximumPotionSlots) };
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("With multiple classes, the highest potion slot allowance applies.");
                 DrawSectionHeading("Gameplay permissions");
                 foreach (var grant in CraftingTypes.ClassGameplayGrants)
                 {

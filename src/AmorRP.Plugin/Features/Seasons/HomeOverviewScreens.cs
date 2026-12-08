@@ -16,6 +16,7 @@ public sealed partial class SeasonsPanel
         if (logoRefresh.Error != null) DrawRefreshState(logoRefresh, "Season logo");
         DrawHomeProfile(editable: false);
         ImGui.Spacing();
+        DrawJoinDiscordButton();
         var lines = ImGui.GetTextLineHeightWithSpacing();
         var announcementHeight = Math.Max(160, Math.Max(1, announcements.Length) * lines * 2.4f + 65);
         BeginHomeCard("AnnouncementsCard", announcementHeight);

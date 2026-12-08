@@ -1,9 +1,11 @@
 using AmorRP.Contracts.Combat;
+using System.Text.Json.Serialization;
 
 namespace AmorRP.Contracts.Seasons;
 
 public sealed record SeasonClass(Guid Id, string Name, string Description, string[] Grants,
-    Guid[]? SkillIds = null, ClassCraftingBonuses? Crafting = null, string DownedBehavior = "normal");
+    Guid[]? SkillIds = null, ClassCraftingBonuses? Crafting = null, string DownedBehavior = "normal",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PotionSlots = 0);
 
 public sealed record ClassCraftingBonuses(int Alchemy = 0, int Cooking = 0, int Gathering = 0, int Blacksmithing = 0);
 public sealed record ClassPolicy(int Slots, long ResetPrice, SeasonClass[] Classes, int GroupRecipeLimit = 10);

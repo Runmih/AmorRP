@@ -11,7 +11,7 @@ public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? Dow
 public sealed record CombatAllocation(int Version, int[] Points);
 public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 {
-    public const int PotionSlotCount = 3;
+    public const int MaximumPotionSlots = 3;
     public static string PotionSlot(int index) => "potion" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 public sealed record CombatAttack(Guid TargetId, string Destination = "");

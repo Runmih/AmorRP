@@ -39,6 +39,7 @@ public sealed class MainWindow : Window, IDisposable
     public void Tick() { communities.EnsureScope(ProductServer.Origin); communities.Tick(); }
     public void RefreshData() => communities.RefreshData();
     public int PendingTradeRequests => communities.PendingTradeRequests;
+    public bool HasOutgoingTradeRequest => communities.HasOutgoingTradeRequest;
     public int UnreadAnnouncements => communities.UnreadAnnouncements;
     public bool GroupsSelected => communities.GroupsSelected;
     public void SelectGroupsPage() => communities.SelectGroupsPage();
@@ -49,6 +50,7 @@ public sealed class MainWindow : Window, IDisposable
     public void DrawWorkspace(WorkspaceKind kind) => communities.Draw(ProductServer.Origin, workspace: kind);
     public void SetWritingLogVisible(bool visible) => communities.SetWritingLogVisible(visible);
     public void OpenTradeFromLauncher() => communities.OpenTradeFromLauncher();
+    public void OpenTradeRequests() => communities.OpenTradeRequests();
     public bool HasPendingAction => communities.HasPendingAction;
     public void DrawActivityLog() => communities.DrawActivityLog();
     public void DrawFavoriteEvents(GroupEvent[] events) => communities.DrawFavoriteEvents(events);

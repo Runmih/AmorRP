@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
+using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
@@ -117,19 +118,27 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return await ArmorClassAsync(sheet, armor, shield, ct);
     }
 
-    private async Task<AmorRP.Contracts.Inventory.Holding?[]> EquippedPotionsAsync(CombatSheetRow sheet, CancellationToken ct)
+    private async Task<Holding?[]> EquippedPotionsAsync(CombatSheetRow sheet, int capacity, CancellationToken ct)
     {
-        var ids = sheet.EquippedPotionIds.OfType<Guid>().ToArray();
-        if (ids.Length == 0) return new AmorRP.Contracts.Inventory.Holding?[CombatEquip.PotionSlotCount];
+        var slots = sheet.EquippedPotionIds.Take(capacity).ToArray();
+        var ids = slots.OfType<Guid>().ToArray();
+        if (ids.Length == 0) return new Holding?[capacity];
         var rows = await db.Holdings.Where(x => x.CommunityId == sheet.CommunityId && x.CharacterId == sheet.CharacterId
             && ids.Contains(x.Id) && CraftingTypes.Alchemy.Contains(x.TypeId) && x.Quantity > 0).ToDictionaryAsync(x => x.Id, ct);
-        return sheet.EquippedPotionIds.Select(id => id.HasValue && rows.TryGetValue(id.Value, out var row) ? InventoryService.View(row) : null).ToArray();
+        return slots.Select(id => id.HasValue && rows.TryGetValue(id.Value, out var row) ? InventoryService.View(row) : null).ToArray();
     }
 
-    public async Task RequirePotionSlotAsync(Guid season, Guid character, int slot, Guid holdingId, CancellationToken ct)
+    internal static void TrimPotionSlots(CombatSheetRow sheet, int capacity)
     {
-        var sheet = await SheetAsync(season, character, false, ct);
-        ApiFault.Require(slot >= 0 && slot < CombatEquip.PotionSlotCount && sheet.EquippedPotionIds[slot] == holdingId,
+        if (!sheet.EquippedPotionIds.Skip(capacity).Any(id => id.HasValue)) return;
+        Array.Clear(sheet.EquippedPotionIds, capacity, sheet.EquippedPotionIds.Length - capacity);
+        sheet.Version++;
+    }
+
+    internal async Task RequirePotionSlotAsync(CommunityRow season, MembershipRow member, int slot, Guid holdingId, CancellationToken ct)
+    {
+        var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
+        ApiFault.Require(slot >= 0 && slot < SeasonClassService.PotionCapacity(season, member) && sheet.EquippedPotionIds[slot] == holdingId,
             409, "potion_slot_changed", "That potion is no longer equipped in this slot.");
     }
 
@@ -141,7 +150,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var library = Library(season);
         return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
             sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
-            library.Version, GrantedSkills(season, member, library), shield, await EquippedPotionsAsync(sheet, ct));
+            library.Version, GrantedSkills(season, member, library), shield,
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -205,10 +215,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var sheet = await SheetAsync(id, member.CharacterId, true, ct);
             CheckVersion(sheet, body.Version);
             var potionSlot = -1;
-            for (var index = 0; index < CombatEquip.PotionSlotCount; index++)
+            for (var index = 0; index < CombatEquip.MaximumPotionSlots; index++)
                 if (body.Slot == CombatEquip.PotionSlot(index)) potionSlot = index;
             if (potionSlot >= 0)
+            {
+                ApiFault.Require(potionSlot < SeasonClassService.PotionCapacity(season, member), 409,
+                    "potion_slot_unavailable", "Your selected classes do not grant this potion slot.");
                 await EquipPotionAsync(sheet, potionSlot, body.HoldingId, ct);
+            }
             else
                 await EquipGearAsync(sheet, body.Slot, body.HoldingId, ct);
             sheet.Version++;
@@ -375,6 +389,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             member.ClassIds = [];
             member.ClassCapabilities = [];
             member.ClassSelectionVersion++;
+            Array.Clear(sheet.EquippedPotionIds);
             operation.Summary = "Used a Character Reset Potion to clear stat allocations and selected classes.";
             return await ViewAsync(season, member, sheet, ct);
         }, ct);
