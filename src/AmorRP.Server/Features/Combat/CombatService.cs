@@ -407,6 +407,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var op = commands.New(h, scope, body, actor, seasonId, kind);
         op.SubjectCharacterId = actor;
         var value = await apply(season, member, op);
+        await AmorRP.Server.Features.Roleplay.PlaySessionService.RecordRoll(db, op, value, ct);
         var result = await commands.SaveAsync(h, op, new CommandResult<T>(op.Id, value), ct);
         await transaction.CommitAsync(ct);
         return result;

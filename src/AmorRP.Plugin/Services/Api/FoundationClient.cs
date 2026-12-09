@@ -32,6 +32,13 @@ public sealed class FoundationClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, path));
         request.Headers.Authorization = new("Bearer", token); return await SendAsync<T>(request, ct);
     }
+    public async Task<T> PostPresenceAsync<T>(Uri origin, string path, string token, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, path));
+        request.Headers.Authorization = new("Bearer", token);
+        return await SendAsync<T>(request, ct);
+    }
+
     public Task<byte[]> GetIconAsync(Uri origin, string path, string token, CancellationToken ct) => GetImageAsync(origin, path, token, 131072, ct);
     public async Task<byte[]> GetImageAsync(Uri origin, string path, string token, int maxBytes, CancellationToken ct)
     {

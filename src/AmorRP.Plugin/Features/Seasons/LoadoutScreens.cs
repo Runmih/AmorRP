@@ -145,6 +145,11 @@ public sealed partial class SeasonsPanel
         if (configuration.PotionHud.ShowHeader) DrawSectionHeading("Potions");
         if (rows.Length == 0 || rows[0].Potions is not { Length: > 0 } slots)
         { ImGui.TextDisabled("No potions equipped"); return; }
+        DrawReadyPotionSlots(slots);
+    }
+
+    private void DrawReadyPotionSlots(Holding?[] slots)
+    {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (slots.Length - 1)) / slots.Length;
         var cell = Math.Clamp(widthPerSlot, 1, ImGui.GetFrameHeight() * 1.65f);

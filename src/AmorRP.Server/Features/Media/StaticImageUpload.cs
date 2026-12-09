@@ -44,6 +44,11 @@ internal static class StaticImageUpload
         ApiFault.Require(form.Files.Count == 1 && form.Files[0].Name == "file" && form.Count == 0, 422, "invalid_image", "Upload one image file.");
         var file = form.Files[0]; ApiFault.Require(file.Length > 0 && file.Length <= byteLimit, 413, "image_too_large", "Image exceeds the encoded-file limit.");
         using var memory = new MemoryStream(); await file.CopyToAsync(memory, ct); var input = memory.ToArray();
+        return Normalize(input, sourceDimension, outputDimension, outputBytes);
+    }
+
+    internal static Image Normalize(byte[] input, int sourceDimension, int outputDimension, int outputBytes)
+    {
         using var data = SKData.CreateCopy(input); using var codec = SKCodec.Create(data);
         ApiFault.Require(codec != null && codec.EncodedFormat is SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp, 415, "unsupported_media_type", "Use a static PNG, JPG or WebP image.");
         ApiFault.Require(!AnimatedContainer(input, codec!.EncodedFormat), 422, "invalid_image", "Animated images are not supported.");

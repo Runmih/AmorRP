@@ -40,6 +40,7 @@ public sealed class MainWindow : Window, IDisposable
     public void RefreshData() => communities.RefreshData();
     public int PendingTradeRequests => communities.PendingTradeRequests;
     public bool HasOutgoingTradeRequest => communities.HasOutgoingTradeRequest;
+    public bool HasPlaySessionInvites => communities.HasPlaySessionInvites;
     public int UnreadAnnouncements => communities.UnreadAnnouncements;
     public bool GroupsSelected => communities.GroupsSelected;
     public void SelectGroupsPage() => communities.SelectGroupsPage();

@@ -100,7 +100,7 @@ public sealed class Plugin : IDalamudPlugin
             () => GameplayAvailable ? (mainWindow.PendingTradeRequests, mainWindow.HasOutgoingTradeRequest) : default,
             () => GameplayAvailable ? mainWindow.UnreadAnnouncements : 0, () => playerState.IsLoaded,
             () => configuration.ShowAttachedInterfaces, ToggleAttachedInterfaces,
-            () => mainWindow.CanOpenCommunityManagement)
+            () => mainWindow.CanOpenCommunityManagement, () => GameplayAvailable && mainWindow.HasPlaySessionInvites)
             { IsOpen = configuration.ShowLauncher };
         mainWindow.SetLauncherVisible = visible => launcherWindow.IsOpen = visible;
         var billingForm = new SeasonFormWindow("Amor RP — Billing###AmorRPContextBilling", mainWindow.DrawContextBilling,
@@ -206,6 +206,7 @@ public sealed class Plugin : IDalamudPlugin
             case "log": OpenLog(); break;
             case "settings": Open(); break;
             case "compact": compactWindow.Toggle(); break;
+            case "session": ToggleWorkspace(WorkspaceKind.Session); break;
             case "trade": mainWindow.OpenTradeFromLauncher(); break;
             case "writing": mainWindow.ShowWorkspace(WorkspaceKind.Writing); break;
             case "inventory": mainWindow.ShowWorkspace(WorkspaceKind.Inventory); break;

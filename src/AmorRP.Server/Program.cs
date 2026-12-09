@@ -54,6 +54,8 @@ builder.Services.AddScoped<LoginAdmission>();
 builder.Services.AddHostedService<LoginOriginCleanupWorker>();
 builder.Services.AddScoped<SeasonAccess>();
 builder.Services.AddScoped<SeasonClassService>();
+builder.Services.AddScoped<AmorRP.Server.Features.Roleplay.BadgeService>();
+builder.Services.AddScoped<AmorRP.Server.Features.Roleplay.PlaySessionService>();
 builder.Services.AddOptions<SeasonPolicyOptions>().BindConfiguration("SeasonPolicy")
     .Validate(x => x.IsValid(), "Season administrator IDs must be numeric Lodestone character IDs.").ValidateOnStart();
 builder.Services.AddScoped<SeasonService>();
@@ -157,6 +159,8 @@ app.MapCatalogEndpoints();
 app.MapInventoryEndpoints();
 AmorRP.Server.Features.Combat.CombatService.Map(app);
 StatusEffectService.Map(app);
+AmorRP.Server.Features.Roleplay.BadgeService.Map(app);
+AmorRP.Server.Features.Roleplay.PlaySessionService.Map(app);
 app.MapShopEndpoints();
 app.MapPermitEndpoints();
 app.MapGatheringEndpoints();

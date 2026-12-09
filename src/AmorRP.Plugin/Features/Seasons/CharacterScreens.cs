@@ -9,10 +9,11 @@ public sealed partial class SeasonsPanel
 {
     private void DrawCharacterPage()
     {
-        DrawCharacterStatsAndResources();
+        DrawCharacterVitals();
         ImGui.Spacing();
-        DrawCharacterEquipment();
+        DrawCharacterLoadout();
         ImGui.Spacing();
+        if (ImGui.CollapsingHeader("Crafting and writing")) DrawCharacterResources();
         DrawCharacterClasses();
         ImGui.Spacing();
         DrawCharacterDescription();
@@ -21,19 +22,41 @@ public sealed partial class SeasonsPanel
         DrawDiscordPlayer();
     }
 
-    private void DrawCharacterStatsAndResources()
+    private void DrawCharacterVitals()
+    {
+        if (!ImGui.BeginTable("CharacterVitals", 2, ImGuiTableFlags.SizingStretchSame)) return;
+        ImGui.TableNextColumn();
+        DrawSectionHeading("Health");
+        if (combatSheet is { } sheet) DrawHealthBar(sheet);
+        else DrawRefreshState(combatRefresh, "Character");
+        ImGui.TableNextColumn();
+        DrawSectionHeading("Currency");
+        UiIcons.Draw(FontAwesomeIcon.Coins);
+        ImGui.SameLine();
+        var balance = CoinBalance();
+        if (balance.Length > 0) ImGui.TextColored(InventoryGold, balance[0]);
+        else ImGui.TextDisabled("Loading balance…");
+        ImGui.EndTable();
+    }
+
+    private void DrawCharacterLoadout()
     {
         var narrow = ImGui.GetContentRegionAvail().X < ImGui.GetFontSize() * 42;
-        var flags = ImGuiTableFlags.SizingStretchProp;
-        if (!narrow) flags |= ImGuiTableFlags.BordersInnerV;
-        if (!ImGui.BeginTable("CharacterStatsAndResources", narrow ? 1 : 2, flags)) return;
-
-        ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch, 0.55f);
-        if (!narrow) ImGui.TableSetupColumn("Your resources", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+        if (!ImGui.BeginTable("CharacterStatsAndResources", narrow ? 1 : 2, ImGuiTableFlags.SizingStretchProp)) return;
+        ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch, .46f);
+        if (!narrow) ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch, .54f);
+        ImGui.TableNextColumn();
+        if (combatSheet is { } sheet)
+        {
+            DrawSectionHeading("Equipped Gear");
+            DrawEquippedGear(sheet, showDropHint: false);
+            DrawSectionHeading("Potions");
+            if (sheet.Potions is { Length: > 0 } slots) DrawReadyPotionSlots(slots);
+            else ImGui.TextDisabled("Your classes grant no potion slots.");
+        }
         ImGui.TableNextColumn();
         DrawCharacterStats();
-        ImGui.TableNextColumn();
-        DrawCharacterResources();
+        DrawCharacterEquipment();
         ImGui.EndTable();
     }
 
@@ -54,8 +77,6 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterResources()
     {
-        DrawSectionHeading("Your resources");
-        if (combatSheet is { } sheet) DrawHealthBar(sheet);
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
         var alchemyReset = CanCraftPotions ? DrawResourceBar("potion_points", "Alchemy points", FontAwesomeIcon.Flask) : null;
         var cookingReset = CanCraftCooking ? DrawResourceBar("cooking_points", "Cooking points", FontAwesomeIcon.KitchenSet) : null;

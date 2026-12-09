@@ -110,6 +110,10 @@ internal enum CommandKind
     UnlinkDiscordGroup,
     EditOwnershipEffect,
     BuyPermit,
+    CreateBadge,
+    GiveBadge,
+    EditBadgeSettings,
+    EditPlaySession,
 }
 
 internal enum CommandHandler { None, SeasonForm, Home, Balance, Policy, Member, Inventory, Trade, GroupProfile, GroupActivity, Treasury, Billing, BillingPolicy, GroupBilling, Shop, Permit, Gathering, Discord, Combat, SignOut }
@@ -118,7 +122,7 @@ internal enum CommandHandler { None, SeasonForm, Home, Balance, Policy, Member, 
 internal enum RefreshTargets
 {
     None = 0, Season = 1, Inventory = 2, Members = 4, Policy = 8,
-    Groups = 32, SeasonLogo = 64, CurrencyIcon = 128, Classes = 256, Effects = 512, OwnershipEffect = 1024
+    Groups = 32, SeasonLogo = 64, CurrencyIcon = 128, Classes = 256, Effects = 512, OwnershipEffect = 1024, Badges = 2048, PlaySession = 4096
 }
 
 internal sealed record CommandOperation(CommandKind Kind, CommandHandler Handler, RefreshTargets Refresh);
@@ -141,6 +145,10 @@ internal static class CommandRoutes
 
     internal static readonly IReadOnlyList<Route> All = new Route[]
     {
+        new("POST", "api/v2/seasons/{seasonId}/badges/designs", new(CommandKind.CreateBadge, CommandHandler.None, RefreshTargets.Badges)),
+        new("POST", "api/v2/seasons/{seasonId}/badges/awards", new(CommandKind.GiveBadge, CommandHandler.None, RefreshTargets.Badges)),
+        new("PUT", "api/v2/seasons/{seasonId}/badges/settings", new(CommandKind.EditBadgeSettings, CommandHandler.None, RefreshTargets.Badges)),
+        new("POST", "api/v2/seasons/{seasonId}/play-session/commands", new(CommandKind.EditPlaySession, CommandHandler.None, RefreshTargets.PlaySession)),
         new("PUT", "api/v2/seasons/{seasonId}/ownership-effect", new(CommandKind.EditOwnershipEffect, CommandHandler.None, RefreshTargets.OwnershipEffect | RefreshTargets.Effects)),
         new("PUT", "api/v2/seasons/{seasonId}/classes/policy", new(CommandKind.EditClassPolicy, CommandHandler.None, RefreshTargets.Classes | RefreshTargets.Season | RefreshTargets.Inventory)),
         new("PUT", "api/v2/seasons/{seasonId}/classes/selection", new(CommandKind.SelectClasses, CommandHandler.None, RefreshTargets.Classes | RefreshTargets.Season | RefreshTargets.Inventory)),

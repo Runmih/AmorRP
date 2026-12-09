@@ -6,7 +6,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events }
+    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events, Badges }
     private CommunityBrowserPage? requestedCommunityPage;
     private bool requestedManagementMembers;
     public Action<WorkspaceKind>? OpenWorkspaceWindow { get; set; }
@@ -32,6 +32,11 @@ public sealed partial class SeasonsPanel
             return;
         }
 
+        if (kind == WorkspaceKind.Session)
+        {
+            DrawPlaySession();
+            return;
+        }
         ImGui.TextColored(InventoryGold, WorkspaceWindow.Title(kind).ToUpperInvariant());
         if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || IsSeasonAdministrator)) DrawSeasonManagementSelection();
         DrawSeasonState();
@@ -74,6 +79,7 @@ public sealed partial class SeasonsPanel
                     case CommunityBrowserPage.Overview:
                         DrawHomeOverview(); DrawOwnershipOffer(); break;
                     case CommunityBrowserPage.Character: DrawCharacterPage(); break;
+                    case CommunityBrowserPage.Badges: DrawBadgeWorkspace(); break;
                     case CommunityBrowserPage.Members: DrawMembers(MemberView.Directory); break;
                     case CommunityBrowserPage.Groups: DrawCommunityGroups(); break;
                     case CommunityBrowserPage.Noticeboard: DrawNoticeboard(); break;
@@ -112,6 +118,11 @@ public sealed partial class SeasonsPanel
         }
         if (CanManageGroups && ImGui.BeginTabItem(Owner ? "Group access" : "Groups"))
         { DrawCommunityGroups(administration: true); ImGui.EndTabItem(); }
+        if ((CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active" && ImGui.BeginTabItem("Badges"))
+        {
+            DrawBadgeSettings();
+            ImGui.EndTabItem();
+        }
         if (Owner && ImGui.BeginTabItem("Gameplay"))
         {
             if (ImGui.CollapsingHeader("Global Moodles"))

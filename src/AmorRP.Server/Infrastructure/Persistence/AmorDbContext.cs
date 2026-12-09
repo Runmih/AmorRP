@@ -37,6 +37,7 @@ public sealed partial class AmorDbContext(DbContextOptions<AmorDbContext> option
         ConfigureGroupResources(modelBuilder);
         ConfigureDiscord(modelBuilder);
         ConfigureCombat(modelBuilder);
+        ConfigureRoleplay(modelBuilder);
         ConfigureTreasury(modelBuilder);
         ConfigureBilling(modelBuilder);
         ConfigureAnnouncements(modelBuilder);

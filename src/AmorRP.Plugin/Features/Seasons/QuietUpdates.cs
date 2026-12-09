@@ -9,6 +9,9 @@ public sealed partial class SeasonsPanel
     private void RefreshAffected(RefreshTargets targets)
     {
         if (session == null || origin == null) return;
+        if (targets.HasFlag(RefreshTargets.Badges))
+        { badgeSettingsRefresh.Invalidate(); badgeDesignRefresh.Invalidate(); badgeCollectionRefresh.Invalidate(); }
+        if (targets.HasFlag(RefreshTargets.PlaySession)) playSessionRefresh.Invalidate();
         if (targets.HasFlag(RefreshTargets.Effects))
         {
             moodleRefresh.Invalidate();

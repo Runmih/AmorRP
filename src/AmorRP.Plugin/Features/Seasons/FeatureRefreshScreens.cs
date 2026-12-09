@@ -29,6 +29,8 @@ public sealed partial class SeasonsPanel
     private void ResetCommunityRefreshes()
     {
         ResetInventoryCompanion();
+        ResetBadges();
+        ResetPlaySession();
         ResetClasses();
         ResetCombat();
         ResetDiscordViews();
@@ -55,6 +57,8 @@ public sealed partial class SeasonsPanel
         if (session == null || origin == null) return;
         refreshNeeded = true;
         RefreshCommunityFeatures();
+        badgeSettingsRefresh.Invalidate(); badgeDesignRefresh.Invalidate(); badgeCollectionRefresh.Invalidate();
+        playSessionRefresh.Invalidate();
         shopRefresh.Invalidate();
         combatRefresh.Invalidate();
         companionInventoryRefresh.Invalidate();

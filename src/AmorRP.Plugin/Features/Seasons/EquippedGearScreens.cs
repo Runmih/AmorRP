@@ -7,7 +7,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private void DrawEquippedGear(CombatSheet sheet)
+    private void DrawEquippedGear(CombatSheet sheet, bool showDropHint = true)
     {
         var origin = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
@@ -40,7 +40,7 @@ public sealed partial class SeasonsPanel
 
         ImGui.SetCursorScreenPos(origin);
         ImGui.Dummy(new Vector2(width, 200 * scale));
-        ImGui.TextDisabled("Drop gear anywhere here.");
+        if (showDropHint) ImGui.TextDisabled("Drop gear anywhere here.");
     }
 
     private void DrawGearSlot(Vector2 center, float size, string slot, string label, FontAwesomeIcon icon,

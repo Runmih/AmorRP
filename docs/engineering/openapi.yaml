@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Amor RP Seasons API
-  version: 0.4.0.3
+  version: 0.21.0.0
   description: Seasons are the sole shared economy model, with RP groups inside each season. Creation requires seasons.create.
     No community mode, enable flag, older-server fallback or old API aliases are exposed. The external XIVAuth provider
     uses its own API v1.
@@ -26,6 +26,330 @@ tags:
 - name: Events
 - name: Season Groups
 paths:
+  /api/v2/seasons/{seasonId}/badges/designs:
+    get:
+      operationId: listBadgeDesigns
+      summary: Read your own reusable designs
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Character owns returned designs
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BadgeDesign'
+                maxItems: 100
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createBadgeDesign
+      summary: Create a character-owned badge design
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Active season member with lifetime creation capacity
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  result:
+                    type: string
+                    format: uuid
+                required:
+                - operationId
+                - result
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BadgeCreate'
+  /api/v2/seasons/{seasonId}/badges/collections/{characterId}:
+    get:
+      operationId: getBadgeCollection
+      summary: Read a character’s active-season badge collection
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: characterId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Verified season member
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BadgeCollection'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v2/seasons/{seasonId}/badges/designs/{designId}/image:
+    get:
+      operationId: getBadgeImage
+      summary: Read normalized artwork
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: designId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Design owner or active-season member when this design has been given there
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v2/seasons/{seasonId}/badges/awards:
+    post:
+      operationId: giveBadge
+      summary: Give a copy for the active season
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Design owner and active-season recipient
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  result:
+                    type: string
+                    format: uuid
+                required:
+                - operationId
+                - result
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BadgeGive'
+  /api/v2/seasons/{seasonId}/badges/settings:
+    get:
+      operationId: getBadgeSettings
+      summary: Read the global design limit and edit access
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Verified season member
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BadgeSettings'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: changeBadgeSettings
+      summary: Set the global lifetime design limit
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Active-season moderator or configured administrator
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  result:
+                    $ref: '#/components/schemas/BadgeSettings'
+                required:
+                - operationId
+                - result
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BadgeLimitEdit'
+  /api/v2/seasons/{seasonId}/play-session/presence:
+    post:
+      operationId: heartbeatPlaySession
+      summary: Refresh presence and read your session or invitations
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Verified character; room data limited to joined members
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaySessionState'
+        default:
+          $ref: '#/components/responses/Problem'
+      description: Repeatable presence renewal. This call does not create a command receipt.
+  /api/v2/seasons/{seasonId}/play-session/commands:
+    post:
+      operationId: editPlaySession
+      summary: Start or manage a session or edit a board cell
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Active-season participant; host required for roster and board edits
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  result:
+                    type: string
+                    format: uuid
+                required:
+                - operationId
+                - result
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaySessionEdit'
   /api/v2/seasons/context:
     get:
       operationId: getSeasonContext
@@ -11335,6 +11659,270 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    BadgeDesign:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 80
+        text:
+          type: string
+          maxLength: 300
+        creatorId:
+          type: string
+          format: uuid
+        creator:
+          type: string
+      required:
+      - id
+      - title
+      - text
+      - creatorId
+      - creator
+    BadgeCollection:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BadgeDesign'
+          maxItems: 24
+        next:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - items
+      - next
+    BadgeSettings:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 0
+          maximum: 100
+        version:
+          type: integer
+          minimum: 1
+        canEdit:
+          type: boolean
+      required:
+      - limit
+      - version
+      - canEdit
+    BadgeLimitEdit:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 0
+          maximum: 100
+        version:
+          type: integer
+          minimum: 1
+      required:
+      - limit
+      - version
+    BadgeCreate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 80
+        text:
+          type: string
+          maxLength: 300
+        image:
+          type: string
+          format: byte
+          description: Static PNG, JPEG or WebP source, maximum 256 KiB decoded and 1024 pixels per edge.
+      required:
+      - title
+      - text
+      - image
+    BadgeGive:
+      type: object
+      properties:
+        designId:
+          type: string
+          format: uuid
+        recipientId:
+          type: string
+          format: uuid
+      required:
+      - designId
+      - recipientId
+    PlaySessionCell:
+      type: object
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          maximum: 63
+        color:
+          type: integer
+          minimum: 0
+          maximum: 7
+        text:
+          type: string
+          maxLength: 100
+      required:
+      - index
+      - color
+      - text
+    PlaySessionEdit:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+          - start
+          - invite
+          - accept
+          - decline
+          - host
+          - kick
+          - leave
+          - cell
+        sessionId:
+          type: string
+          format: uuid
+          nullable: true
+        playerId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          maxLength: 80
+        cell:
+          allOf:
+          - $ref: '#/components/schemas/PlaySessionCell'
+          nullable: true
+        boardVersion:
+          type: integer
+          minimum: 1
+          nullable: true
+      required:
+      - action
+    PlaySessionInvite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 80
+        host:
+          type: string
+      required:
+      - id
+      - title
+      - host
+    PlaySessionPlayer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        worldId:
+          type: string
+        online:
+          type: boolean
+        invited:
+          type: boolean
+      required:
+      - id
+      - name
+      - worldId
+      - online
+      - invited
+    PlaySessionRoll:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        roller:
+          type: string
+        action:
+          type: string
+        roll:
+          allOf:
+          - $ref: '#/components/schemas/CombatRoll'
+          nullable: true
+        detail:
+          type: string
+        at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - roller
+      - action
+      - roll
+      - detail
+      - at
+    PlaySessionView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 80
+        hostId:
+          type: string
+          format: uuid
+          nullable: true
+        boardVersion:
+          type: integer
+          minimum: 1
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionPlayer'
+          maxItems: 24
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionCell'
+          maxItems: 64
+        rolls:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionRoll'
+          maxItems: 100
+      required:
+      - id
+      - title
+      - hostId
+      - boardVersion
+      - players
+      - cells
+      - rolls
+    PlaySessionState:
+      type: object
+      properties:
+        current:
+          allOf:
+          - $ref: '#/components/schemas/PlaySessionView'
+          nullable: true
+        invites:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionInvite'
+          maxItems: 24
+      required:
+      - current
+      - invites
     StatusEffectReference:
       type: object
       properties:

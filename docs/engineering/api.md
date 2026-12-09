@@ -1,7 +1,7 @@
 # API contract and endpoint catalog
 
 The current implementation has one model: **Seasons**, with RP groups inside each
-season. The wire-support floors are client 0.4.0.3 and server 0.8.0.0; package versions are independent. The application's API is
+season. The wire-support floor for both server and client is 0.21.0.0. The application's API is
 v2; XIVAuth separately uses its own API v1. No old application routes or community
 mode are exposed. [OpenAPI](openapi.yaml) records implemented and planned operations.
 
@@ -24,7 +24,8 @@ mode are exposed. [OpenAPI](openapi.yaml) records implemented and planned operat
   mapped to the same data; they do not expose another product model.
 - Mutations use UUIDv7 Idempotency-Key and documented If-Match preconditions.
   Retrying a completed key recovers its original receipt. A changed request cannot
-  reuse the key. Preserve unresolved operation keys and read their receipts.
+  reuse the key. Preserve unresolved operation keys and read their receipts. The
+  repeatable Session presence heartbeat does not create a receipt.
 - Error bodies include a user-facing title, stable code and requestId. Session
   credentials stay out of URLs, clipboard diagnostics and ordinary logs.
 
@@ -39,6 +40,15 @@ and carry their original recipe revision and optional consumable effect.
 
 | Method | Path | Purpose | Authorization |
 | --- | --- | --- | --- |
+| GET | `/api/v2/seasons/{seasonId}/badges/designs` | Read your own reusable designs | Character owns returned designs |
+| POST | `/api/v2/seasons/{seasonId}/badges/designs` | Create a character-owned badge design | Active season member with lifetime creation capacity |
+| GET | `/api/v2/seasons/{seasonId}/badges/collections/{characterId}` | Read a character’s active-season badge collection | Verified season member |
+| GET | `/api/v2/seasons/{seasonId}/badges/designs/{designId}/image` | Read normalized artwork | Design owner or active-season member when this design has been given there |
+| POST | `/api/v2/seasons/{seasonId}/badges/awards` | Give a copy for the active season | Design owner and active-season recipient |
+| GET | `/api/v2/seasons/{seasonId}/badges/settings` | Read the global design limit and edit access | Verified season member |
+| PUT | `/api/v2/seasons/{seasonId}/badges/settings` | Set the global lifetime design limit | Active-season moderator or configured administrator |
+| POST | `/api/v2/seasons/{seasonId}/play-session/presence` | Refresh presence and read your session or invitations | Verified character; room data limited to joined members |
+| POST | `/api/v2/seasons/{seasonId}/play-session/commands` | Start or manage a session or edit a board cell | Active-season participant; host required for roster and board edits |
 | GET | `/api/v2/seasons/context` | Active season and authenticated administrator capabilities | Verified character session; lifecycle summaries are administrator-only |
 | POST | `/api/v2/seasons/{seasonId}/activation` | Activate a draft season and archive the current season | Server-configured provider-verified Lodestone administrator allowlist; exact name and current ETag required |
 | POST | `/api/v2/seasons/{seasonId}/archive` | Freeze the active season without deleting its assets or records | Server-configured provider-verified Lodestone administrator allowlist; exact name and current ETag required |

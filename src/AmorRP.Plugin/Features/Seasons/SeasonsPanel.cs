@@ -196,7 +196,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         if (session != null && !Busy && saved != null && session.AccessExpiresAt < DateTimeOffset.UtcNow.AddMinutes(5) && DateTimeOffset.UtcNow >= nextRenewAttempt) Resume(saved);
         if (refreshNeeded && !Busy && !SyncBusy && session != null && session.AccessExpiresAt > DateTimeOffset.UtcNow) { refreshNeeded = false; Refresh(); }
         if (session != null && !Busy && !SyncBusy && !WriteBlocked && DateTimeOffset.UtcNow >= nextRefresh) Refresh();
-        TickFeatureRefreshes(); TickClasses(); TickCombat(); TickMoodles(); TickFavoriteEvents();
+        TickFeatureRefreshes(); TickClasses(); TickCombat(); TickPlaySession(); TickMoodles(); TickFavoriteEvents();
         PumpContextTargetResolution(); TickTradeInbox(); TickTrades(); TickAnnouncements();
     }
     private bool Owner => community != null && session?.Character.Id == community.OwnerCharacterId;
@@ -343,6 +343,8 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 status = UserFeedback.Success(request);
                 feedback.Clear("action");
                 ApplyCommandSuccess(request, response, recovering);
+                if (request.Operation.Kind == CommandKind.CreateBadge && !recovering)
+                { badgeTitle = badgeText = badgeFile = ""; badgeImage = null; }
                 if (feedback.Latest("action") == null) actionResult = $"{UserFeedback.Action(request)} · {status}";
                 actionDiagnostic = "Operation key: " + pending.Key;
                 if (signOut || request.Operation.Handler == CommandHandler.SignOut) { ForgetCurrent(); status = "This device session was revoked. Sign in to reconnect."; }
