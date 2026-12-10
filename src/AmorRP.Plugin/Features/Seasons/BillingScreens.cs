@@ -71,23 +71,6 @@ public sealed partial class SeasonsPanel
         if (group.BillingTrustLocked) Wrapped("Trusted stays enabled while this group holds your permit.");
         Wrapped("Trusted groups can charge your character for services, including while you are offline. Removing trust stops new bills; existing debt remains payable.");
     }
-    private void DrawMyBills()
-    {
-        DrawRefreshState(myBillsRefresh, "Your bills");
-        if (!ImGui.CollapsingHeader("Your bills and debt")) return;
-        if (myBills.TotalOutstanding != "0") Wrapped("Debt still owed: " + myBills.TotalOutstanding + " " + community!.Currency.Name);
-        Wrapped("Available coins and future income repay your oldest bills automatically.");
-        if (community!.MyBalance.HeldForDebt != "0") Wrapped("Coins awaiting automatic repayment: " + community.MyBalance.HeldForDebt);
-        DrawBills(myBills);
-        if (myBills.NextCursor != null && ActionButton("Older bills", mutation: false))
-        {
-            var id = community.Id; var previous = myBills; var uri = origin!; var token = session!.AccessToken;
-            Start(async ct => {
-                var page = await client.GetAsync<BillPage>(uri, $"api/v2/seasons/{id}/bills/mine?cursor=" + Uri.EscapeDataString(previous.NextCursor), token, ct);
-                return () => { if (community?.Id == id) myBills = page with { Items = previous.Items.Concat(page.Items).DistinctBy(x => x.Id).ToArray() }; };
-            }, "Loading older bills…");
-        }
-    }
     private void DrawGroupBilling(GroupProfile group)
     {
         if (billingGroupRequested != group.Id) LoadGroupBills(group);
@@ -181,12 +164,6 @@ public sealed partial class SeasonsPanel
             var page = await client.GetAsync<BillPaymentPage>(uri, $"api/v2/seasons/{bill.CommunityId}/bills/{bill.Id}/payments" + (previous?.NextCursor == null ? "" : "?cursor=" + Uri.EscapeDataString(previous.NextCursor)), token, ct);
             return () => { if (community?.Id != bill.CommunityId || generation != billingReadVersion) return; billPayments[bill.Id] = previous == null ? page : page with { Items = previous.Items.Concat(page.Items).DistinctBy(x => x.Id).ToArray() }; };
         }, "Loading payment details…");
-    }
-    private async Task<BillPage> LoadMyBillsAsync(Uri uri, string token, Guid id, int count, CancellationToken ct)
-    {
-        var page = await client.GetAsync<BillPage>(uri, $"api/v2/seasons/{id}/bills/mine", token, ct); var rows = page.Items.ToList();
-        while (page.NextCursor != null && rows.Count < count) { page = await client.GetAsync<BillPage>(uri, $"api/v2/seasons/{id}/bills/mine?cursor=" + Uri.EscapeDataString(page.NextCursor), token, ct); rows.AddRange(page.Items); }
-        return page with { Items = rows.ToArray() };
     }
     private void ApplyBillingSuccess(string json)
     {

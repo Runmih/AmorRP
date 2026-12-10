@@ -115,7 +115,7 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
             var limit = (await db.BadgeSettings.SingleAsync(ct)).Limit;
             var count = await db.BadgeDesigns.CountAsync(row => row.CreatorId == member.CharacterId, ct);
             ApiFault.Require(count < limit, 409, "badge_limit", "You have reached the lifetime badge design limit.");
-            var image = StaticImageUpload.Normalize(body.Image, 1024, 128, 131072);
+            var image = StaticImageUpload.Normalize(body.Image, 1024, BadgeCreate.ArtworkEdge, BadgeCreate.MaximumArtworkBytes);
             var design = new BadgeDesignRow { Id = op.Id, CreatorId = member.CharacterId, Title = body.Title.Trim(), Text = body.Text.Trim(), Image = image.Png };
             db.BadgeDesigns.Add(design);
             op.Summary = "Created badge design " + design.Title + ".";

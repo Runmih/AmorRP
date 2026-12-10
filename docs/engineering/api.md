@@ -35,6 +35,14 @@ crafting grant. The season owner can set a per-group cap, and retirement frees a
 slot. Group recipes stay out of the season shop. Finished items can still trade
 and carry their original recipe revision and optional consumable effect.
 
+Carried items use up to 30 inventory slots per character and season. Each occupied
+stack takes one slot. Written works use the Writing Log. Trades count net slots
+after both sides exchange items. Inventories above the cap retain their existing
+stacks and can reduce or exchange them without growing.
+
+Badge artwork is stored as a static PNG, scaled proportionally to fit within a
+256 × 256 pixel square.
+
 
 ## Endpoint catalog
 
@@ -48,7 +56,7 @@ and carry their original recipe revision and optional consumable effect.
 | GET | `/api/v2/seasons/{seasonId}/badges/settings` | Read the global design limit and edit access | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/badges/settings` | Set the global lifetime design limit | Active-season moderator or configured administrator |
 | POST | `/api/v2/seasons/{seasonId}/play-session/presence` | Refresh presence and read your session or invitations | Verified character; room data limited to joined members |
-| POST | `/api/v2/seasons/{seasonId}/play-session/commands` | Start or manage a session or edit a board cell | Active-season participant; host required for roster and board edits |
+| POST | `/api/v2/seasons/{seasonId}/play-session/commands` | Start or manage a session, edit terrain or move figurines | Host manages roster, terrain and enemies. Players can place and control their own figurine. |
 | GET | `/api/v2/seasons/context` | Active season and authenticated administrator capabilities | Verified character session; lifecycle summaries are administrator-only |
 | POST | `/api/v2/seasons/{seasonId}/activation` | Activate a draft season and archive the current season | Server-configured provider-verified Lodestone administrator allowlist; exact name and current ETag required |
 | POST | `/api/v2/seasons/{seasonId}/archive` | Freeze the active season without deleting its assets or records | Server-configured provider-verified Lodestone administrator allowlist; exact name and current ETag required |

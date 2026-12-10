@@ -56,13 +56,12 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterStats()
     {
-        if (!ImGui.CollapsingHeader("Stats", ImGuiTreeNodeFlags.DefaultOpen)) return;
+        DrawSectionHeading("Stats");
         if (combatSheet is not { } sheet)
         {
             DrawRefreshState(combatRefresh, "Combat character");
             return;
         }
-        ImGui.TextUnformatted($"Armor class {sheet.ArmorClass}");
         DrawCombatStats(sheet);
     }
 
@@ -86,12 +85,13 @@ public sealed partial class SeasonsPanel
         var draftCost = sheet.Scores.Select((score, index) => CombatRules.AllocationCost(score, allocation[index])).Sum();
         ImGui.TextUnformatted($"Unspent points: {Math.Max(0, sheet.AvailablePoints - draftCost)}");
         if (sheet.BonusPoints > 0) ImGui.TextDisabled($"Permanent points earned from potions: {sheet.BonusPoints}");
-        if (ImGui.BeginTable("CombatStats", 4, ListRows))
+        var canAllocate = sheet.AvailablePoints > 0 && !SeasonReadOnly;
+        if (ImGui.BeginTable("CombatStats", canAllocate ? 4 : 3, ListRows))
         {
-            ImGui.TableSetupColumn("Ability");
-            ImGui.TableSetupColumn("Score");
-            ImGui.TableSetupColumn("Modifier");
-            ImGui.TableSetupColumn("Allocate");
+            ImGui.TableSetupColumn("Ability", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableSetupColumn("Mod", ImGuiTableColumnFlags.WidthFixed);
+            if (canAllocate) ImGui.TableSetupColumn("Allocate", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableHeadersRow();
             for (var i = 0; i < CombatRules.Abilities.Count; i++)
             {
@@ -100,29 +100,33 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(CombatRules.Abilities[i]);
                 ImGui.TableNextColumn();
-                ImGui.TextUnformatted((sheet.Scores[i] + allocation[i]).ToString());
+                ImGui.TextColored(InventoryGold, (sheet.Scores[i] + allocation[i]).ToString());
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(Signed(CombatRules.AbilityModifier(sheet.Scores[i] + allocation[i])));
-                ImGui.TableNextColumn();
-                ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || allocation[i] == 0);
-                if (ImGui.SmallButton("-")) allocation[i]--;
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip("Undo one pending increase. Saved scores reset with a Character Reset Potion.");
-                ImGui.EndDisabled();
-                ImGui.SameLine();
-                var previewScore = sheet.Scores[i] + allocation[i];
-                var nextCost = CombatRules.AllocationCost(previewScore, 1);
-                ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
-                    || previewScore >= CombatRules.PointBuyMaximum);
-                if (ImGui.SmallButton("+")) allocation[i]++;
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(previewScore >= CombatRules.PointBuyMaximum
-                        ? "Point buy caps new increases at 15." : $"Cost: {nextCost} point(s).");
-                ImGui.EndDisabled();
+                if (canAllocate)
+                {
+                    ImGui.TableNextColumn();
+                    ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || allocation[i] == 0);
+                    if (ImGui.SmallButton("-")) allocation[i]--;
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip("Undo one pending increase. Saved scores reset with a Character Reset Potion.");
+                    ImGui.EndDisabled();
+                    ImGui.SameLine();
+                    var previewScore = sheet.Scores[i] + allocation[i];
+                    var nextCost = CombatRules.AllocationCost(previewScore, 1);
+                    ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
+                        || previewScore >= CombatRules.PointBuyMaximum);
+                    if (ImGui.SmallButton("+")) allocation[i]++;
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip(previewScore >= CombatRules.PointBuyMaximum
+                            ? "Point buy caps new increases at 15." : $"Cost: {nextCost} point(s).");
+                    ImGui.EndDisabled();
+                }
                 ImGui.PopID();
             }
             ImGui.EndTable();
         }
+        if (!canAllocate) return;
         ImGui.BeginDisabled(draftCost == 0 || draftCost > sheet.AvailablePoints);
         if (ActionButton("Apply stat points")) Mutate("POST", CombatPath + "/stats", new CombatAllocation(sheet.Version, allocation.ToArray()));
         ImGui.EndDisabled();

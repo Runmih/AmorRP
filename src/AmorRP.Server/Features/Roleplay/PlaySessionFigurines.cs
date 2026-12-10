@@ -1,0 +1,82 @@
+using System.Text.Json;
+using AmorRP.Contracts.Roleplay;
+using AmorRP.Core.Items;
+using AmorRP.Server.Infrastructure.Persistence;
+using AmorRP.Server.Infrastructure.Security;
+
+namespace AmorRP.Server.Features.Roleplay;
+
+public sealed partial class PlaySessionService
+{
+    private static bool IsFigurineAction(string action) =>
+        action is "place_figurine" or "move_figurine" or "label_figurine" or "remove_figurine";
+
+    private static PlaySessionFigurine[] ReadFigurines(PlaySessionRow room) =>
+        JsonSerializer.Deserialize<PlaySessionFigurine[]>(room.Figurines) ?? [];
+
+    private static void RemoveOwnedFigurine(PlaySessionRow room, Guid owner)
+    {
+        var figures = ReadFigurines(room);
+        if (figures.Any(figure => figure.OwnerId == owner))
+            room.Figurines = JsonSerializer.Serialize(figures.Where(figure => figure.OwnerId != owner).ToArray());
+    }
+
+    private static void ChangeFigurine(PlaySessionRow room, Guid actor, PlaySessionEdit edit)
+    {
+        var change = edit.Figurine ?? throw new ApiFault(422, "invalid_figurine", "Choose a figurine.");
+        var figures = ReadFigurines(room).ToList();
+        var host = room.HostId == actor;
+        if (edit.Action == "place_figurine")
+        {
+            ApiFault.Require(!change.Enemy || host, 403, "session_host_required", "Only the host can place an enemy.");
+            Guid? owner = change.Enemy ? null : actor;
+            ApiFault.Require(!owner.HasValue || figures.All(figure => figure.OwnerId != owner),
+                409, "figurine_already_placed", "Your figurine is already on the board.");
+            var index = RequireOpenSquare(figures, change.Index);
+            var label = RequireLabel(figures, change.Label, change.Enemy);
+            figures.Add(new(Guid.CreateVersion7(), index, owner, label));
+        }
+        else
+        {
+            var index = figures.FindIndex(figure => figure.Id == change.Id);
+            ApiFault.Require(index >= 0, 404, "figurine_not_found", "That figurine is no longer on the board.");
+            var figure = figures[index];
+            ApiFault.Require(host || figure.OwnerId == actor, 403, "figurine_control_required", "Only the host or figurine owner can change it.");
+            ApiFault.Require(change.Version == figure.Version, 409, "figurine_changed", "The figurine changed. Refresh the board and try again.");
+
+            if (edit.Action == "remove_figurine") figures.RemoveAt(index);
+            else if (edit.Action == "move_figurine")
+                figures[index] = figure with { Index = RequireOpenSquare(figures, change.Index, figure.Id), Version = figure.Version + 1 };
+            else
+                figures[index] = figure with { Label = RequireLabel(figures, change.Label, figure.OwnerId == null, figure.Id), Version = figure.Version + 1 };
+        }
+
+        room.Figurines = JsonSerializer.Serialize(figures);
+    }
+
+    private static int RequireOpenSquare(List<PlaySessionFigurine> figures, int? index, Guid? moving = null)
+    {
+        ApiFault.Require(index is >= 0 and < PlaySessionEdit.BoardSide * PlaySessionEdit.BoardSide,
+            422, "invalid_board_cell", "Choose a square on the board.");
+        ApiFault.Require(figures.All(figure => figure.Index != index || figure.Id == moving),
+            409, "figurine_square_occupied", "That square already has a figurine.");
+        return index!.Value;
+    }
+
+    private static string RequireLabel(List<PlaySessionFigurine> figures, string? label, bool enemy, Guid? editing = null)
+    {
+        var candidates = figures.Where(figure => figure.Id != editing && (figure.OwnerId == null) == enemy)
+            .Select(figure => figure.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        label = label?.Trim() ?? "";
+        ApiFault.Require(PlainText.Error(label, PlaySessionEdit.MaximumFigurineLabel, required: false) == null && label.Length <= 20,
+            422, "invalid_figurine_label", "Use up to five characters for the figurine label.");
+        if (label.Length == 0)
+        {
+            var prefix = enemy ? "E" : "P";
+            return Enumerable.Range(1, PlaySessionEdit.BoardSide * PlaySessionEdit.BoardSide)
+                .Select(number => prefix + number).First(label => !candidates.Contains(label));
+        }
+        ApiFault.Require(!candidates.Contains(label), 409, "figurine_label_in_use", "Choose a different label for this figurine.");
+        return label;
+    }
+}

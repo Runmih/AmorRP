@@ -86,7 +86,7 @@ public sealed partial class SeasonsPanel
             {
                 DrawSectionHeading("Your designs");
                 ImGui.TextDisabled("Choose a character under Home → Members to give them a badge.");
-                foreach (var design in badgeDesigns) DrawBadgeCard(design);
+                DrawBadgeCards(badgeDesigns);
             }
             ImGui.EndTabItem();
         }
@@ -169,7 +169,7 @@ public sealed partial class SeasonsPanel
         badgeCollectionRefresh.Start(now, dataGeneration, requests.Token, ct => client.GetAsync<BadgeCollection>(uri, path, actor.AccessToken, ct));
         DrawRefreshState(badgeCollectionRefresh, "Badge collection");
         if (badgeCollectionRefresh.HasLoaded && badges.Items.Length == 0) ImGui.TextDisabled("No badges this season.");
-        foreach (var badge in badges.Items) DrawBadgeCard(badge);
+        DrawBadgeCards(badges.Items);
         if (badges.Next is { } next && ActionButton("More badges", mutation: false))
         {
             var generation = dataGeneration;
@@ -185,27 +185,78 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private void DrawBadgeCard(BadgeDesign badge)
+    private void DrawBadgeCards(BadgeDesign[] items)
+    {
+        if (items.Length == 0) return;
+        var font = ImGui.GetFontSize();
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        var available = ImGui.GetContentRegionAvail().X;
+        var columns = Math.Clamp((int)((available + spacing.X) / (font * 13 + spacing.X)), 1, Math.Min(4, items.Length));
+        var width = Math.Max(1, Math.Min(font * 18, (available - (columns - 1) * spacing.X) / columns));
+        var padding = Math.Max(2, Math.Min(font * .75f, width / 6));
+        var textWidth = Math.Max(1, width - padding * 2 - 2);
+        var imageSize = Math.Min(font * 7, textWidth);
+        for (var offset = 0; offset < items.Length; offset += columns)
+        {
+            var row = items.AsSpan(offset, Math.Min(columns, items.Length - offset));
+            var height = 0f;
+            foreach (var badge in row)
+            {
+                var title = ImGui.CalcTextSize(badge.Title, false, textWidth).Y;
+                var creator = ImGui.CalcTextSize("By " + badge.Creator, false, textWidth).Y;
+                var detail = badge.Text.Length == 0 ? 0 : ImGui.CalcTextSize(badge.Text, false, textWidth).Y + spacing.Y;
+                height = Math.Max(height, padding * 2 + imageSize + title + creator + detail + spacing.Y * 4 + 4);
+            }
+            for (var index = 0; index < row.Length; index++)
+            {
+                if (index > 0) ImGui.SameLine();
+                DrawBadgeCard(row[index], new(width, height), imageSize, padding);
+            }
+        }
+    }
+
+    private void DrawBadgeCard(BadgeDesign badge, Vector2 size, float art, float padding)
     {
         ImGui.PushID(badge.Id.ToString());
-        var side = new Vector2(ImGui.GetFrameHeight() * 2.5f);
-        var position = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(side);
-        var image = ReadBadgeImage(badge.Id);
-        if (image?.HasImage == true) image.DrawInBox(position, side);
-        else
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .45f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.108f, .092f, .073f, 1));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.47f, .37f, .23f, .78f));
+        if (ImGui.BeginChild("BadgeCard", size, true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            var font = UiBuilder.IconFont;
-            var glyph = FontAwesomeIcon.Award.ToIconString();
-            ImGui.GetWindowDrawList().AddText(font, side.Y * .55f, position + side * .2f, ImGui.GetColorU32(InventoryGold), glyph);
+            var side = new Vector2(art);
+            var left = ImGui.GetCursorPosX();
+            ImGui.SetCursorPosX(left + Math.Max(0, (ImGui.GetContentRegionAvail().X - art) / 2));
+            var position = ImGui.GetCursorScreenPos();
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddRectFilled(position, position + side, ImGui.GetColorU32(ImGuiCol.WindowBg), 5);
+            ImGui.Dummy(side);
+            var image = ReadBadgeImage(badge.Id);
+            if (image?.HasImage == true)
+            {
+                var inset = Math.Min(art * .08f, 8);
+                image.DrawInBox(position + new Vector2(inset), side - new Vector2(inset * 2));
+            }
+            else
+            {
+                var glyph = FontAwesomeIcon.Award.ToIconString();
+                draw.AddText(UiBuilder.IconFont, art * .48f, position + side * .25f, ImGui.GetColorU32(InventoryGold), glyph);
+            }
+            draw.AddRect(position, position + side, ImGui.GetColorU32(ImGuiCol.Border), 5);
+            ImGui.SetCursorPosX(left);
+            ImGui.Spacing();
+            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+            Wrapped(badge.Title);
+            ImGui.PopStyleColor();
+            if (badge.Text.Length > 0) Wrapped(badge.Text);
+            ImGui.Separator();
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled));
+            Wrapped("By " + badge.Creator);
+            ImGui.PopStyleColor();
         }
-        ImGui.SameLine();
-        ImGui.BeginGroup();
-        ImGui.TextColored(InventoryGold, badge.Title);
-        ImGui.TextDisabled($"Designed by {badge.Creator}");
-        if (badge.Text.Length > 0) Wrapped(badge.Text);
-        ImGui.EndGroup();
-        ImGui.Separator();
+        ImGui.EndChild();
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar(2);
         ImGui.PopID();
     }
 
@@ -230,7 +281,7 @@ public sealed partial class SeasonsPanel
         if (!image.Download.HasLoaded && badgeImages.Values.Count(entry => entry.Download.IsLoading) < 3)
         {
             var path = BadgePath + $"/designs/{id}/image";
-            image.Download.Start(now, dataGeneration, requests.Token, ct => client.GetIconAsync(uri, path, actor.AccessToken, ct));
+            image.Download.Start(now, dataGeneration, requests.Token, ct => client.GetImageAsync(uri, path, actor.AccessToken, BadgeCreate.MaximumArtworkBytes, ct));
         }
         image.Texture.Draw();
         return image.Texture;

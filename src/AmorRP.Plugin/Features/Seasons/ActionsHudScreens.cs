@@ -77,18 +77,23 @@ public sealed partial class SeasonsPanel
     private string[] OrderedCombatButtons(CombatSheet? sheet)
     {
         var available = DefaultCombatButtonOrder.Concat((sheet?.Skills ?? []).Select(skill => skill.Id.ToString("N"))).ToArray();
-        return configuration.ActionsGrid.ButtonOrder.Concat(available).Where(available.Contains).Distinct().ToArray();
+        return configuration.ActionsGrid.ButtonOrder.Concat(available).Where(available.Contains).Distinct()
+            .OrderByDescending(IsAbilityCheck).ToArray();
     }
 
+    private static bool IsAbilityCheck(string id) => AmorRP.Core.Combat.CombatRules.Abilities.Contains(id);
     private int CombatGridColumns => Math.Clamp(configuration.ActionsGrid.Columns, 1, CombatButtons.Length);
     private bool CombatButtonVisible(string id) => !configuration.ActionsGrid.HiddenButtons.Contains(id);
 
     public int ActionsHudFrameRows(CombatSheet[] sheets)
     {
         if (sheets.Length == 0) return 2;
-        var count = OrderedCombatButtons(sheets[0]).Count(CombatButtonVisible);
-        var rows = Math.Max(1, (count + CombatGridColumns - 1) / CombatGridColumns);
-        return rows + (combatFeedback.Length > 0 ? 3 : 0);
+        var shown = OrderedCombatButtons(sheets[0]).Where(CombatButtonVisible).ToArray();
+        var checks = shown.Count(IsAbilityCheck);
+        var combat = shown.Length - checks;
+        int GroupRows(int count) => count == 0 ? 0 : 1 + (count + CombatGridColumns - 1) / CombatGridColumns;
+        var groups = GroupRows(checks) + GroupRows(combat);
+        return Math.Max(1, groups) + (checks > 0 && combat > 0 ? 1 : 0) + (combatFeedback.Length > 0 ? 3 : 0);
     }
 
     public void DrawActionsHud(CombatSheet[] sheets)
@@ -103,7 +108,22 @@ public sealed partial class SeasonsPanel
         }
         var shown = OrderedCombatButtons(sheets[0]).Where(CombatButtonVisible).ToArray();
         if (shown.Length == 0) ImGui.TextWrapped("Choose buttons in Settings → Interface → Actions.");
-        else DrawCombatGrid(sheets[0], shown);
+        else
+        {
+            var checks = shown.Where(IsAbilityCheck).ToArray();
+            var combat = shown.Where(id => !IsAbilityCheck(id)).ToArray();
+            if (checks.Length > 0)
+            {
+                ImGui.TextDisabled("Ability checks");
+                DrawCombatGrid(sheets[0], checks);
+            }
+            if (combat.Length > 0)
+            {
+                if (checks.Length > 0) ImGui.Separator();
+                ImGui.TextDisabled("Attacks and spells");
+                DrawCombatGrid(sheets[0], combat);
+            }
+        }
         if (combatFeedback.Length > 0) Wrapped(combatFeedback);
     }
 
@@ -213,15 +233,18 @@ public sealed partial class SeasonsPanel
         for (var i = 0; i < order.Length; i++)
         {
             var id = order[i];
+            var check = IsAbilityCheck(id);
+            if (i == 0 || IsAbilityCheck(order[i - 1]) != check)
+                DrawSectionHeading(check ? "Ability checks" : "Attacks and spells");
             var label = Guid.TryParseExact(id, "N", out var skillId)
                 ? combatSheet?.Skills?.FirstOrDefault(skill => skill.Id == skillId)?.Name ?? id
                 : CombatButtons.First(button => button.Id == id).Label;
             ImGui.PushID(id);
-            ImGui.BeginDisabled(i == 0);
+            ImGui.BeginDisabled(i == 0 || IsAbilityCheck(order[i - 1]) != check);
             var moveUp = ImGui.ArrowButton("Up", ImGuiDir.Up);
             ImGui.EndDisabled();
             ImGui.SameLine();
-            ImGui.BeginDisabled(i == order.Length - 1);
+            ImGui.BeginDisabled(i == order.Length - 1 || IsAbilityCheck(order[i + 1]) != check);
             var moveDown = ImGui.ArrowButton("Down", ImGuiDir.Down);
             ImGui.EndDisabled();
             ImGui.SameLine();

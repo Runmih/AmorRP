@@ -29,6 +29,7 @@ public sealed partial class SeasonsPanel
     private void ResetCommunityRefreshes()
     {
         ResetInventoryCompanion();
+        ResetCharacterInventory();
         ResetBadges();
         ResetPlaySession();
         ResetClasses();
@@ -45,6 +46,7 @@ public sealed partial class SeasonsPanel
     private void RefreshCommunityFeatures()
     {
         companionInventoryRefresh.Invalidate();
+        characterInventoryRefresh.Invalidate();
         writingLogRefresh.Invalidate();
         myBillsRefresh.Invalidate(); billingPolicyRefresh.Invalidate();
         inventoryRefresh.Invalidate(); rosterRefresh.Invalidate(); policyRefresh.Invalidate();
@@ -116,7 +118,7 @@ public sealed partial class SeasonsPanel
         if (logoRefresh.TryCollect(now, dataGeneration, out var logo) && logo.Key == logoReadKey)
             logos.Update(logo.Key, logo.Bytes, logo.Custom);
 
-        var errors = new[] { writingLogRefresh.Error, companionInventoryRefresh.Error, myBillsRefresh.Error, billingPolicyRefresh.Error, inventoryRefresh.Error, rosterRefresh.Error, policyRefresh.Error,
+        var errors = new[] { writingLogRefresh.Error, companionInventoryRefresh.Error, characterInventoryRefresh.Error, myBillsRefresh.Error, billingPolicyRefresh.Error, inventoryRefresh.Error, rosterRefresh.Error, policyRefresh.Error,
             ownershipRefresh.Error, groupsRefresh.Error, hubRefresh.Error, inspectorRefresh.Error, iconRefresh.Error, logoRefresh.Error };
         if (!SessionRenewalInProgress && errors.Any(x => x is FoundationApiException { Status: HttpStatusCode.Unauthorized }))
         { ClearWork(); ClearCommunityViews(); session = null; return; }
@@ -126,8 +128,7 @@ public sealed partial class SeasonsPanel
         var ct = requests.Token; var id = active.Id; var owner = active.OwnerCharacterId == actor;
         StartInventoryCompanion(now, uri, token, id, ct);
         StartWritingLog(now, uri, token, id, actor, ct);
-        var billCount = myBills.Items.Length;
-        myBillsRefresh.Start(now, dataGeneration, ct, c => LoadMyBillsAsync(uri, token, id, billCount, c));
+        myBillsRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<BillPage>(uri, $"api/v2/seasons/{id}/bills/mine?limit=1", token, c));
         billingPolicyRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<BillingPolicy>(uri, $"api/v2/seasons/{id}/billing-policy", token, c));
         var query = InventoryQuery(); var holding = holdingSelection; var count = holdings.Length;
         inventoryRefresh.Start(now, dataGeneration, ct, c => LoadInventoryAsync(uri, token, id, query, holding, count, c));

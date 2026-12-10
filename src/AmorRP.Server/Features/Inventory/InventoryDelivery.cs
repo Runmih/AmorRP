@@ -1,3 +1,4 @@
+using AmorRP.Contracts.Inventory;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using AmorRP.Server.Options;
@@ -21,8 +22,12 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
         var first = AddToStacks(holdings, character, prototype, revision.MaxStackSize, quantity);
         var extraSlots = holdings.Count(x => x.Quantity > 0) - occupiedBefore;
         if (extraSlots > 0)
+        {
+            ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0 && x.LetterId == null, ct) + extraSlots <= InventorySlots.Capacity,
+                409, "inventory_full", "The inventory has 30 item slots. Free a slot before adding another stack.");
             ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0, ct) + extraSlots <= policy.Value.MaxHoldingsPerCharacterCommunity,
                 409, "inventory_full", "Inventory holding limit reached.");
+        }
         return first;
     }
 
@@ -67,14 +72,23 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
         return first!;
     }
 
-    public void RequireCapacity(List<HoldingRow> inventory, Guid character) =>
+    internal static int CountCarried(IReadOnlyCollection<HoldingRow> inventory, Guid character) =>
+        inventory.Count(x => x.CharacterId == character && x.Quantity > 0 && x.LetterId == null);
+
+    public void RequireCapacity(List<HoldingRow> inventory, Guid character, int previousCarried)
+    {
+        // Existing over-cap inventories can shrink or exchange stacks without increasing their slot count.
+        ApiFault.Require(CountCarried(inventory, character) <= Math.Max(InventorySlots.Capacity, previousCarried),
+            409, "inventory_full", "The inventory has 30 item slots. Free a slot before receiving another stack.");
         ApiFault.Require(inventory.Count(x => x.CharacterId == character && x.Quantity > 0) <= policy.Value.MaxHoldingsPerCharacterCommunity,
             409, "inventory_full", "Inventory holding limit reached.");
+    }
 
     public async Task TransferAvailableAsync(Guid season, Guid from, Guid to, HoldingRow[] sources, DateTimeOffset now, CancellationToken ct)
     {
         if (sources.Length == 0) return;
         var inventory = (await db.Holdings.Where(x => x.CommunityId == season && x.CharacterId == to).ToArrayAsync(ct)).ToList();
+        var previousCarried = CountCarried(inventory, to);
         foreach (var source in sources)
         {
             var quantity = source.Quantity - source.Reserved;
@@ -92,6 +106,6 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
             source.Quantity -= quantity;
             source.Version++;
         }
-        RequireCapacity(inventory, to);
+        RequireCapacity(inventory, to, previousCarried);
     }
 }

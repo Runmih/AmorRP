@@ -191,7 +191,10 @@ public sealed class Plugin : IDalamudPlugin
             UpdateDiscordButton();
             foreach (var button in logButtons)
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;
+            var discord = discordButtonVisible ? mainWindow.DiscordIcon() : null;
+            discordButton.IconColor = discord == null ? null : System.Numerics.Vector4.Zero;
             windows.Draw();
+            if (discord != null) MenuWindowButtons.DrawDiscordIcon(menuWindows, discordButton, discord);
         }
         launcherWindows.Draw();
         updateWindows.Draw();

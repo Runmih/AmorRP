@@ -137,7 +137,7 @@ paths:
   /api/v2/seasons/{seasonId}/badges/designs/{designId}/image:
     get:
       operationId: getBadgeImage
-      summary: Read normalized artwork
+      summary: Read normalized PNG artwork within 256 × 256 pixels
       security:
       - Session: []
       parameters:
@@ -307,7 +307,7 @@ paths:
   /api/v2/seasons/{seasonId}/play-session/commands:
     post:
       operationId: editPlaySession
-      summary: Start or manage a session or edit a board cell
+      summary: Start or manage a session, edit terrain, or place and move figurines
       security:
       - Session: []
       parameters:
@@ -323,7 +323,7 @@ paths:
         schema:
           type: string
           format: uuid
-      x-authorization-policy: Active-season participant; host required for roster and board edits
+      x-authorization-policy: Active-season participant; host manages roster, terrain and enemies; owners control their own figurines
       x-implementation-status: implemented
       responses:
         '200':
@@ -11787,6 +11787,10 @@ components:
           - kick
           - leave
           - cell
+          - place_figurine
+          - move_figurine
+          - label_figurine
+          - remove_figurine
         sessionId:
           type: string
           format: uuid
@@ -11806,8 +11810,59 @@ components:
           type: integer
           minimum: 1
           nullable: true
+        figurine:
+          allOf:
+          - $ref: '#/components/schemas/PlaySessionFigurineEdit'
+          nullable: true
       required:
       - action
+    PlaySessionFigurineEdit:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+        index:
+          type: integer
+          minimum: 0
+          maximum: 63
+          nullable: true
+        label:
+          type: string
+          maxLength: 20
+          description: Up to five text elements. Empty labels are assigned automatically.
+        enemy:
+          type: boolean
+          default: false
+          description: Only the host can place an enemy.
+        version:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Expected figurine version for moves, renames and removals.
+    PlaySessionFigurine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        index:
+          type: integer
+          minimum: 0
+          maximum: 63
+        ownerId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Enemy figurines have no individual owner.
+        label:
+          type: string
+          maxLength: 20
+        version:
+          type: integer
+          minimum: 1
+      required: [id, index, ownerId, label, version]
     PlaySessionInvite:
       type: object
       properties:
@@ -11900,6 +11955,11 @@ components:
           items:
             $ref: '#/components/schemas/PlaySessionRoll'
           maxItems: 100
+        figurines:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/PlaySessionFigurine'
       required:
       - id
       - title

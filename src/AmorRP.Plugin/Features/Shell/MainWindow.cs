@@ -5,6 +5,7 @@ using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Game;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ManagedFontAtlas;
+using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 
@@ -68,6 +69,7 @@ public sealed class MainWindow : Window, IDisposable
     public CombatSheet[] PotionHudRows() => communities.PotionHudRows();
     public void DrawPotionHud(CombatSheet[] rows) => communities.DrawPotionHud(rows);
     public bool HasDiscordInvite => communities.HasDiscordInvite;
+    public IDalamudTextureWrap? DiscordIcon() => communities.DiscordIcon();
     public void OpenDiscordInvite() => communities.OpenDiscordInvite();
     public Action<bool>? SetHealthHudVisible { get; set; }
     public Action<bool>? SetCoinHudVisible { get; set; }

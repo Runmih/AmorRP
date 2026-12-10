@@ -33,6 +33,7 @@ public sealed class PlaySessionRow
     public required string Title { get; set; }
     public int BoardVersion { get; set; } = 1;
     public string Board { get; set; } = "[]";
+    public string Figurines { get; set; } = "[]";
 }
 
 public sealed class PlaySessionPlayerRow
@@ -89,6 +90,7 @@ public sealed partial class AmorDbContext
         {
             e.ToTable("play_sessions"); e.HasKey(x => new { x.SeasonId, x.Id });
             e.Property(x => x.Title).HasMaxLength(80);
+            e.Property(x => x.Figurines).HasDefaultValue("[]");
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.SeasonId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CharacterRow>().WithMany().HasForeignKey(x => x.HostId).OnDelete(DeleteBehavior.Restrict);
         });

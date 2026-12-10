@@ -6,6 +6,7 @@ using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
+using Dalamud.Interface.Textures.TextureWraps;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -19,6 +20,7 @@ public sealed partial class SeasonsPanel
         communities.FirstOrDefault(season => season.SeasonState == "active")?.DiscordInviteUrl ?? "";
 
     public bool HasDiscordInvite => ActiveDiscordInvite.Length > 0;
+    public IDalamudTextureWrap? DiscordIcon() => discordIcon.TryGetWrap(out var icon, out _) ? icon : null;
 
     public void OpenDiscordInvite()
     {
@@ -36,7 +38,7 @@ public sealed partial class SeasonsPanel
         if (!HasDiscordInvite) return;
         const string label = "Join Discord";
         ImGui.PushStyleColor(ImGuiCol.Button, PluginTheme.SelectedButton);
-        if (discordIcon.TryGetWrap(out var icon, out _) && icon != null)
+        if (DiscordIcon() is { } icon)
         {
             var style = ImGui.GetStyle();
             var side = ImGui.GetTextLineHeight();

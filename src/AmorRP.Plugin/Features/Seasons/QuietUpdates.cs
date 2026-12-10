@@ -27,7 +27,7 @@ public sealed partial class SeasonsPanel
         { groupsRefresh.Invalidate(); hubRefresh.Invalidate(); favoriteRefresh.Invalidate(); inventoryRefresh.Invalidate(); }
         if (targets.HasFlag(RefreshTargets.Inventory))
         {
-            inventoryRefresh.Invalidate(); inspectorRefresh.Invalidate(); companionInventoryRefresh.Invalidate();
+            inventoryRefresh.Invalidate(); inspectorRefresh.Invalidate(); companionInventoryRefresh.Invalidate(); characterInventoryRefresh.Invalidate();
             // A trade or removal can revoke access to the selected written body.
             // Require a fresh owned-item read before displaying it again.
             writingLogDetails = null; writingLogRefresh.Invalidate();

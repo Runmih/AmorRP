@@ -1,6 +1,7 @@
 using System.Globalization;
 using AmorRP.Core.Items;
 using AmorRP.Contracts.Trading;
+using AmorRP.Server.Features.Inventory;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +58,8 @@ public sealed partial class TradeService
         catch (OverflowException) { throw new ApiFault(409, "balance_overflow", "A resulting balance would exceed the supported range. Change the offer."); }
         var lines = await db.TradeLines.Where(x => x.CommunityId == row.CommunityId && x.TradeId == row.Id).ToArrayAsync(ct);
         var holdings = (await db.Holdings.Where(x => x.CommunityId == row.CommunityId && (x.CharacterId == row.InitiatorId || x.CharacterId == row.RecipientId)).ToArrayAsync(ct)).ToList();
+        var initiatorSlots = InventoryDelivery.CountCarried(holdings, row.InitiatorId);
+        var recipientSlots = InventoryDelivery.CountCarried(holdings, row.RecipientId);
         await reservations.ReleaseAsync(row, ct);
         AmorRP.Server.Features.Currency.CurrencyAccounts.CompleteTrade(a, nextA);
         AmorRP.Server.Features.Currency.CurrencyAccounts.CompleteTrade(b, nextB);
@@ -75,7 +78,8 @@ public sealed partial class TradeService
             }
             else await delivery.ReceiveAsync(holdings, recipient, source, line.Quantity, ct);
         }
-        foreach (var id in new[] { row.InitiatorId, row.RecipientId }) delivery.RequireCapacity(holdings, id);
+        delivery.RequireCapacity(holdings, row.InitiatorId, initiatorSlots);
+        delivery.RequireCapacity(holdings, row.RecipientId, recipientSlots);
         row.State = "completed"; row.EndReason = "Both participants completed final confirmation of this revision.";
     }
     private async Task<string> CompletionSummaryAsync(TradeRow row, CancellationToken ct)

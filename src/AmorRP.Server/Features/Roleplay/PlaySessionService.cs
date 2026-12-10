@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Roleplay;
 
-public sealed class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time)
+public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time)
 {
     private const int PlayerLimit = 24;
     private const int RollLimit = 100;
@@ -86,7 +86,7 @@ public sealed class PlaySessionService(AmorDbContext db, SessionAccess sessions,
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
-            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray());
+            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room));
     }
 
     private async Task<IResult> Edit(HttpContext h, Guid seasonId, PlaySessionEdit edit, CancellationToken ct)
@@ -99,7 +99,7 @@ public sealed class PlaySessionService(AmorDbContext db, SessionAccess sessions,
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -157,7 +157,17 @@ public sealed class PlaySessionService(AmorDbContext db, SessionAccess sessions,
             db.PlaySessionPlayers.Remove(player);
             var remaining = roster.Where(row => row.CharacterId != player.CharacterId).ToArray();
             if (!remaining.Any(row => row.JoinedAt.HasValue)) db.PlaySessions.Remove(room);
-            else ElectHost(room, remaining, now);
+            else
+            {
+                RemoveOwnedFigurine(room, player.CharacterId);
+                ElectHost(room, remaining, now);
+            }
+            return;
+        }
+
+        if (IsFigurineAction(edit.Action))
+        {
+            ChangeFigurine(room, player.CharacterId, edit);
             return;
         }
 
@@ -179,6 +189,7 @@ public sealed class PlaySessionService(AmorDbContext db, SessionAccess sessions,
                 break;
             case "kick":
                 ApiFault.Require(target != null && target.CharacterId != player.CharacterId, 422, "invalid_session_player", "Choose another player on the roster.");
+                RemoveOwnedFigurine(room, target!.CharacterId);
                 db.PlaySessionPlayers.Remove(target!);
                 break;
             case "cell":

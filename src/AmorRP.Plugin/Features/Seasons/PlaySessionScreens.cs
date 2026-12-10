@@ -33,6 +33,7 @@ public sealed partial class SeasonsPanel
         playSessionSeason = null;
         playSessionTitle = boardText = "";
         boardIndex = boardColor = boardDraftVersion = 0;
+        boardFigurineDraft = null; figurineLabel = "";
     }
 
     private void TickPlaySession()
@@ -194,29 +195,46 @@ public sealed partial class SeasonsPanel
         var gap = ImGui.GetStyle().ItemSpacing.X;
         var cellSize = Math.Clamp((ImGui.GetContentRegionAvail().X - (side - 1) * gap) / side, 1, ImGui.GetFrameHeight() * 2.05f);
         var cells = room.Cells.ToDictionary(cell => cell.Index);
+        var figurines = (room.Figurines ?? []).ToDictionary(figure => figure.Index);
         for (var index = 0; index < side * side; index++)
         {
             if (index % side != 0) ImGui.SameLine();
             ImGui.PushID(index);
             cells.TryGetValue(index, out var cell);
+            figurines.TryGetValue(index, out var figure);
             var color = BoardColors[cell?.Color ?? 0];
             ImGui.PushStyleColor(ImGuiCol.Button, color);
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Vector4.Lerp(color, Vector4.One, .18f));
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, Vector4.Lerp(color, Vector4.One, .27f));
-            var label = CellLabel(cell?.Text, cellSize);
+            var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = ImGui.Button(label + "###BoardCell", new Vector2(cellSize));
             ImGui.PopStyleColor(3);
-            if (cell?.Text.Length > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(cell.Text);
+            if (figure != null) DrawFigurine(figure, cellSize);
+            if (ImGui.IsItemHovered() && (figure != null || cell?.Text.Length > 0))
+            {
+                ImGui.BeginTooltip();
+                if (figure != null)
+                {
+                    var owner = room.Players.FirstOrDefault(player => player.Id == figure.OwnerId)?.Name;
+                    ImGui.TextUnformatted(owner == null ? $"Enemy · {figure.Label}" : $"{figure.Label} · {owner}");
+                }
+                if (cell?.Text.Length > 0) Wrapped(cell.Text);
+                ImGui.EndTooltip();
+            }
+            DrawFigurineDrag(room, figure, index, host);
             ImGui.PopID();
             if (!selected) continue;
             boardIndex = index;
             boardColor = cell?.Color ?? 0;
             boardText = cell?.Text ?? "";
             boardDraftVersion = room.BoardVersion;
+            boardFigurineDraft = figure;
+            figurineLabel = figure?.Label ?? "";
             ImGui.OpenPopup("Session cell");
         }
         if (!ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
         ImGui.TextUnformatted($"{(char)('A' + boardIndex % side)}{1 + boardIndex / side}");
+        DrawFigurineOptions(room, figurines.GetValueOrDefault(boardIndex), host);
         if (host)
         {
             var changed = room.BoardVersion != boardDraftVersion;

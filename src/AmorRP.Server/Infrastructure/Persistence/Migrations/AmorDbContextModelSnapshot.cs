@@ -1896,6 +1896,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("BoardVersion")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Figurines")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("[]");
+
                     b.Property<Guid?>("HostId")
                         .HasColumnType("uuid");
 

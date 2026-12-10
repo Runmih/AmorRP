@@ -95,7 +95,7 @@ public sealed partial class SeasonsPanel
         AcceptTreasuryPersonalBalance(result.CharacterBalance);
         if (WholeUnits.TryNormalize(result.Receipt.CharacterAfter, out _, out var beforeRepayment)
             && WholeUnits.TryNormalize(result.CharacterBalance.Owned, out _, out var afterRepayment) && afterRepayment < beforeRepayment)
-            actionResult = "Coins received and applied to unpaid bills. See Your bills and debt on Home.";
+            actionResult = "Coins received and applied to unpaid bills.";
         treasuryAmount = treasuryNote = "";
     }
 }

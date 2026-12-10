@@ -7,6 +7,8 @@ public sealed record BadgeLimitEdit(int Limit, int Version);
 public sealed record BadgeCreate(string Title, string Text, byte[] Image)
 {
     public const int MaximumImageBytes = 262144;
+    public const int ArtworkEdge = 256;
+    public const int MaximumArtworkBytes = 307200;
     public const int MaximumTitle = 80;
     public const int MaximumText = 300;
 }

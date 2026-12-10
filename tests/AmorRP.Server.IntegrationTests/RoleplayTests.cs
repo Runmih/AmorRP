@@ -30,7 +30,7 @@ public sealed partial class FoundationTests
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         settings = await Command<BadgeSettings>(owner, HttpMethod.Put, path + "/settings", new BadgeLimitEdit(1, settings.Version));
         Assert.Equal(1, settings.Limit);
-        var design = await Command<Guid>(artist, HttpMethod.Post, path + "/designs", new BadgeCreate("Gold star", "For a friend", LogoBytes(200, 100)));
+        var design = await Command<Guid>(artist, HttpMethod.Post, path + "/designs", new BadgeCreate("Gold star", "For a friend", LogoBytes(512, 256)));
         using (var hidden = await recipient.GetAsync(path + $"/designs/{design}/image", ct))
             Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         using (var forged = Request(HttpMethod.Post, path + "/awards", new BadgeGive(design, target)))
@@ -42,7 +42,12 @@ public sealed partial class FoundationTests
         Assert.Equal(creator, badge.CreatorId);
         Assert.Equal(design, badge.Id);
         using (var image = await recipient.GetAsync(path + $"/designs/{design}/image", ct))
+        {
             Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+            using var artwork = SkiaSharp.SKBitmap.Decode(await image.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal(BadgeCreate.ArtworkEdge, artwork.Width);
+            Assert.Equal(BadgeCreate.ArtworkEdge / 2, artwork.Height);
+        }
 
         var next = await Create(owner, "Second");
         var nextPath = $"/api/v2/seasons/{next.Id}/badges";
@@ -105,4 +110,64 @@ public sealed partial class FoundationTests
         await Edit(host, new("kick", id, guestId));
         Assert.Null((await Presence(guest)).Current);
     }
+    [Fact]
+    public async Task Figurines_have_distinct_ownership_enforce_square_occupancy_and_preserve_terrain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        var hostId = (await Login(host, "65521")).Character.Id;
+        using var guest = factory.CreateClient();
+        var guestId = (await Login(guest, "65522")).Character.Id;
+        var season = await Create(host);
+        var path = $"/api/v2/seasons/{season.Id}/play-session";
+        Task<Guid> Edit(HttpClient client, PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, path + "/commands", edit);
+        async Task<PlaySessionView> View(HttpClient client)
+        {
+            using var response = await client.PostAsync(path + "/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+
+        async Task Reject(HttpClient client, PlaySessionEdit edit, HttpStatusCode expected)
+        {
+            using var request = Request(HttpMethod.Post, path + "/commands", edit);
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal(expected, response.StatusCode);
+        }
+        var room = await Edit(host, new("start", Title: "Figurines"));
+        await Edit(host, new("invite", room, guestId));
+        await Edit(guest, new("accept", room));
+        await Edit(host, new("cell", room, Cell: new(3, 5, "Gate"), BoardVersion: 1));
+        await Edit(host, new("place_figurine", room, Figurine: new(Index: 0, Label: "Lead")));
+        await Edit(guest, new("place_figurine", room, Figurine: new(Index: 1, Label: "Scout")));
+        await Reject(guest, new("place_figurine", room, Figurine: new(Index: 2, Enemy: true)), HttpStatusCode.Forbidden);
+        await Edit(host, new("place_figurine", room, Figurine: new(Index: 2, Enemy: true)));
+        var board = await View(guest);
+        var lead = Assert.Single(board.Figurines!, item => item.OwnerId == hostId);
+        var scout = Assert.Single(board.Figurines!, item => item.OwnerId == guestId);
+        var enemy = Assert.Single(board.Figurines!, item => item.OwnerId == null);
+        Assert.Equal("E1", enemy.Label);
+
+        PlaySessionEdit Move(PlaySessionFigurine piece, int square) =>
+            new("move_figurine", room, Figurine: new(piece.Id, square, Version: piece.Version));
+        await Reject(guest, Move(lead, 4), HttpStatusCode.Forbidden);
+        await Reject(guest, Move(enemy, 4), HttpStatusCode.Forbidden);
+        await Reject(guest, Move(scout, 0), HttpStatusCode.Conflict);
+        await Edit(guest, Move(scout, 3));
+        await Reject(host, Move(scout, 4), HttpStatusCode.Conflict);
+
+        board = await View(host);
+        scout = Assert.Single(board.Figurines!, item => item.OwnerId == guestId);
+        Assert.Equal(3, scout.Index);
+        Assert.Equal("Gate", Assert.Single(board.Cells).Text);
+        Assert.Equal(2, board.BoardVersion);
+        await Edit(host, Move(scout, 4));
+        await Edit(guest, new("label_figurine", room, Figurine: new(scout.Id, Label: "Wing", Version: scout.Version + 1)));
+        Assert.Equal("Wing", Assert.Single((await View(host)).Figurines!, item => item.OwnerId == guestId).Label);
+        await Edit(host, new("kick", room, guestId));
+        Assert.DoesNotContain((await View(host)).Figurines!, item => item.OwnerId == guestId);
+    }
+
 }
