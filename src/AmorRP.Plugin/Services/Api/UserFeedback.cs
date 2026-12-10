@@ -101,6 +101,7 @@ public static class UserFeedback
         CommandKind.CraftConsumables => "Items crafted and added to your inventory.",
         CommandKind.CreateWriting => "Written item created in your inventory.",
         CommandKind.EditWriting => "Written item saved.",
+        CommandKind.CreateBadge or CommandKind.EditBadge => "Badge design saved.",
         CommandKind.ChangeHolding => "Item quantity updated.",
         CommandKind.DeleteHolding or CommandKind.RemoveInventory => "Items removed from the member's inventory.",
         CommandKind.DiscardHolding => "Items discarded. Weekly crafting points have not been refunded.",

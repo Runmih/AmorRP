@@ -150,6 +150,12 @@ public sealed partial class FoundationTests
         Assert.Equal(CombatRules.BlacksmithingQuota, made.Quota.Kind);
         var equipped = await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/equipment", new CombatEquip(1, "weapon", made.Holding.Id));
         Assert.Equal("WIS", equipped.Weapon!.Gear.Ability);
+        var weaponProfile = Assert.IsType<CombatAttackProfile>(equipped.Attack);
+        Assert.Equal("Practice sword", weaponProfile.Weapon);
+        Assert.Equal("WIS", weaponProfile.Ability);
+        Assert.Equal(1, weaponProfile.Accuracy);
+        Assert.Equal(-1, weaponProfile.DamageBonus);
+        Assert.Equal((1, 6), (weaponProfile.DamageDiceCount, weaponProfile.DamageDiceSides));
 
         using var target = factory.CreateClient();
         var targetId = (await Login(target, "21721")).Character.Id;
@@ -173,6 +179,7 @@ public sealed partial class FoundationTests
         Assert.Equal(attack.RemainingHp, (await target.GetFromJsonAsync<CombatSheet>(path, ct))!.HitPoints);
         Assert.Equal(13, attack.ArmorClass);
         Assert.Equal(2, attack.Roll.Proficiency);
+        Assert.Equal(weaponProfile.Accuracy, attack.Roll.Total - attack.Roll.Die);
         Assert.Equal(CombatRules.Hits(attack.Roll.Die, attack.Roll.Total, 13), attack.Hit);
         Assert.Equal(CombatRules.StartingHitPoints - attack.Damage, attack.RemainingHp);
         if (attack.Hit)
@@ -184,6 +191,23 @@ public sealed partial class FoundationTests
         }
         using (var req = Request(HttpMethod.Post, path + "/attacks", new CombatAttack(attackerId)))
         using (var denied = await target.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        var trained = await Command<CombatSheet>(attacker, HttpMethod.Post, path + "/stats",
+            new CombatAllocation(equipped.Version, [6, 0, 0, 0, 0, 0]));
+        var unequipped = await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/equipment", new CombatEquip(trained.Version, "weapon", null));
+        Assert.Null(unequipped.Weapon);
+        var unarmed = Assert.IsType<CombatAttackProfile>(unequipped.Attack);
+        Assert.Equal(CombatRules.UnarmedName, unarmed.Weapon);
+        Assert.Equal("STR", unarmed.Ability);
+        Assert.Equal(4, unarmed.Accuracy);
+        Assert.Equal(3, unarmed.DamageBonus);
+        var strike = await Command<CombatHit>(attacker, HttpMethod.Post, path + "/attacks", new CombatAttack(targetId));
+        Assert.Equal(unarmed.Weapon, strike.Weapon);
+        Assert.Equal(unarmed.Accuracy, strike.Roll.Total - strike.Roll.Die);
+        Assert.Equal(0, strike.DamageDiceCount);
+        Assert.Equal(strike.Hit ? 3 : 0, strike.Damage);
+        Assert.Equal(attack.RemainingHp - strike.Damage, strike.RemainingHp);
+
         await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/health/" + targetId, new CombatHealthEdit(0));
         var granted = Assert.Single((await target.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
         Assert.Equal(downed, granted.Effect);

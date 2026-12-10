@@ -28,7 +28,6 @@ public sealed partial class SeasonsPanel
 
     private void ResetCommunityRefreshes()
     {
-        ResetInventoryCompanion();
         ResetCharacterInventory();
         ResetBadges();
         ResetPlaySession();
@@ -45,7 +44,6 @@ public sealed partial class SeasonsPanel
 
     private void RefreshCommunityFeatures()
     {
-        companionInventoryRefresh.Invalidate();
         characterInventoryRefresh.Invalidate();
         writingLogRefresh.Invalidate();
         myBillsRefresh.Invalidate(); billingPolicyRefresh.Invalidate();
@@ -63,7 +61,6 @@ public sealed partial class SeasonsPanel
         playSessionRefresh.Invalidate();
         shopRefresh.Invalidate();
         combatRefresh.Invalidate();
-        companionInventoryRefresh.Invalidate();
         combatPolicyRefresh.Invalidate();
         resetPotionRefresh.Invalidate();
         permitsRefresh.Invalidate();
@@ -93,7 +90,6 @@ public sealed partial class SeasonsPanel
     private void TickFeatureRefreshes()
     {
         var now = DateTimeOffset.UtcNow;
-        CollectInventoryCompanion(now);
         CollectWritingLog(now);
         if (myBillsRefresh.TryCollect(now, dataGeneration, out var bills)) myBills = bills;
         if (billingPolicyRefresh.TryCollect(now, dataGeneration, out var billingSettings)) AcceptBillingPolicy(billingSettings);
@@ -118,7 +114,7 @@ public sealed partial class SeasonsPanel
         if (logoRefresh.TryCollect(now, dataGeneration, out var logo) && logo.Key == logoReadKey)
             logos.Update(logo.Key, logo.Bytes, logo.Custom);
 
-        var errors = new[] { writingLogRefresh.Error, companionInventoryRefresh.Error, characterInventoryRefresh.Error, myBillsRefresh.Error, billingPolicyRefresh.Error, inventoryRefresh.Error, rosterRefresh.Error, policyRefresh.Error,
+        var errors = new[] { writingLogRefresh.Error, characterInventoryRefresh.Error, myBillsRefresh.Error, billingPolicyRefresh.Error, inventoryRefresh.Error, rosterRefresh.Error, policyRefresh.Error,
             ownershipRefresh.Error, groupsRefresh.Error, hubRefresh.Error, inspectorRefresh.Error, iconRefresh.Error, logoRefresh.Error };
         if (!SessionRenewalInProgress && errors.Any(x => x is FoundationApiException { Status: HttpStatusCode.Unauthorized }))
         { ClearWork(); ClearCommunityViews(); session = null; return; }
@@ -126,12 +122,11 @@ public sealed partial class SeasonsPanel
 
         var uri = origin; var token = session.AccessToken; var active = community; var actor = session.Character.Id;
         var ct = requests.Token; var id = active.Id; var owner = active.OwnerCharacterId == actor;
-        StartInventoryCompanion(now, uri, token, id, ct);
         StartWritingLog(now, uri, token, id, actor, ct);
         myBillsRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<BillPage>(uri, $"api/v2/seasons/{id}/bills/mine?limit=1", token, c));
         billingPolicyRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<BillingPolicy>(uri, $"api/v2/seasons/{id}/billing-policy", token, c));
-        var query = InventoryQuery(); var holding = holdingSelection; var count = holdings.Length;
-        inventoryRefresh.Start(now, dataGeneration, ct, c => LoadInventoryAsync(uri, token, id, query, holding, count, c));
+        var holding = holdingSelection; var count = compact.Length;
+        inventoryRefresh.Start(now, dataGeneration, ct, c => LoadInventoryAsync(uri, token, id, holding, count, c));
         var rosterCount = members.Length; var selectedMember = memberSelection;
         rosterRefresh.Start(now, dataGeneration, ct, c => LoadRosterAsync(uri, token, id, rosterCount, selectedMember, c));
         policyRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<SeasonPolicies>(uri, $"api/v2/seasons/{id}/policies", token, c));

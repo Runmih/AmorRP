@@ -60,7 +60,7 @@ public sealed class LauncherWindow : Window
         var viewport = ImGui.GetMainViewport();
         var buttonSize = ImGui.GetFrameHeight() * 1.4f * LauncherDock.ClampPercent(configuration.QuickBarSize, 60, 160, 100) / 100;
         dock = LauncherDock.Place(edge, viewport.WorkPos, viewport.WorkSize, configuration.QuickBarPosition,
-            buttonSize, ImGuiHelpers.GlobalScale, 7 + (showAdmin ? 1 : 0) + (showTrade ? 1 : 0), expanded,
+            buttonSize, ImGuiHelpers.GlobalScale, 6 + (showAdmin ? 1 : 0) + (showTrade ? 1 : 0), expanded,
             configuration.QuickBarDocked, new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
@@ -129,8 +129,6 @@ public sealed class LauncherWindow : Window
                 : new(start.X, end.Y + dock.Gap));
         }
         DrawWorkspaceButton("LauncherCommunity", FontAwesomeIcon.Home, size, WorkspaceKind.Season, hasAnnouncements);
-        Next();
-        DrawWorkspaceButton("LauncherInventory", FontAwesomeIcon.BoxOpen, size, WorkspaceKind.Inventory);
         Next();
         DrawWorkspaceButton("LauncherCrafting", FontAwesomeIcon.Hammer, size, WorkspaceKind.Crafting);
         Next();

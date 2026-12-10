@@ -137,6 +137,13 @@ public sealed partial class SeasonsPanel
 
     private static string Signed(int n) => n >= 0 ? $"+{n}" : n.ToString();
 
+    private static string AttackDamageLabel(CombatAttackProfile attack)
+    {
+        if (attack.DamageDiceCount == 0) return CombatRules.Damage(0, attack.DamageBonus).ToString();
+        var dice = $"{attack.DamageDiceCount}d{attack.DamageDiceSides}";
+        return attack.DamageBonus == 0 ? dice : $"{dice} {Signed(attack.DamageBonus)}";
+    }
+
     private static string GearLabel(CombatGear gear) => gear.Form switch
     {
         "armor" => $"Armor class {gear.Value}",
@@ -242,7 +249,8 @@ public sealed partial class SeasonsPanel
                 if (hit.StayedStanding) result += ", target stays standing at 1 HP";
                 if (hit.Hit && hit.DamageDiceCount > 0)
                     result += $" ({hit.DamageDiceCount}d{hit.DamageDiceSides}: {hit.RolledDamage} {Signed(hit.Roll.Modifier)})";
-                WriteCombatResult($"{hit.Attacker} attacks {hit.Target}: {hit.Roll.Ability} {hit.Roll.Die} {Signed(hit.Roll.Modifier)} +{hit.Roll.Proficiency}{StatusRollText(hit.Roll)} = {hit.Roll.Total} vs AC {hit.ArmorClass}. {result}.",
+                var attackText = hit.DamageDiceSides == 0 ? "strikes unarmed at" : "attacks";
+                WriteCombatResult($"{hit.Attacker} {attackText} {hit.Target}: {hit.Roll.Ability} {hit.Roll.Die} {Signed(hit.Roll.Modifier)} +{hit.Roll.Proficiency}{StatusRollText(hit.Roll)} = {hit.Roll.Total} vs AC {hit.ArmorClass}. {result}.",
                     attack.Destination, recovering || response.Replayed);
                 break;
             case CommandKind.SaveStatusEffect:

@@ -185,7 +185,6 @@ public sealed class Plugin : IDalamudPlugin
         if (GameplayAvailable)
         {
             if (!showVersionStatus) updateWindow.IsOpen = false;
-            mainWindow.SetInventoryVisible(IsWorkspaceOpen(WorkspaceKind.Inventory) && playerState.IsLoaded);
             mainWindow.SetWritingLogVisible(IsWorkspaceOpen(WorkspaceKind.Writing) && playerState.IsLoaded);
             mainWindow.Tick();
             UpdateDiscordButton();
@@ -198,6 +197,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         launcherWindows.Draw();
         updateWindows.Draw();
+        if (GameplayAvailable) mainWindow.SaveUnfocusedBadgeDesigns();
         if (!updateWindow.IsOpen) showVersionStatus = false;
     }
 
@@ -212,7 +212,6 @@ public sealed class Plugin : IDalamudPlugin
             case "session": ToggleWorkspace(WorkspaceKind.Session); break;
             case "trade": mainWindow.OpenTradeFromLauncher(); break;
             case "writing": mainWindow.ShowWorkspace(WorkspaceKind.Writing); break;
-            case "inventory": mainWindow.ShowWorkspace(WorkspaceKind.Inventory); break;
             case "crafting": mainWindow.ShowWorkspace(WorkspaceKind.Crafting); break;
             case "actions": ShowCombatActions(); break;
             case "groups": mainWindow.ShowWorkspace(WorkspaceKind.Groups); break;

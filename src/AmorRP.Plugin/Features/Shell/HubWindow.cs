@@ -12,7 +12,6 @@ internal sealed class HubWindow : Window
     [
         (WorkspaceKind.Season, FontAwesomeIcon.Home),
         (WorkspaceKind.Shop, FontAwesomeIcon.ShoppingBag),
-        (WorkspaceKind.Inventory, FontAwesomeIcon.BoxOpen),
         (WorkspaceKind.Crafting, FontAwesomeIcon.Hammer),
         (WorkspaceKind.RecipeCreation, FontAwesomeIcon.Scroll),
         (WorkspaceKind.Writing, FontAwesomeIcon.BookOpen)

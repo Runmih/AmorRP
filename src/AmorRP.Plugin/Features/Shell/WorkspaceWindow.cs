@@ -25,7 +25,6 @@ public sealed class WorkspaceWindow : Window
         WorkspaceKind.RecipeCreation => "Recipe Creation",
         WorkspaceKind.Groups => "Groups",
         WorkspaceKind.CommunityManagement => "Season management",
-        WorkspaceKind.Inventory => "Inventory",
         WorkspaceKind.Writing => "Writing Log",
         _ => "Home"
     };

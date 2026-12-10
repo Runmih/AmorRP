@@ -98,6 +98,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BadgeCreate'
+  /api/v2/seasons/{seasonId}/badges/designs/{designId}:
+    put:
+      operationId: editBadgeDesign
+      summary: Edit a badge design and its existing awards
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: designId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Design owner in the active season
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BadgeEdit'
+      responses:
+        '200':
+          description: Updated design
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  result:
+                    $ref: '#/components/schemas/BadgeDesign'
+                required:
+                - operationId
+                - result
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v2/seasons/{seasonId}/badges/collections/{characterId}:
     get:
       operationId: getBadgeCollection
@@ -11276,7 +11327,7 @@ paths:
   /api/v2/seasons/{seasonId}/combat/attacks:
     post:
       operationId: attackCharacter
-      summary: Roll an attack and apply damage atomically
+      summary: Roll a weapon or unarmed attack and apply damage atomically
       security:
       - Session: []
       parameters:
@@ -11323,7 +11374,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Season character with combat permission and an equipped weapon
+      x-authorization-policy: Season character with combat permission
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/checks:
     post:
@@ -11676,12 +11727,16 @@ components:
           format: uuid
         creator:
           type: string
+        version:
+          type: integer
+          minimum: 1
       required:
       - id
       - title
       - text
       - creatorId
       - creator
+      - version
     BadgeCollection:
       type: object
       properties:
@@ -11755,6 +11810,27 @@ components:
       required:
       - designId
       - recipientId
+    BadgeEdit:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 80
+        text:
+          type: string
+          maxLength: 300
+        version:
+          type: integer
+          minimum: 1
+        image:
+          type: string
+          format: byte
+          nullable: true
+          description: Leave absent or null to retain the current artwork. Replacements use the same limits as BadgeCreate.
+      required:
+      - title
+      - text
+      - version
     PlaySessionCell:
       type: object
       properties:
@@ -12289,6 +12365,35 @@ components:
       - holdingId
       - name
       - gear
+    CombatAttackProfile:
+      type: object
+      properties:
+        weapon:
+          type: string
+        ability:
+          type: string
+          enum: [STR, DEX, CON, INT, WIS, CHA]
+        abilityModifier:
+          type: integer
+        proficiency:
+          type: integer
+        statusModifier:
+          type: integer
+        baseDamage:
+          type: integer
+        damageDiceCount:
+          type: integer
+        damageDiceSides:
+          type: integer
+        accuracy:
+          type: integer
+          readOnly: true
+          description: Add this value to the d20 attack roll.
+        damageBonus:
+          type: integer
+          readOnly: true
+          description: Add this value to the damage dice total, then clamp to zero. Unarmed attacks have no dice.
+      required: [weapon, ability, abilityModifier, proficiency, statusModifier, baseDamage, damageDiceCount, damageDiceSides, accuracy, damageBonus]
     CombatSheet:
       type: object
       properties:
@@ -12329,6 +12434,8 @@ components:
         armorClass:
           type: integer
           format: int32
+        attack:
+          $ref: '#/components/schemas/CombatAttackProfile'
         weapon:
           allOf:
           - $ref: '#/components/schemas/EquippedItem'
@@ -12356,6 +12463,7 @@ components:
       - hitPoints
       - maxHitPoints
       - armorClass
+      - attack
       - weapon
       - armor
       - canAttack

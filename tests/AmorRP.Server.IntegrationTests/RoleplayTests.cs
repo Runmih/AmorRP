@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using AmorRP.Contracts.Combat;
+using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Roleplay;
 using Xunit;
 
@@ -47,6 +48,40 @@ public sealed partial class FoundationTests
             using var artwork = SkiaSharp.SKBitmap.Decode(await image.Content.ReadAsByteArrayAsync(ct));
             Assert.Equal(BadgeCreate.ArtworkEdge, artwork.Width);
             Assert.Equal(BadgeCreate.ArtworkEdge / 2, artwork.Height);
+        }
+
+        var editPath = path + $"/designs/{design}";
+        var edit = new BadgeEdit("Silver star", "Updated description", badge.Version, LogoBytes(64, 64));
+        using (var forbidden = Request(HttpMethod.Put, editPath, edit))
+        using (var response = await recipient.SendAsync(forbidden, ct))
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var key = Guid.CreateVersion7(clock.GetUtcNow());
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var save = Request(HttpMethod.Put, editPath, edit, key);
+            using var response = await artist.SendAsync(save, ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var result = (await response.Content.ReadFromJsonAsync<CommandResult<BadgeDesign>>(ct))!.Result;
+            Assert.Equal(badge.Version + 1, result.Version);
+        }
+        using (var stale = Request(HttpMethod.Put, editPath, edit with { Title = "Stale draft" }))
+        using (var response = await artist.SendAsync(stale, ct))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Contains("badge_design_changed", await response.Content.ReadAsStringAsync(ct));
+        }
+        var textOnly = await Command<BadgeDesign>(artist, HttpMethod.Put, editPath, new BadgeEdit("Silver star", "Text only", badge.Version + 1));
+        var updated = Assert.Single((await recipient.GetFromJsonAsync<BadgeCollection>(path + $"/collections/{target}", ct))!.Items);
+        Assert.Equal(textOnly, updated);
+        Assert.Equal(design, updated.Id);
+        Assert.Equal("Silver star", updated.Title);
+        Assert.Equal("Text only", updated.Text);
+        using (var image = await recipient.GetAsync(editPath + "/image", ct))
+        {
+            image.EnsureSuccessStatusCode();
+            using var artwork = SkiaSharp.SKBitmap.Decode(await image.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal(64, artwork.Width);
+            Assert.Equal(64, artwork.Height);
         }
 
         var next = await Create(owner, "Second");

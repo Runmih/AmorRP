@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
@@ -18,6 +19,7 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
     {
         app.MapGet("/api/v2/seasons/{seasonId}/badges/designs", (HttpContext h, Guid seasonId, BadgeService service, CancellationToken ct) => service.Designs(h, seasonId, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/badges/designs", (HttpContext h, Guid seasonId, BadgeService service, CancellationToken ct) => service.Create(h, seasonId, ct));
+        app.MapPut("/api/v2/seasons/{seasonId}/badges/designs/{designId}", (HttpContext h, Guid seasonId, Guid designId, BadgeService service, CancellationToken ct) => service.Edit(h, seasonId, designId, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/badges/collections/{characterId}", (HttpContext h, Guid seasonId, Guid characterId, Guid? after, BadgeService service, CancellationToken ct) => service.Collection(h, seasonId, characterId, after, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/badges/designs/{designId}/image", (HttpContext h, Guid seasonId, Guid designId, BadgeService service, CancellationToken ct) => service.Image(h, seasonId, designId, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/badges/awards", (HttpContext h, Guid seasonId, BadgeGive body, BadgeService service, CancellationToken ct) => service.Give(h, seasonId, body, ct));
@@ -29,7 +31,7 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
         from design in designs
         join creator in db.Characters on design.CreatorId equals creator.Id
         orderby design.Id
-        select new BadgeDesign(design.Id, design.Title, design.Text, design.CreatorId, creator.DisplayName);
+        select new BadgeDesign(design.Id, design.Title, design.Text, design.CreatorId, creator.DisplayName, design.Version);
 
     private async Task<IResult> Designs(HttpContext h, Guid id, CancellationToken ct)
     {
@@ -94,22 +96,11 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
 
     private async Task<IResult> Create(HttpContext h, Guid id, CancellationToken ct)
     {
-        await sessions.GetAsync(h, ct);
-        const int requestLimit = BadgeCreate.MaximumImageBytes * 4 / 3 + 8192;
-        if (h.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
-            feature.MaxRequestBodySize = requestLimit;
-        ApiFault.Require(!h.Request.ContentLength.HasValue || h.Request.ContentLength <= requestLimit,
-            413, "image_too_large", "Badge image exceeds its upload limit.");
-        ApiFault.Require(h.Request.HasJsonContentType(), 415, "unsupported_media_type", "Send a badge design as JSON.");
-        BadgeCreate? body;
-        try { body = await h.Request.ReadFromJsonAsync<BadgeCreate>(ct); }
-        catch (JsonException) { throw new ApiFault(422, "invalid_badge_design", "Enter a valid badge design."); }
-        ApiFault.Require(body != null, 422, "invalid_badge_design", "Enter a badge design.");
-        ApiFault.Require(body!.Image is { Length: > 0 and <= BadgeCreate.MaximumImageBytes }
-            && body.Title is { Length: <= BadgeCreate.MaximumTitle } && PlainText.Error(body.Title, BadgeCreate.MaximumTitle) == null
-            && body.Text is { Length: <= BadgeCreate.MaximumText } && PlainText.Error(body.Text, BadgeCreate.MaximumText, multiline: true, required: false) == null,
-            422, "invalid_badge_design", "Choose a badge title, optional text and a static image up to 256 KiB.");
-        var request = new { body.Title, body.Text, ImageHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(body.Image)) };
+        var body = await ReadDesignBody<BadgeCreate>(h, ct);
+        ValidateDesign(body.Title, body.Text);
+        ApiFault.Require(body.Image is { Length: > 0 and <= BadgeCreate.MaximumImageBytes },
+            422, "invalid_badge_design", "Choose a static badge image up to 256 KiB.");
+        var request = new { body.Title, body.Text, ImageHash = Convert.ToHexString(SHA256.HashData(body.Image)) };
         return await Change(h, id, request, "badge.create", async (_, member, op) =>
         {
             var limit = (await db.BadgeSettings.SingleAsync(ct)).Limit;
@@ -122,6 +113,51 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
             return design.Id;
         }, ct);
     }
+
+    private async Task<IResult> Edit(HttpContext h, Guid id, Guid designId, CancellationToken ct)
+    {
+        var body = await ReadDesignBody<BadgeEdit>(h, ct);
+        ValidateDesign(body.Title, body.Text);
+        ApiFault.Require(body.Image == null || body.Image is { Length: > 0 and <= BadgeCreate.MaximumImageBytes },
+            422, "invalid_badge_design", "Choose a static badge image up to 256 KiB.");
+        var request = new { DesignId = designId, body.Title, body.Text, body.Version,
+            ImageHash = body.Image == null ? null : Convert.ToHexString(SHA256.HashData(body.Image)) };
+        return await Change(h, id, request, "badge.edit", async (_, member, op) =>
+        {
+            var design = await db.BadgeDesigns.SingleOrDefaultAsync(row => row.Id == designId && row.CreatorId == member.CharacterId, ct);
+            ApiFault.Require(design != null, 404, "not_found", "Choose one of your own badge designs.");
+            ApiFault.Require(design!.Version == body.Version, 409, "badge_design_changed", "This badge design changed elsewhere. Review the latest version before editing again.");
+            design.Title = body.Title.Trim();
+            design.Text = body.Text.Trim();
+            if (body.Image != null)
+                design.Image = StaticImageUpload.Normalize(body.Image, 1024, BadgeCreate.ArtworkEdge, BadgeCreate.MaximumArtworkBytes).Png;
+            design.Version++;
+            var creator = await db.Characters.Where(row => row.Id == design.CreatorId).Select(row => row.DisplayName).SingleAsync(ct);
+            op.Summary = "Updated badge design " + design.Title + ".";
+            return new BadgeDesign(design.Id, design.Title, design.Text, design.CreatorId, creator, design.Version);
+        }, ct);
+    }
+
+    private async Task<T> ReadDesignBody<T>(HttpContext h, CancellationToken ct) where T : class
+    {
+        await sessions.GetAsync(h, ct);
+        const int requestLimit = BadgeCreate.MaximumImageBytes * 4 / 3 + 8192;
+        if (h.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
+            feature.MaxRequestBodySize = requestLimit;
+        ApiFault.Require(!h.Request.ContentLength.HasValue || h.Request.ContentLength <= requestLimit,
+            413, "image_too_large", "Badge image exceeds its upload limit.");
+        ApiFault.Require(h.Request.HasJsonContentType(), 415, "unsupported_media_type", "Send a badge design as JSON.");
+        try
+        {
+            return await h.Request.ReadFromJsonAsync<T>(ct) ?? throw new ApiFault(422, "invalid_badge_design", "Enter a valid badge design.");
+        }
+        catch (JsonException) { throw new ApiFault(422, "invalid_badge_design", "Enter a valid badge design."); }
+    }
+
+    private static void ValidateDesign(string? title, string? text) =>
+        ApiFault.Require(title is { Length: <= BadgeCreate.MaximumTitle } && PlainText.Error(title, BadgeCreate.MaximumTitle) == null
+            && text is { Length: <= BadgeCreate.MaximumText } && PlainText.Error(text, BadgeCreate.MaximumText, multiline: true, required: false) == null,
+            422, "invalid_badge_design", "Enter a badge title and an optional description within their length limits.");
 
     private async Task<IResult> Give(HttpContext h, Guid id, BadgeGive body, CancellationToken ct) =>
         await Change(h, id, body, "badge.give", async (_, member, op) =>

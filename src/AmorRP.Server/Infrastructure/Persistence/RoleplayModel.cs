@@ -16,6 +16,7 @@ public sealed class BadgeDesignRow
     public required string Title { get; set; }
     public required string Text { get; set; }
     public required byte[] Image { get; set; }
+    public int Version { get; set; } = 1;
 }
 
 public sealed class BadgeAwardRow
@@ -78,6 +79,7 @@ public sealed partial class AmorDbContext
             e.HasIndex(x => new { x.CreatorId, x.Id });
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Text).HasMaxLength(300);
+            e.Property(x => x.Version).HasDefaultValue(1);
             e.HasOne<CharacterRow>().WithMany().HasForeignKey(x => x.CreatorId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<BadgeAwardRow>(e =>

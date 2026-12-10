@@ -6,7 +6,6 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     public Action<bool>? SetLauncherVisible { get; set; }
-    private int inventoryTab;
     private bool CanCraft(CraftingDiscipline discipline) => discipline switch
     {
         CraftingDiscipline.Cooking => CanCraftCooking,
@@ -21,15 +20,6 @@ public sealed partial class SeasonsPanel
     };
     private bool CanBlacksmith => Owner || community?.MyCapabilities.Contains(CraftingTypes.BlacksmithPermission) == true;
     private bool CanDefineBlacksmith => Owner || community?.MyCapabilities.Contains(CraftingTypes.BlacksmithRecipePermission) == true;
-    private void DrawInventoryTabs()
-    {
-        if (community == null) { DrawNoSeason(); return; }
-        if (!ImGui.BeginTabBar("InventorySubtabs")) return;
-        if (ImGui.BeginTabItem("All")) { inventoryTab = 0; DrawInventory(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Consumables")) { inventoryTab = 1; DrawInventory(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Equipment")) { inventoryTab = 3; DrawInventory(); ImGui.EndTabItem(); }
-        ImGui.EndTabBar();
-    }
     private void DrawCraftingTabs()
     {
         if (!CanCraftPotions && !CanCraftCooking && !CanBlacksmith && !CanGather)

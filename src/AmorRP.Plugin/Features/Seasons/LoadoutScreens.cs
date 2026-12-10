@@ -33,47 +33,6 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private void DrawEquippedPane(bool potions)
-    {
-        ImGui.BeginChild("EquippedLoadout", new(0, 0), true);
-        if (loadoutError.Length > 0) Wrapped(loadoutError);
-        if (combatSheet is { } sheet)
-        {
-            if (potions) DrawPotionSlots(sheet);
-            else DrawEquippedGear(sheet);
-        }
-        else DrawRefreshState(combatRefresh, "Loadout");
-        ImGui.EndChild();
-
-        if (CanEditLoadout && (!potions || combatSheet?.Potions is { Length: > 0 })
-            && ReadLoadoutDrop(potions ? PotionDrag : GearDrag) is { } dropped)
-            EquipInventoryItem(dropped, potions);
-    }
-
-    private void DrawPotionSlots(CombatSheet sheet)
-    {
-        var slots = sheet.Potions ?? [];
-        if (slots.Length == 0)
-        {
-            Wrapped("Your classes grant no potion slots.");
-            return;
-        }
-        for (var index = 0; index < slots.Length; index++)
-        {
-            var slot = CombatEquip.PotionSlot(index);
-            var item = slots[index];
-            ImGui.PushID(slot);
-            var value = (item?.Name ?? "Empty").Replace("##", "# #");
-            ImGui.Selectable($"Potion {index + 1}  ·  {value}###Slot", item != null, ImGuiSelectableFlags.None,
-                new(0, ImGui.GetFrameHeight()));
-            if (CanEditLoadout && ReadLoadoutDrop(PotionDrag) is { } drop) Equip(slot, drop);
-            if (item != null && ImGui.IsItemHovered()) ImGui.SetTooltip($"{item.Available} doses\nRight-click to unequip.");
-            DrawUnequipMenu(slot, item != null);
-            ImGui.PopID();
-        }
-        ImGui.TextDisabled("Drag a stack here to add it to the Potion HUD.");
-    }
-
     private void DrawUnequipMenu(string slot, bool equipped)
     {
         if (!CanEditLoadout || !equipped || !ImGui.BeginPopupContextItem("EquippedActions")) return;
@@ -129,7 +88,7 @@ public sealed partial class SeasonsPanel
         {
             var data = *(LoadoutDrag*)payload.Data;
             if (data.SeasonId == community?.Id)
-                item = companionHoldings.Items.FirstOrDefault(x => x.Id == data.HoldingId && x.Available > 0);
+                item = characterInventory.Items.FirstOrDefault(x => x.Id == data.HoldingId && x.Available > 0);
         }
         ImGui.EndDragDropTarget();
         return item;
@@ -148,7 +107,7 @@ public sealed partial class SeasonsPanel
         DrawReadyPotionSlots(slots);
     }
 
-    private void DrawReadyPotionSlots(Holding?[] slots)
+    private void DrawReadyPotionSlots(Holding?[] slots, bool editLoadout = false)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (slots.Length - 1)) / slots.Length;
@@ -158,13 +117,24 @@ public sealed partial class SeasonsPanel
             StartTradeCell(index, slots.Length);
             ImGui.PushID(index);
             var item = slots[index];
-            ImGui.BeginDisabled(item == null || item.Available == 0 || WriteBlocked || SeasonReadOnly);
-            if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell) && item != null)
+            var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonReadOnly;
+            ImGui.BeginDisabled(!editLoadout && !canConsume);
+            if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell) && canConsume && item != null)
                 Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/use",
                     new ConsumptionRequest(item.Version, false, "", index), activity: $"Consume {item.Name}");
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(item == null ? $"Potion {index + 1} · Empty" : $"{item.Name} · {item.Available} doses");
+            {
+                var label = item == null ? $"Potion {index + 1} · Empty" : $"{item.Name} · {item.Available} doses";
+                if (editLoadout && CanEditLoadout) label += item == null ? "\nDrop a potion here to equip it." : "\nRight-click to unequip or drop a potion to replace it.";
+                ImGui.SetTooltip(label);
+            }
+            if (editLoadout && CanEditLoadout)
+            {
+                var slot = CombatEquip.PotionSlot(index);
+                if (ReadLoadoutDrop(PotionDrag) is { } drop && drop.Id != item?.Id) Equip(slot, drop);
+                DrawUnequipMenu(slot, item != null);
+            }
             ImGui.PopID();
         }
     }

@@ -38,6 +38,7 @@ public sealed class MainWindow : Window, IDisposable
 
     public MoodleAdapter Moodles { set => communities.Moodles = value; }
     public void Tick() { communities.EnsureScope(ProductServer.Origin); communities.Tick(); }
+    public void SaveUnfocusedBadgeDesigns() => communities.SaveUnfocusedBadgeDesigns();
     public void RefreshData() => communities.RefreshData();
     public int PendingTradeRequests => communities.PendingTradeRequests;
     public bool HasOutgoingTradeRequest => communities.HasOutgoingTradeRequest;
@@ -87,7 +88,6 @@ public sealed class MainWindow : Window, IDisposable
     public bool CanDrawCommunityForms => communities.CanDrawCommunityForms;
     public void DrawCreateCommunity() => communities.DrawCreateCommunity();
     public void DrawCompact() => communities.Draw(ProductServer.Origin, compactMode: true);
-    public void SetInventoryVisible(bool visible) => communities.SetInventoryVisible(visible);
     public override void Draw() => communities.Draw(ProductServer.Origin);
     public void ClearFeedback() => communities.WindowOpened();
     public override void OnOpen() => ClearFeedback();

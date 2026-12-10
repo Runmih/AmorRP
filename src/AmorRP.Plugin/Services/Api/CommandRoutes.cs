@@ -114,6 +114,7 @@ internal enum CommandKind
     GiveBadge,
     EditBadgeSettings,
     EditPlaySession,
+    EditBadge,
 }
 
 internal enum CommandHandler { None, SeasonForm, Home, Balance, Policy, Member, Inventory, Trade, GroupProfile, GroupActivity, Treasury, Billing, BillingPolicy, GroupBilling, Shop, Permit, Gathering, Discord, Combat, SignOut }
@@ -146,6 +147,7 @@ internal static class CommandRoutes
     internal static readonly IReadOnlyList<Route> All = new Route[]
     {
         new("POST", "api/v2/seasons/{seasonId}/badges/designs", new(CommandKind.CreateBadge, CommandHandler.None, RefreshTargets.Badges)),
+        new("PUT", "api/v2/seasons/{seasonId}/badges/designs/{designId}", new(CommandKind.EditBadge, CommandHandler.None, RefreshTargets.Badges)),
         new("POST", "api/v2/seasons/{seasonId}/badges/awards", new(CommandKind.GiveBadge, CommandHandler.None, RefreshTargets.Badges)),
         new("PUT", "api/v2/seasons/{seasonId}/badges/settings", new(CommandKind.EditBadgeSettings, CommandHandler.None, RefreshTargets.Badges)),
         new("POST", "api/v2/seasons/{seasonId}/play-session/commands", new(CommandKind.EditPlaySession, CommandHandler.None, RefreshTargets.PlaySession)),

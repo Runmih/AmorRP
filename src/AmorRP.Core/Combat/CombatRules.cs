@@ -11,6 +11,8 @@ public static class CombatRules
     public static int StartingHitPoints => HitPointMaximum(BaseScore);
     public static int HighestHitPoints => HitPointMaximum(MaximumScore);
     public const int WeaponProficiency = 2;
+    public const int UnarmedBaseDamage = 1;
+    public const string UnarmedName = "Unarmed";
     public const int DefaultStatPoints = 27;
     public const int MaximumBonusPoints = 60;
     public const string BlacksmithingQuota = "blacksmithing_points";

@@ -1,6 +1,5 @@
 using System.Numerics;
 using AmorRP.Contracts.Roleplay;
-using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Media;
 using AmorRP.Plugin.Services.Ui;
@@ -21,11 +20,9 @@ public sealed partial class SeasonsPanel
     private Guid? badgeCollectionCharacter;
     private Guid? badgeToGive;
     private int badgeLimit;
-    private string badgeTitle = "", badgeText = "", badgeFile = "";
-    private byte[]? badgeImage;
     private string BadgePath => $"api/v2/seasons/{community!.Id}/badges";
 
-    private sealed record BadgeImage(SeasonImageCache Texture, BackgroundRefresh<byte[]> Download) : IDisposable
+    private sealed record BadgeImage(SeasonImageCache Texture, BackgroundRefresh<byte[]> Download, int Version) : IDisposable
     {
         public long LastUsed { get; set; }
         public void Dispose() { Download.Dispose(); Texture.Dispose(); }
@@ -37,7 +34,8 @@ public sealed partial class SeasonsPanel
         badgeSettingsRefresh.Reset(); badgeDesignRefresh.Reset(); badgeCollectionRefresh.Reset();
         badgeDesigns = []; badges = new([], null); badgeSettings = null;
         badgeCollectionCharacter = badgeToGive = null;
-        badgeTitle = badgeText = badgeFile = ""; badgeImage = null;
+        badgeDrafts.Clear();
+        savingBadgeDraft = null;
         foreach (var image in badgeImages.Values) image.Dispose();
         badgeImages.Clear();
     }
@@ -78,55 +76,10 @@ public sealed partial class SeasonsPanel
             DrawRefreshState(badgeDesignRefresh, "Badge designs");
             DrawRefreshState(badgeSettingsRefresh, "Badge settings");
             if (badgeSettings is { } setting && badgeDesignRefresh.HasLoaded)
-                ImGui.TextDisabled($"{badgeDesigns.Length} / {setting.Limit} lifetime designs");
-            if (!SeasonReadOnly && badgeSettings is { } available && badgeDesignRefresh.HasLoaded
-                && badgeDesigns.Length < available.Limit && ImGui.CollapsingHeader("Create badge design", ImGuiTreeNodeFlags.DefaultOpen))
-                DrawBadgeCreator();
-            if (badgeDesigns.Length > 0)
-            {
-                DrawSectionHeading("Your designs");
-                ImGui.TextDisabled("Choose a character under Home → Members to give them a badge.");
-                DrawBadgeCards(badgeDesigns);
-            }
+                DrawBadgeDesignSlots(setting);
             ImGui.EndTabItem();
         }
         ImGui.EndTabBar();
-    }
-
-    private void DrawBadgeCreator()
-    {
-        ImGui.InputTextWithHint("##BadgeTitle", "Title", ref badgeTitle, BadgeCreate.MaximumTitle * 4 + 1);
-        ImGui.InputTextMultiline("##BadgeText", ref badgeText, BadgeCreate.MaximumText * 4 + 1, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
-        if (ImGui.Button(badgeFile.Length == 0 ? "Choose badge image" : "Change badge image")) PickBadgeImage();
-        if (badgeFile.Length > 0) { ImGui.SameLine(); Wrapped(badgeFile); }
-        ImGui.BeginDisabled(badgeImage == null || badgeTitle.Length > BadgeCreate.MaximumTitle || badgeText.Length > BadgeCreate.MaximumText
-            || PlainText.Error(badgeTitle, BadgeCreate.MaximumTitle) != null || PlainText.Error(badgeText, BadgeCreate.MaximumText, multiline: true, required: false) != null);
-        if (ActionButton("Create design"))
-            Mutate("POST", BadgePath + "/designs", new BadgeCreate(badgeTitle, badgeText, badgeImage!), activity: "Create badge design");
-        ImGui.EndDisabled();
-    }
-
-    private void PickBadgeImage()
-    {
-        var generation = dataGeneration;
-        files.OpenFileDialog("Badge image", ".png,.jpg,.jpeg,.webp", (ok, path) =>
-        {
-            if (!ok || generation != dataGeneration) return;
-            Start(async ct =>
-            {
-                await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true);
-                if (file.Length is <= 0 or > BadgeCreate.MaximumImageBytes)
-                    throw new InvalidOperationException("Choose a PNG, JPG or WebP file up to 256 KiB.");
-                var bytes = new byte[(int)file.Length];
-                await file.ReadExactlyAsync(bytes, ct);
-                return () =>
-                {
-                    if (generation != dataGeneration) return;
-                    badgeImage = bytes;
-                    badgeFile = Path.GetFileName(path);
-                };
-            }, "Reading badge image…");
-        });
     }
 
     private void DrawMemberBadges(Guid target)
@@ -218,32 +171,10 @@ public sealed partial class SeasonsPanel
     private void DrawBadgeCard(BadgeDesign badge, Vector2 size, float art, float padding)
     {
         ImGui.PushID(badge.Id.ToString());
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .45f);
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.108f, .092f, .073f, 1));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.47f, .37f, .23f, .78f));
+        PushBadgeCardStyle(padding);
         if (ImGui.BeginChild("BadgeCard", size, true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            var side = new Vector2(art);
-            var left = ImGui.GetCursorPosX();
-            ImGui.SetCursorPosX(left + Math.Max(0, (ImGui.GetContentRegionAvail().X - art) / 2));
-            var position = ImGui.GetCursorScreenPos();
-            var draw = ImGui.GetWindowDrawList();
-            draw.AddRectFilled(position, position + side, ImGui.GetColorU32(ImGuiCol.WindowBg), 5);
-            ImGui.Dummy(side);
-            var image = ReadBadgeImage(badge.Id);
-            if (image?.HasImage == true)
-            {
-                var inset = Math.Min(art * .08f, 8);
-                image.DrawInBox(position + new Vector2(inset), side - new Vector2(inset * 2));
-            }
-            else
-            {
-                var glyph = FontAwesomeIcon.Award.ToIconString();
-                draw.AddText(UiBuilder.IconFont, art * .48f, position + side * .25f, ImGui.GetColorU32(InventoryGold), glyph);
-            }
-            draw.AddRect(position, position + side, ImGui.GetColorU32(ImGuiCol.Border), 5);
-            ImGui.SetCursorPosX(left);
+            DrawBadgeArtwork(badge, art);
             ImGui.Spacing();
             ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
             Wrapped(badge.Title);
@@ -260,10 +191,49 @@ public sealed partial class SeasonsPanel
         ImGui.PopID();
     }
 
-    private SeasonImageCache? ReadBadgeImage(Guid id)
+    private static void PushBadgeCardStyle(float padding)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .45f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.108f, .092f, .073f, 1));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.47f, .37f, .23f, .78f));
+    }
+
+    private void DrawBadgeArtwork(BadgeDesign? badge, float art)
+    {
+        var side = new Vector2(art);
+        var left = ImGui.GetCursorPosX();
+        ImGui.SetCursorPosX(left + Math.Max(0, (ImGui.GetContentRegionAvail().X - art) / 2));
+        var position = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(position, position + side, ImGui.GetColorU32(ImGuiCol.WindowBg), 5);
+        ImGui.Dummy(side);
+        var image = badge == null ? null : ReadBadgeImage(badge);
+        if (image?.HasImage == true)
+        {
+            var inset = Math.Min(art * .08f, 8);
+            image.DrawInBox(position + new Vector2(inset), side - new Vector2(inset * 2));
+        }
+        else
+        {
+            var glyph = FontAwesomeIcon.Award.ToIconString();
+            draw.AddText(UiBuilder.IconFont, art * .48f, position + side * .25f, ImGui.GetColorU32(InventoryGold), glyph);
+        }
+        draw.AddRect(position, position + side, ImGui.GetColorU32(ImGuiCol.Border), 5);
+        ImGui.SetCursorPosX(left);
+    }
+
+    private SeasonImageCache? ReadBadgeImage(BadgeDesign badge)
     {
         if (origin is not { } uri || session is not { } actor || community == null) return null;
-        if (!badgeImages.TryGetValue(id, out var image))
+        var id = badge.Id;
+        if (badgeImages.TryGetValue(id, out var image) && image.Version < badge.Version)
+        {
+            image.Dispose();
+            badgeImages.Remove(id);
+            image = null;
+        }
+        if (image == null)
         {
             if (badgeImages.Values.Count(entry => entry.Download.IsLoading) >= 3) return null;
             if (badgeImages.Count >= 120)
@@ -272,7 +242,7 @@ public sealed partial class SeasonsPanel
                 oldest.Value.Dispose();
                 badgeImages.Remove(oldest.Key);
             }
-            image = new(new(textures, "badge"), new(TimeSpan.FromMinutes(1)));
+            image = new(new(textures, "badge"), new(TimeSpan.FromMinutes(1)), badge.Version);
             badgeImages.Add(id, image);
         }
         image.LastUsed = ++badgeImageUse;

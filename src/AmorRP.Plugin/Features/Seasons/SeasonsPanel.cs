@@ -288,6 +288,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             if (currentCommand != null)
             {
                 var failedRequest = currentCommand.Read();
+                NoteBadgeSaveFailure(failedRequest, failure);
                 actionResult = $"{UserFeedback.Action(failedRequest)} failed. {status}";
                 if (feedback.Latest("action") is { } entry) entry.IsError = true;
                 switch (currentCommand.Read().Operation.Handler)
@@ -343,8 +344,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 status = UserFeedback.Success(request);
                 feedback.Clear("action");
                 ApplyCommandSuccess(request, response, recovering);
-                if (request.Operation.Kind == CommandKind.CreateBadge && !recovering)
-                { badgeTitle = badgeText = badgeFile = ""; badgeImage = null; }
+                AcceptBadgeSave(request, response);
                 if (feedback.Latest("action") == null) actionResult = $"{UserFeedback.Action(request)} · {status}";
                 actionDiagnostic = "Operation key: " + pending.Key;
                 if (signOut || request.Operation.Handler == CommandHandler.SignOut) { ForgetCurrent(); status = "This device session was revoked. Sign in to reconnect."; }

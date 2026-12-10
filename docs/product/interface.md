@@ -7,19 +7,19 @@ multi-character interaction still require [in-game acceptance](../delivery/accep
 | Window | Entry and purpose |
 | --- | --- |
 | Settings | `/amorrp` or `/amorrp settings`. Interface has collapsible sections alongside the Account and About tabs. |
-| Home | Icon tabs for season overview/directory/noticeboard, Shop, Inventory, Crafting, Recipe Creation, and the Writing Log. Recipe Creation appears beside Crafting for players with Alchemy or Cooking recipe permissions. Commands `/amorrp season`, `/amorrp inventory`, `/amorrp crafting`, and `/amorrp writing` select their respective tabs. |
+| Home | Icon tabs for Home, Shop, Crafting, Recipe Creation, and the Writing Log. Home includes Character, Members, Groups, Noticeboard, Events, and Badges. Recipe Creation appears beside Crafting when allowed. The `/amorrp season`, `/amorrp crafting`, and `/amorrp writing` commands select their respective tabs. |
 | Groups | Home → Groups, the launcher flag, or `/amorrp groups`. Search and favorite groups from the directory. Open a profile for its activity and any controls you have permission to use. Group owners select members in the Members tab to manage staff permissions. |
 | Season management | `/amorrp manage`; authorized profile, permissions, economy and administration |
 | Trade | The launcher or `/amorrp trade` opens the request popup. A member action or ♥ Amor RP → Trade sends the request directly. The exchange opens after acceptance. |
 
-Home, Inventory, Crafting and Writing shortcuts open the shared window on the
+Home, Crafting and Writing shortcuts open the shared window on the
 corresponding tab. Its gold heading appears above the page content. The title bar
 holds window controls. Press the selected shortcut again to close it. Other window
 buttons keep their own toggles. Context actions open their requested content.
 All launcher icons, including Power, use the same icon-button size and renderer.
 Choose the Home navigation edge under Settings → Interface → Main window.
 
-Launcher order is Home, Inventory, Crafting, Writing log, Groups, Trade, Season Management and Power. Season management follows its permission checks. Power toggles automatic HUDs and remembers the favorite-events preference.
+Launcher order is Home, Crafting, Writing Log, Groups, Session, Trade, Season Management and Power. Season management follows its permission checks. Power toggles automatic HUDs and remembers the favorite-events preference.
 
 ## Docking the quick bar
 
@@ -55,13 +55,21 @@ membership removal/block/restore or inactive-member controls remain.
 
 ## Data, drafts and feedback
 
-Inventory supports tabs, categories, search, sorting, item type and available
-quantity columns, pins and bounded pagination. Click the selected row again to
-close its details. Consumables can be used with a blank emote channel. Discard
-opens an amount dialog. The Writing Log also has a Type column. Home → Character
-shows classes, a description editor, bills, and numbered resource bars with a
-shared weekly reset date. Inventory filters and selection are independent of the
-Writing reader. Crafting recipes show Name, Cost, and Access.
+Home → Character shows gear, stats, currency, a 30-slot inventory, class cards,
+a description editor, and compact resource bars with a shared weekly reset date.
+Drag gear from Inventory into Equipped Gear, or drop a potion on a potion slot.
+Existing stacks above the limit are accessible through the inventory's overflow
+controls. Select an item to pin, use, or discard it where applicable. Consumables
+can be used with a blank emote channel. Discard opens an amount dialog. Crafting
+recipes show Name, Cost, and Access.
+
+The Character combat panel shows AC, the bonus to the attack roll, and the
+damage formula for the equipped weapon. With no weapon equipped, unarmed attacks
+use Strength and deal 1 plus the Strength modifier, with a minimum of zero damage.
+
+Home → Badges → My designs has one editable card per allowed design slot.
+Complete designs save when the card loses focus. New designs need a title and
+image. Updating a design updates the badges already given from it.
 
 Drafts survive polling. Switching member/group context protects unfinished edits.
 Permission updates reload after confirmed writes and keep conflict/recovery details
@@ -108,12 +116,12 @@ Shop offers personal purchases and authorized group treasury purchases. The
 Slave tab holds listings, private requests, and registered permits. Players
 explicitly consent to publication and to the specific registration quote.
 The Crafting workspace includes Gathering and Hunting for authorized players.
-Use supply packs from Inventory to get crafting points until the next weekly
+Use supply packs from Home → Character to get crafting points until the next weekly
 reset.
 
 ## Shared theme
 
 PluginTheme applies one dark-and-gold palette and scaled rounding around the plugin
-WindowSystem. Settings, Trade, Writing, workspaces, Inventory and popups
+WindowSystem. Settings, Trade, Writing, workspaces and popups
 inherit that same style. Individual windows retain placement/behavior; the theme
 stack restores after drawing and does not restyle other plugins.

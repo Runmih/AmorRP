@@ -97,6 +97,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return CombatRules.AbilityModifier(CombatRules.BaseScore + sheet.Allocated[index]);
     }
 
+    private async Task<CombatAttackProfile> AttackProfileAsync(CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct)
+    {
+        var ability = weapon?.Gear.Ability ?? "STR";
+        var status = await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "attack", ct);
+        return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability), CombatRules.WeaponProficiency, status,
+            weapon == null ? CombatRules.UnarmedBaseDamage : 0, weapon?.Gear.DiceCount ?? 0, weapon?.Gear.DiceSides ?? 0);
+    }
+
     private static int MaximumHp(CombatSheetRow sheet) =>
         CombatRules.HitPointMaximum(CombatRules.BaseScore + sheet.Allocated[CombatRules.ConstitutionIndex]);
 
@@ -151,7 +159,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
             sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
             library.Version, GrantedSkills(season, member, library), shield,
-            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct));
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(sheet, weapon, ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -298,24 +306,24 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var attacker = await SheetAsync(id, member.CharacterId, false, ct);
             ApiFault.Require(attacker.HitPoints > 0, 409, "attacker_downed", "A Downed character cannot attack.");
             var weapon = await GearAsync(attacker, attacker.WeaponId, "weapon", ct);
-            ApiFault.Require(weapon != null, 409, "weapon_required", "Equip an available weapon first.");
             var target = await SheetAsync(id, body.TargetId, false, ct);
             ApiFault.Require(target.HitPoints > 0, 409, "target_downed", "That character is already Downed.");
             var ac = await TargetArmorClassAsync(target, ct);
-            var status = await effects.ModifierAsync(id, member.CharacterId, "attack", ct);
-            var roll = Roll(attacker, weapon!.Gear.Ability!, CombatRules.WeaponProficiency, status);
+            var attack = await AttackProfileAsync(attacker, weapon, ct);
+            var die = RandomNumberGenerator.GetInt32(1, 21);
+            var roll = new CombatRoll(attack.Ability, die, attack.AbilityModifier, attack.Proficiency, die + attack.Accuracy, attack.StatusModifier);
             var hit = CombatRules.Hits(roll.Die, roll.Total, ac);
             var critical = roll.Die == 20;
-            var diceCount = hit ? CombatRules.DamageDiceCount(weapon.Gear.DiceCount, critical) : 0;
-            var rolledDamage = RollDice(diceCount, weapon.Gear.DiceSides);
-            var damage = hit ? CombatRules.Damage(rolledDamage, roll.Modifier) : 0;
+            var diceCount = hit ? CombatRules.DamageDiceCount(attack.DamageDiceCount, critical) : 0;
+            var rolledDamage = RollDice(diceCount, attack.DamageDiceSides);
+            var damage = hit ? CombatRules.Damage(rolledDamage, attack.DamageBonus) : 0;
             var stayedStanding = damage > 0 && ApplyDamage(season, targetMember, target, damage);
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == body.TargetId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
             operation.SubjectCharacterId = body.TargetId;
-            operation.Summary = hit ? $"Hit {names[body.TargetId]} with {weapon.Name} for {damage} damage." : $"Missed {names[body.TargetId]} with {weapon.Name}.";
-            return new CombatHit(names[member.CharacterId], names[body.TargetId], weapon.Name, roll, ac, hit, critical,
-                damage, target.HitPoints, target.HitPoints == 0, rolledDamage, diceCount, weapon.Gear.DiceSides, stayedStanding);
+            operation.Summary = hit ? $"Hit {names[body.TargetId]} with {attack.Weapon} for {damage} damage." : $"Missed {names[body.TargetId]} with {attack.Weapon}.";
+            return new CombatHit(names[member.CharacterId], names[body.TargetId], attack.Weapon, roll, ac, hit, critical,
+                damage, target.HitPoints, target.HitPoints == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding);
         }, ct);
 
     private Task<IResult> HealthAsync(HttpContext h, Guid id, Guid character, CombatHealthEdit body, CancellationToken ct) =>

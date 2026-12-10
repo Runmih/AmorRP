@@ -34,7 +34,7 @@ public sealed partial class SeasonsPanel
             ImGui.EndTable();
         }
         if (shown.Length == 0) Wrapped("You have no consumables. Craft them or receive them in a trade.");
-        LoadMoreInventory(true);
+        LoadMoreConsumables();
         DrawDiscardDialog(details?.Holding, DrawDetails(details));
     }
     private CraftingDiscipline craftDiscipline;

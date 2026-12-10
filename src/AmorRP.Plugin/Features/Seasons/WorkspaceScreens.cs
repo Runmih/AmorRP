@@ -26,12 +26,6 @@ public sealed partial class SeasonsPanel
             DrawWritingLog();
             return;
         }
-        if (kind == WorkspaceKind.Inventory)
-        {
-            DrawInventoryWorkspace();
-            return;
-        }
-
         if (kind == WorkspaceKind.Session)
         {
             DrawPlaySession();

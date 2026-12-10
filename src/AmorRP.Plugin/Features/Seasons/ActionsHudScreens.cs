@@ -173,7 +173,6 @@ public sealed partial class SeasonsPanel
     {
         var reason = !sheet.CanAttack ? "Attack permission is disabled."
             : sheet.HitPoints == 0 ? "You are downed."
-            : sheet.Weapon == null ? "Equip a weapon to attack."
             : SeasonReadOnly ? "Attacks require an active season."
             : WriteBlocked ? "Combat is temporarily unavailable."
             : null;
@@ -189,7 +188,11 @@ public sealed partial class SeasonsPanel
                     : "Checking the selected player…";
         }
         ImGui.BeginDisabled(reason != null);
-        if (CombatIcon(FontAwesomeIcon.Khanda, reason ?? $"Attack {member!.Character.DisplayName}", AttackAction, size) && member != null)
+        var icon = sheet.Weapon == null ? FontAwesomeIcon.FistRaised : FontAwesomeIcon.Khanda;
+        var tooltip = reason ?? $"Attack {member!.Character.DisplayName}";
+        if (reason == null && sheet.Attack is { } attack)
+            tooltip += $"\n{attack.Weapon} · {Signed(attack.Accuracy)} accuracy · {AttackDamageLabel(attack)} damage";
+        if (CombatIcon(icon, tooltip, AttackAction, size) && member != null)
             Mutate("POST", CombatPath + "/attacks", new CombatAttack(member.Character.Id, CombatDestination()),
                 activity: $"Attack {member.Character.DisplayName}");
         ImGui.EndDisabled();

@@ -3,6 +3,7 @@ using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -62,20 +63,25 @@ public sealed partial class SeasonsPanel
     private void DrawCharacterClasses()
     {
         DrawSectionHeading("Classes");
-        if (classState is not { } state || state.Selected.Length == 0)
+        if (classState is not { } state)
         {
-            DrawClassSelection();
+            DrawRefreshState(classRefresh, "Classes");
             return;
         }
 
         var selected = state.Policy.Classes.Where(c => state.Selected.Contains(c.Id)).ToArray();
-        foreach (var c in selected)
-        {
-            ImGui.TextUnformatted(c.Name);
-            DrawClassDetails(c);
-        }
+        DrawSelectedClassCards(selected);
         var canAdd = selected.Length < state.Policy.Slots && selected.Length < state.Policy.Classes.Length;
-        if (SeasonReadOnly || !(state.FreeCorrection || canAdd)) return;
+        if (SeasonReadOnly || !(state.FreeCorrection || canAdd))
+        {
+            if (selected.Length == 0) ImGui.TextDisabled("No class selected.");
+            return;
+        }
+        if (selected.Length == 0)
+        {
+            DrawClassSelection(state);
+            return;
+        }
 
         if (ImGui.SmallButton(editCharacterClasses ? "Close class selection" : state.FreeCorrection ? "Correct class selection" : "Choose another class"))
         {
@@ -86,28 +92,66 @@ public sealed partial class SeasonsPanel
                 classChoices.UnionWith(selected.Select(c => c.Id));
             }
         }
-        if (editCharacterClasses) DrawClassSelection();
+        if (editCharacterClasses) DrawClassSelection(state);
     }
 
-    private void DrawClassDetails(SeasonClass c)
+    private void DrawSelectedClassCards(SeasonClass[] selected)
     {
-        if (!string.IsNullOrWhiteSpace(c.Description)) Wrapped(c.Description);
-        if (c.Grants.Length > 0) ImGui.TextDisabled(string.Join(" · ", c.Grants.Select(ClassGrantName)));
-        var names = (classState?.Abilities ?? []).Where(skill => c.SkillIds?.Contains(skill.Id) == true).Select(skill => skill.Name).ToArray();
-        if (names.Length > 0) Wrapped(string.Join(" · ", names));
-        if (c.DownedBehavior == "stay_standing") ImGui.TextDisabled("Stay Standing · Once per week");
-        if (c.PotionSlots > 0) ImGui.TextDisabled($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}");
-    }
-
-    private void DrawClassSelection()
-    {
-        DrawRefreshState(classRefresh, "Classes");
-        if (classState is not { } state || community is not { } season) return;
-        if (state.Policy.Classes.Length == 0 && !state.FreeCorrection)
+        if (selected.Length == 0) return;
+        var font = ImGui.GetFontSize();
+        var width = ImGui.GetContentRegionAvail().X;
+        var columns = width >= font * 46 && selected.Length > 1 ? 2 : 1;
+        if (!ImGui.BeginTable("SelectedClasses", columns, ImGuiTableFlags.SizingStretchSame,
+                new(Math.Min(width, font * 34 * columns), 0))) return;
+        foreach (var c in selected)
         {
-            ImGui.TextDisabled("No classes are available this season.");
-            return;
+            ImGui.TableNextColumn();
+            ImGui.PushID(c.Id.ToString());
+            var lines = ClassDetails(c);
+            var contentWidth = Math.Max(font, ImGui.GetContentRegionAvail().X - font * 1.3f - 2);
+            var spacing = ImGui.GetStyle().ItemSpacing.Y;
+            var titleWidth = Math.Max(font, contentWidth - font * 1.5f);
+            var height = font * 1.3f + ImGui.CalcTextSize(c.Name, false, titleWidth).Y + spacing + 4;
+            height += lines.Sum(line => ImGui.CalcTextSize(line.Text, false, contentWidth).Y + spacing);
+            BeginCharacterPanel("ClassCard", height);
+            UiIcons.Draw(FontAwesomeIcon.IdBadge);
+            ImGui.SameLine();
+            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+            Wrapped(c.Name);
+            ImGui.PopStyleColor();
+            foreach (var line in lines) DrawClassDetail(line);
+            EndCharacterPanel();
+            ImGui.PopID();
         }
+        ImGui.EndTable();
+    }
+
+    private (string Text, bool Muted)[] ClassDetails(SeasonClass c)
+    {
+        var rows = new List<(string, bool)>();
+        if (!string.IsNullOrWhiteSpace(c.Description)) rows.Add((c.Description, false));
+        if (c.Grants.Length > 0) rows.Add((string.Join(" · ", c.Grants.Select(ClassGrantName)), true));
+        if (c.DownedBehavior == "stay_standing") rows.Add(("Stay Standing · Once per week", true));
+        if (c.PotionSlots > 0) rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
+        var abilities = (classState?.Abilities ?? []).Where(skill => c.SkillIds?.Contains(skill.Id) == true);
+        foreach (var kind in abilities.GroupBy(skill => skill.Kind == "spell" ? "Spells" : "Skills"))
+        {
+            var names = string.Join(" · ", kind.Select(skill => skill.Name));
+            rows.Add(($"{kind.Key}: {names}", false));
+        }
+        return rows.ToArray();
+    }
+
+    private static void DrawClassDetail((string Text, bool Muted) line)
+    {
+        if (line.Muted) ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled));
+        Wrapped(line.Text);
+        if (line.Muted) ImGui.PopStyleColor();
+    }
+
+    private void DrawClassSelection(ClassSelection state)
+    {
+        if (community is not { } season) return;
         ImGui.TextUnformatted($"{classChoices.Count} / {state.Policy.Slots} class slots selected");
         if (state.FreeCorrection) Wrapped("The owner changed the class options. You can correct your selection for free.");
         foreach (var c in state.Policy.Classes)
@@ -119,7 +163,7 @@ public sealed partial class SeasonsPanel
                 if (checkedNow) classChoices.Add(c.Id);
                 else classChoices.Remove(c.Id);
             }
-            DrawClassDetails(c);
+            foreach (var line in ClassDetails(c)) DrawClassDetail(line);
             ImGui.PopID();
         }
         var existing = state.Selected.Where(id => state.Policy.Classes.Any(c => c.Id == id)).ToArray();

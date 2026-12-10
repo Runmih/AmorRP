@@ -1,5 +1,6 @@
 using System.Numerics;
 using AmorRP.Contracts.Combat;
+using AmorRP.Core.Combat;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 
@@ -33,7 +34,9 @@ public sealed partial class SeasonsPanel
         var cell = 56 * scale;
         var showLabels = width >= ImGui.GetFontSize() * 11;
         DrawGearSlot(At(0, 83), cell, "armor", "Armor", ItemTypeIcon("armor"), sheet.Armor, showLabels);
-        DrawGearSlot(At(-83, 113), cell, "weapon", "Weapon", ItemTypeIcon("weapon"), sheet.Weapon, showLabels);
+        var unarmed = sheet.Weapon == null;
+        DrawGearSlot(At(-83, 113), cell, "weapon", unarmed ? CombatRules.UnarmedName : "Weapon",
+            unarmed ? FontAwesomeIcon.FistRaised : ItemTypeIcon("weapon"), sheet.Weapon, showLabels);
         var twoHanded = sheet.Weapon?.Gear.TwoHanded == true;
         DrawGearSlot(At(83, 113), cell, "offhand", "Off-hand", twoHanded ? FontAwesomeIcon.Lock : ItemTypeIcon("shield"),
             sheet.OffHand, showLabels, twoHanded);
@@ -76,7 +79,7 @@ public sealed partial class SeasonsPanel
                 ImGui.TextUnformatted(GearLabel(equipped.Gear));
                 if (CanEditLoadout) ImGui.TextDisabled("Right-click to unequip.");
             }
-            else ImGui.TextDisabled("Empty");
+            else ImGui.TextDisabled(slot == "weapon" ? "Default Strength attack" : "Empty");
             ImGui.EndTooltip();
         }
         DrawUnequipMenu(slot, equipped != null);

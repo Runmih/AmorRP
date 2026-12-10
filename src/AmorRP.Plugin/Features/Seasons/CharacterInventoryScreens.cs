@@ -1,7 +1,7 @@
+using System.Net;
 using System.Numerics;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
-using AmorRP.Plugin.Features.Shell;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
 
@@ -9,14 +9,22 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private readonly BackgroundRefresh<CompanionInventoryRead> characterInventoryRefresh = new(TimeSpan.FromSeconds(15));
+    private readonly BackgroundRefresh<CharacterInventoryRead> characterInventoryRefresh = new(TimeSpan.FromSeconds(15));
+    private readonly List<string?> characterInventoryCursors = [null];
     private HoldingPage characterInventory = new([], null, "0");
     private HoldingDetails? characterInventoryDetails;
     private Guid? characterInventorySelection;
-    private bool HasCharacterInventoryOverflow => characterInventory.Items.Length > InventorySlots.Capacity
-        || characterInventory.NextCursor != null;
+    private sealed record CharacterInventoryRead(HoldingPage Page, HoldingDetails? Details);
 
     private void ResetCharacterInventory()
+    {
+        characterInventoryCursors.Clear();
+        characterInventoryCursors.Add(null);
+        loadoutError = "";
+        ClearCharacterInventoryPage();
+    }
+
+    private void ClearCharacterInventoryPage()
     {
         characterInventoryRefresh.Reset();
         characterInventory = new([], null, "0");
@@ -36,10 +44,44 @@ public sealed partial class SeasonsPanel
         }
         if (SessionRenewalInProgress) return;
         var limit = Math.Clamp(serviceLimits?.MaxPageSize ?? InventorySlots.Capacity, 1, InventorySlots.Capacity);
-        var query = $"sort=name&limit={limit}&typeIds=" + string.Join(",", CraftingTypes.Inventory);
         var item = characterInventorySelection;
+        var cursor = characterInventoryCursors[^1];
         characterInventoryRefresh.Start(now, dataGeneration, requests.Token,
-            ct => LoadInventoryCompanionAsync(uri, actor.AccessToken, season.Id, query, item, InventorySlots.Capacity, ct));
+            ct => ReadCharacterInventoryAsync(uri, actor.AccessToken, season.Id, limit, cursor, item, ct));
+    }
+
+    private async Task<CharacterInventoryRead> ReadCharacterInventoryAsync(Uri uri, string token, Guid seasonId,
+        int limit, string? cursor, Guid? selectedItem, CancellationToken ct)
+    {
+        var path = $"api/v2/seasons/{seasonId}/inventory";
+        var query = "?sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory);
+        var rows = new List<Holding>(InventorySlots.Capacity);
+        HoldingPage page;
+        do
+        {
+            var pageSize = Math.Min(limit, InventorySlots.Capacity - rows.Count);
+            var after = cursor == null ? "" : "&cursor=" + Uri.EscapeDataString(cursor);
+            page = await client.GetAsync<HoldingPage>(uri, $"{path}{query}&limit={pageSize}{after}", token, ct);
+            rows.AddRange(page.Items);
+            cursor = page.NextCursor;
+        } while (rows.Count < InventorySlots.Capacity && cursor != null);
+
+        HoldingDetails? details = null;
+        if (selectedItem is { } id && rows.Any(row => row.Id == id))
+        {
+            try { details = await client.GetAsync<HoldingDetails>(uri, $"{path}/{id}", token, ct); }
+            catch (FoundationApiException error) when (error.Status == HttpStatusCode.NotFound) { }
+        }
+        return new(page with { Items = rows.ToArray() }, details);
+    }
+
+    private void ApplyCharacterInventoryChange(Holding item)
+    {
+        characterInventory = characterInventory with { Items = characterInventory.Items
+            .Where(row => row.Id != item.Id || item.Quantity > 0).Select(row => row.Id == item.Id ? item : row).ToArray() };
+        if (characterInventoryDetails?.Holding.Id != item.Id) return;
+        characterInventoryDetails = item.Quantity == 0 ? null : characterInventoryDetails with { Holding = item };
+        if (item.Quantity == 0) characterInventorySelection = null;
     }
 
     private void DrawCharacterInventory(float height)
@@ -49,8 +91,8 @@ public sealed partial class SeasonsPanel
         ImGui.TextColored(InventoryGold, "Inventory");
         if (characterInventoryRefresh.HasLoaded)
         {
-            var more = HasCharacterInventoryOverflow ? "+" : "";
-            var count = $"{Math.Min(characterInventory.Items.Length, InventorySlots.Capacity)}{more} / {InventorySlots.Capacity}";
+            var count = characterInventoryCursors.Count > 1 ? $"Overflow {characterInventoryCursors.Count - 1}"
+                : $"{characterInventory.Items.Length}{(characterInventory.NextCursor != null ? "+" : "")} / {InventorySlots.Capacity}";
             ImGui.SameLine();
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(count).X));
             ImGui.TextDisabled(count);
@@ -72,11 +114,15 @@ public sealed partial class SeasonsPanel
                 if (selected) ImGui.PushStyleColor(ImGuiCol.Button, InventoryGold * new Vector4(.55f, .55f, .55f, 1));
                 var clicked = DrawItemSlot(item.TypeId, item.Available, "###CharacterItem", cell);
                 if (selected) ImGui.PopStyleColor();
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{item.Name}\nAvailable: {item.Available}");
+                var hovered = ImGui.IsItemHovered();
+                var potion = CraftingTypes.Alchemy.Contains(item.TypeId);
+                if (potion || CraftingTypes.IsGear(item.TypeId)) DrawLoadoutSource(item, potion);
+                if (hovered) ImGui.SetTooltip($"{item.Name}\nAvailable: {item.Available}");
                 if (clicked)
                 {
                     characterInventorySelection = selected ? null : item.Id;
                     characterInventoryDetails = null;
+                    loadoutError = "";
                     characterInventoryRefresh.Invalidate();
                 }
             }
@@ -88,9 +134,26 @@ public sealed partial class SeasonsPanel
             }
             ImGui.PopID();
         }
-        if (ImGui.SmallButton("Open inventory")) OpenWorkspace(WorkspaceKind.Inventory);
-        if (HasCharacterInventoryOverflow) ImGui.TextDisabled("Remaining stacks are in the full inventory.");
+        DrawCharacterInventoryPages();
         EndCharacterPanel();
+    }
+
+    private void DrawCharacterInventoryPages()
+    {
+        var hasPrevious = characterInventoryCursors.Count > 1;
+        if (hasPrevious && ImGui.SmallButton("Previous"))
+        {
+            characterInventoryCursors.RemoveAt(characterInventoryCursors.Count - 1);
+            ClearCharacterInventoryPage();
+            return;
+        }
+        if (characterInventory.NextCursor is not { } next) return;
+        if (hasPrevious) ImGui.SameLine();
+        if (ImGui.SmallButton(hasPrevious ? "Next" : "View overflow"))
+        {
+            characterInventoryCursors.Add(next);
+            ClearCharacterInventoryPage();
+        }
     }
 
     private void DrawCharacterInventoryDetails()
@@ -98,7 +161,7 @@ public sealed partial class SeasonsPanel
         if (characterInventorySelection == null) return;
         if (characterInventoryDetails is not { } details)
         {
-            ImGui.TextDisabled("Loading item details…");
+            if (characterInventoryRefresh.Error == null) ImGui.TextDisabled("Loading item details…");
             return;
         }
         ImGui.Spacing();
@@ -109,7 +172,6 @@ public sealed partial class SeasonsPanel
                 potion && combatSheet?.Potions is { Length: > 0 }))
         {
             if (ActionButton(potion ? "Equip potion" : "Equip gear")) EquipInventoryItem(item, potion);
-            if (loadoutError.Length > 0) Wrapped(loadoutError);
         }
         var discard = DrawDetails(details);
         DrawDiscardDialog(item, discard);
