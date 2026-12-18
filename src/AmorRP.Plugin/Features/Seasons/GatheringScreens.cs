@@ -58,7 +58,6 @@ public sealed partial class SeasonsPanel
         }
         var allowance = quotas?.Items.FirstOrDefault(x => x.Kind == "gathering_points");
         if (allowance == null) return;
-        Wrapped($"Gathering and Hunting points: {allowance.Remaining:N0} / {allowance.Limit:N0}");
         ImGui.InputInt("Quantity", ref gatherQuantity);
         foreach (var pack in gathering.Packages)
         {

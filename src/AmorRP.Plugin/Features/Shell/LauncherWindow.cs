@@ -25,6 +25,8 @@ public sealed class LauncherWindow : Window
     private int incomingTrades;
     private float buttonSize;
     private LauncherEdge drawnEdge;
+    internal bool Preview { get; set; }
+    internal bool PointToHome { get; set; }
 
     public LauncherWindow(Configuration configuration, Action save, Action openSettings, Action openLog, Action toggleWriting, Action toggleTrade, Action<WorkspaceKind> toggleWorkspace,
         Func<bool> writingVisible, Func<bool> tradeVisible, Func<WorkspaceKind, bool> workspaceVisible,
@@ -58,7 +60,7 @@ public sealed class LauncherWindow : Window
         var requests = tradeRequests();
         incomingTrades = requests.Incoming;
         showTrade = incomingTrades > 0 || requests.Outgoing;
-        expanded = handle.IsExpanded(configuration.QuickBarDocked, drawnEdge, configuration.QuickBarAutoHide);
+        expanded = handle.IsExpanded(configuration.QuickBarDocked, drawnEdge, configuration.QuickBarAutoHide) || Preview;
         buttonSize = ImGui.GetFrameHeight() * 1.4f * LauncherDock.ClampPercent(configuration.QuickBarSize, 60, 160, 100) / 100;
         var position = configuration.QuickBarDocked ? new Vector2(configuration.QuickBarPosition, 0)
             : new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY);
@@ -119,7 +121,7 @@ public sealed class LauncherWindow : Window
                 configuration.QuickBarFloatX = next.Position.X;
                 configuration.QuickBarFloatY = next.Position.Y;
             }
-        }, save, () => configuration.QuickBarDocked = !configuration.QuickBarDocked, openSettings, openLog, status);
+        }, save, Preview ? null : openSettings, Preview ? null : openLog, status);
     }
 
     public override void OnClose() => handle.Closed();
@@ -136,7 +138,12 @@ public sealed class LauncherWindow : Window
                 ? new(end.X + dock.Gap, start.Y)
                 : new(start.X, end.Y + dock.Gap));
         }
+        if (Preview) ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1);
+        ImGui.BeginDisabled(Preview && !PointToHome);
         DrawWorkspaceButton("LauncherCommunity", FontAwesomeIcon.Home, size, WorkspaceKind.Season, hasAnnouncements);
+        ImGui.EndDisabled();
+        if (PointToHome) DrawHomePointer(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+        ImGui.BeginDisabled(Preview);
         Next();
         DrawWorkspaceButton("LauncherCrafting", FontAwesomeIcon.Hammer, size, WorkspaceKind.Crafting);
         Next();
@@ -157,6 +164,33 @@ public sealed class LauncherWindow : Window
         }
         Next();
         if (ToggleButton("##LauncherInterfaces", FontAwesomeIcon.PowerOff, size, interfacesVisible(), "automatic HUDs", power: true)) toggleInterfaces();
+        ImGui.EndDisabled();
+        if (Preview) ImGui.PopStyleVar();
+    }
+
+    private static void DrawHomePointer(Vector2 buttonMin, Vector2 buttonMax)
+    {
+        const string label = "Click Home";
+        var viewport = ImGui.GetMainViewport();
+        var scale = ImGuiHelpers.GlobalScale;
+        var bubbleSize = ImGui.CalcTextSize(label) + new Vector2(20, 10) * scale;
+        var gap = 20 * scale;
+        var x = (buttonMin.X + buttonMax.X) / 2;
+        var above = buttonMin.Y - gap - bubbleSize.Y >= viewport.WorkPos.Y;
+        var y = above ? buttonMin.Y - gap - bubbleSize.Y : buttonMax.Y + gap;
+        var left = Math.Clamp(x - bubbleSize.X / 2, viewport.WorkPos.X,
+            viewport.WorkPos.X + Math.Max(0, viewport.WorkSize.X - bubbleSize.X));
+        var bubble = new Vector2(left, y);
+        var tip = new Vector2(x, above ? buttonMin.Y - 3 * scale : buttonMax.Y + 3 * scale);
+        var tailY = above ? bubble.Y + bubbleSize.Y : bubble.Y;
+        var tailX = Math.Clamp(x, left + 8 * scale, left + bubbleSize.X - 8 * scale);
+        var draw = ImGui.GetForegroundDrawList(viewport);
+        var accent = ImGui.ColorConvertFloat4ToU32(PluginTheme.Accent);
+        draw.AddRect(buttonMin - new Vector2(2 * scale), buttonMax + new Vector2(2 * scale), accent, 5 * scale, ImDrawFlags.None, 2 * scale);
+        draw.AddRectFilled(bubble, bubble + bubbleSize, accent, 5 * scale);
+        draw.AddTriangleFilled(new(tailX - 7 * scale, tailY), new(tailX + 7 * scale, tailY), tip, accent);
+        draw.AddText(bubble + new Vector2(10, 5) * scale,
+            ImGui.ColorConvertFloat4ToU32(new Vector4(.15f, .12f, .08f, 1)), label);
     }
 
     private void DrawWorkspaceButton(string id, FontAwesomeIcon icon, Vector2 size, WorkspaceKind kind, bool badge = false)
@@ -176,7 +210,7 @@ public sealed class LauncherWindow : Window
             if (active) ImGui.PopStyleColor();
         }
         if (badge) NotificationBadge.Draw(announcement);
-        if (ImGui.IsItemHovered())
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             var action = power ? (active ? "Turn off " : "Turn on ") : (active ? "Close " : "Open ");
             ImGui.SetTooltip(action + label);

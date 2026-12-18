@@ -1,4 +1,6 @@
 using AmorRP.Plugin.Features.Seasons;
+using AmorRP.Contracts.Combat;
+using AmorRP.Contracts.Groups;
 using AmorRP.Plugin.Features.Shell;
 using AmorRP.Plugin.Features.Trading;
 using AmorRP.Plugin.Services.Api;
@@ -25,6 +27,9 @@ public sealed class Plugin : IDalamudPlugin
     private bool discordButtonVisible;
     private readonly ActivityLogWindow activityLogWindow;
     private readonly WindowSystem windows = new(WindowNamespace);
+    private readonly WindowSystem playerWindows = new(WindowNamespace);
+    private readonly WindowSystem hudWindows = new(WindowNamespace);
+    private readonly WindowSystem onboardingWindows = new(WindowNamespace);
     private readonly WindowSystem launcherWindows = new(WindowNamespace);
     private readonly WindowSystem updateWindows = new("AmorRPUpdate");
     private readonly PluginUpdateCheck updates;
@@ -35,6 +40,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LauncherWindow launcherWindow;
     private readonly HubWindow hub;
     private readonly OnboardingWindow onboardingWindow;
+    private readonly List<Action<OnboardingStep?>> updateHudVisibility = [];
+    private OnboardingStep? Onboarding => onboardingWindow.IsOpen && mainWindow.CanPreviewOnboarding ? mainWindow.OnboardingStage : null;
+    private bool TourWorkspaceOpen => mainWindow.TouringSession ? workspaceWindows[WorkspaceKind.Session].IsOpen : hub.IsOpen;
+    private static readonly CombatSheet PreviewCharacter = new(1, [10, 10, 10, 10, 10, 10], 0, 0, 15, 20, 10, null, null, false, 0);
     private readonly Dictionary<WorkspaceKind, WorkspaceWindow> workspaceWindows = [];
     private readonly MainWindow mainWindow;
     private readonly AmorRP.Plugin.Features.Inventory.CompactWindow compactWindow;
@@ -58,9 +67,11 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow = new MainWindow(playerState, party, configuration, () => pluginInterface.SavePluginConfig(configuration), textures, pluginInterface.UiBuilder.FontAtlas, targets);
         mainWindow.Moodles = new MoodleAdapter(pluginInterface, objects);
         mainWindow.CheckForPluginUpdates = CheckForUpdates;
-        hub = new(configuration, mainWindow.DrawWorkspace, () => playerState.IsLoaded, () => mainWindow.CanOpenRecipeCreation);
+        hub = new(configuration, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints,
+            () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation);
         foreach (var kind in Enum.GetValues<WorkspaceKind>().Where(kind => kind != WorkspaceKind.Groups && !HubWindow.Contains(kind)))
-            workspaceWindows[kind] = new(kind, mainWindow.DrawWorkspace, () => playerState.IsLoaded);
+            workspaceWindows[kind] = new(kind, mainWindow.DrawWorkspace,
+                () => playerState.IsLoaded && (kind != WorkspaceKind.Session || Onboarding != OnboardingStep.Walkthrough || mainWindow.TouringSession));
         mainWindow.OpenWorkspace = kind =>
         {
             if (kind == WorkspaceKind.Groups)
@@ -93,7 +104,10 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.OpenCreateCommunity = () => createCommunityWindow.IsOpen = true;
         mainWindow.CloseCreateCommunity = () => createCommunityWindow.IsOpen = false;
         activityLogWindow = new(mainWindow.DrawActivityLog);
-        onboardingWindow = new(mainWindow.DrawOnboardingPreview, () => mainWindow.CanPreviewOnboarding);
+        onboardingWindow = new(mainWindow.DrawOnboardingPreview,
+            () => mainWindow.CanPreviewOnboarding && (Onboarding != OnboardingStep.Walkthrough || !TourWorkspaceOpen));
+        mainWindow.ShowOnboardingTour = kind => Onboarding == OnboardingStep.Walkthrough
+            && mainWindow.TouringSession == (kind == WorkspaceKind.Session);
         mainWindow.OpenOnboarding = () => { onboardingWindow.IsOpen = true; onboardingWindow.BringToFront(); };
         mainWindow.CloseOnboarding = () => onboardingWindow.IsOpen = false;
         launcherWindow = new(configuration, () => pluginInterface.SavePluginConfig(configuration), Open, OpenLog,
@@ -116,8 +130,17 @@ public sealed class Plugin : IDalamudPlugin
             billingForm.BringToFront();
         }, () => GameplayAvailable, () => mainWindow.CanOpenContextBilling, mainWindow.OpenPrivatePermit, () => mainWindow.CanOfferPrivatePermit);
         void SaveHud() => pluginInterface.SavePluginConfig(configuration);
-        bool HudAvailable() => playerState.IsLoaded && configuration.ShowAttachedInterfaces;
-        var favoriteEventsWindow = new DockedHudWindow<AmorRP.Contracts.Groups.GroupEvent>(
+        bool HudAvailable() => playerState.IsLoaded && (configuration.ShowAttachedInterfaces || Onboarding is < OnboardingStep.Walkthrough);
+        void AddHud<T>(OnboardingStep previewStep, DockedHudWindow<T> window, Func<bool> enabled)
+        {
+            hudWindows.AddWindow(window);
+            updateHudVisibility.Add(step =>
+            {
+                window.Preview = step == previewStep;
+                window.IsOpen = window.Preview || (step is null or OnboardingStep.Walkthrough && enabled());
+            });
+        }
+        var favoriteEventsWindow = new DockedHudWindow<GroupEvent>(
             "Amor RP — Favorite events###AmorRPFavoriteEvents", "##EventsContent",
             () => new(configuration.FavoriteEventsDocked, configuration.FavoriteEventsEdge, configuration.FavoriteEventsAutoHide,
                 configuration.FavoriteEventsPosition, new(configuration.FavoriteEventsFloatX, configuration.FavoriteEventsFloatY),
@@ -130,54 +153,56 @@ public sealed class Plugin : IDalamudPlugin
                 if (next.Docked) configuration.FavoriteEventsPosition = next.Position.X;
                 else { configuration.FavoriteEventsFloatX = next.Position.X; configuration.FavoriteEventsFloatY = next.Position.Y; }
             },
-            () => configuration.FavoriteEventsDocked = !configuration.FavoriteEventsDocked,
-            SaveHud, mainWindow.UpcomingFavoriteEvents, mainWindow.DrawFavoriteEvents, HudAvailable)
+            SaveHud, mainWindow.UpcomingFavoriteEvents, mainWindow.DrawFavoriteEvents, HudAvailable,
+            sampleRows: () => [new(Guid.Empty, Guid.Empty, Guid.Empty, "", "Example event", "", "", default, default, 1)])
             { IsOpen = configuration.ShowFavoriteEvents };
         mainWindow.SetFavoriteEventsVisible = visible => favoriteEventsWindow.IsOpen = visible;
-        windows.AddWindow(favoriteEventsWindow);
+        AddHud(OnboardingStep.FavoriteEvents, favoriteEventsWindow, () => configuration.ShowFavoriteEvents);
         var coin = configuration.CoinHud;
         var coinWindow = new DockedHudWindow<string>(
-            "Amor RP — Coins###AmorRPCoins", "##CoinContent", coin.Layout, coin.Move, () => coin.Docked = !coin.Docked,
-            SaveHud, mainWindow.CoinBalance, mainWindow.DrawCoinHud, HudAvailable) { IsOpen = coin.Visible };
+            "Amor RP — Coins###AmorRPCoins", "##CoinContent", coin.Layout, coin.Move,
+            SaveHud, mainWindow.CoinBalance, mainWindow.DrawCoinHud, HudAvailable, sampleRows: () => ["120 coins"]) { IsOpen = coin.Visible };
         mainWindow.SetCoinHudVisible = visible => coinWindow.IsOpen = visible;
-        windows.AddWindow(coinWindow);
+        AddHud(OnboardingStep.Coins, coinWindow, () => coin.Visible);
         var health = configuration.HealthHud;
         var healthWindow = new DockedHudWindow<AmorRP.Contracts.Combat.CombatSheet>(
-            "Amor RP — Health###AmorRPHealth", "##HealthContent", health.Layout, health.Move, () => health.Docked = !health.Docked,
-            SaveHud, mainWindow.HealthHudRows, mainWindow.DrawHealthHud, HudAvailable) { IsOpen = health.Visible };
+            "Amor RP — Health###AmorRPHealth", "##HealthContent", health.Layout, health.Move,
+            SaveHud, mainWindow.HealthHudRows, mainWindow.DrawHealthHud, HudAvailable, sampleRows: () => [PreviewCharacter]) { IsOpen = health.Visible };
         mainWindow.SetHealthHudVisible = visible => healthWindow.IsOpen = visible;
-        windows.AddWindow(healthWindow);
+        AddHud(OnboardingStep.Health, healthWindow, () => health.Visible);
         var potions = configuration.PotionHud;
         var potionWindow = new DockedHudWindow<AmorRP.Contracts.Combat.CombatSheet>(
-            "Amor RP — Potions###AmorRPPotionHud", "##PotionContent", potions.Layout, potions.Move, () => potions.Docked = !potions.Docked,
+            "Amor RP — Potions###AmorRPPotionHud", "##PotionContent", potions.Layout, potions.Move,
             SaveHud, mainWindow.PotionHudRows, mainWindow.DrawPotionHud, HudAvailable, baseWidth: 205,
-            frameRows: rows => rows.Length == 0 ? 1 : 2) { IsOpen = potions.Visible };
+            frameRows: rows => rows.Length == 0 ? 1 : 2, sampleRows: () => [PreviewCharacter with { Potions = [null, null] }]) { IsOpen = potions.Visible };
         mainWindow.SetPotionHudVisible = visible =>
         {
             potionWindow.IsOpen = visible;
             if (visible) potionWindow.Reveal();
         };
-        windows.AddWindow(potionWindow);
+        AddHud(OnboardingStep.Potions, potionWindow, () => potions.Visible);
         var actions = configuration.ActionsHud;
         actionsWindow = new("Amor RP — Actions###AmorRPCombatActionsWorkspace", "##ActionsContent",
-            actions.Layout, actions.Move, () => actions.Docked = !actions.Docked, SaveHud,
-            mainWindow.ActionsHudRows, mainWindow.DrawActionsHud, HudAvailable, baseWidth: 280, frameRows: mainWindow.ActionsHudFrameRows)
+            actions.Layout, actions.Move, SaveHud,
+            mainWindow.ActionsHudRows, mainWindow.DrawActionsHud, HudAvailable, baseWidth: 280, frameRows: mainWindow.ActionsHudFrameRows,
+            sampleRows: () => [PreviewCharacter])
             { IsOpen = actions.Visible };
         mainWindow.SetActionsHudVisible = visible =>
         {
             actionsWindow.IsOpen = visible;
             if (visible) actionsWindow.Reveal();
         };
-        windows.AddWindow(actionsWindow);
+        AddHud(OnboardingStep.Actions, actionsWindow, () => actions.Visible);
         discordButton = MenuWindowButtons.Discord(mainWindow.OpenDiscordInvite);
         menuWindows = [mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, activityLogWindow, .. workspaceWindows.Values];
         foreach (var menu in menuWindows)
         {
             if (MenuWindowButtons.Add(menu, Open, OpenLog, mainWindow.RefreshData, isLog: menu == activityLogWindow) is { } logButton)
                 logButtons.Add(logButton);
-            windows.AddWindow(menu);
+            if (menu == hub || menu == workspaceWindows[WorkspaceKind.Session]) playerWindows.AddWindow(menu);
+            else windows.AddWindow(menu);
         }
-        windows.AddWindow(onboardingWindow);
+        onboardingWindows.AddWindow(onboardingWindow);
         launcherWindows.AddWindow(launcherWindow);
         commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "/amorrp → Settings" });
         pluginInterface.UiBuilder.Draw += Draw;
@@ -200,9 +225,18 @@ public sealed class Plugin : IDalamudPlugin
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;
             var discord = discordButtonVisible ? mainWindow.DiscordIcon() : null;
             discordButton.IconColor = discord == null ? null : System.Numerics.Vector4.Zero;
-            windows.Draw();
+            var step = Onboarding;
+            if (step == null) windows.Draw();
+            if (step is null or OnboardingStep.Walkthrough) playerWindows.Draw();
+            foreach (var update in updateHudVisibility) update(Onboarding);
+            hudWindows.Draw();
+            onboardingWindows.Draw();
             if (discord != null) MenuWindowButtons.DrawDiscordIcon(menuWindows, discordButton, discord);
         }
+        var launcherStep = GameplayAvailable ? Onboarding : null;
+        launcherWindow.Preview = launcherStep is OnboardingStep.QuickBar or OnboardingStep.FindHome;
+        launcherWindow.PointToHome = launcherStep == OnboardingStep.FindHome;
+        launcherWindow.IsOpen = launcherWindow.Preview || (launcherStep is null or OnboardingStep.Walkthrough && configuration.ShowLauncher);
         launcherWindows.Draw();
         updateWindows.Draw();
         if (GameplayAvailable) mainWindow.SaveUnfocusedBadgeDesigns();
@@ -280,6 +314,11 @@ public sealed class Plugin : IDalamudPlugin
     private void ToggleWorkspace(WorkspaceKind kind)
     {
         if (!TryUseGameplay()) return;
+        if (kind == WorkspaceKind.Season && Onboarding == OnboardingStep.FindHome)
+        {
+            mainWindow.OpenOnboardingHome();
+            return;
+        }
         if (kind == WorkspaceKind.Groups)
         {
             if (IsWorkspaceOpen(kind)) hub.IsOpen = false;
@@ -341,6 +380,9 @@ public sealed class Plugin : IDalamudPlugin
         updateWindows.RemoveAllWindows();
         launcherWindows.RemoveAllWindows();
         windows.RemoveAllWindows();
+        playerWindows.RemoveAllWindows();
+        hudWindows.RemoveAllWindows();
+        onboardingWindows.RemoveAllWindows();
         updates.Dispose();
         mainWindow.Dispose();
     }

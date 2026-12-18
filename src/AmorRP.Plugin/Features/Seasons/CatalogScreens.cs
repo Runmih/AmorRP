@@ -20,6 +20,10 @@ public sealed partial class SeasonsPanel
     private int recipeStackSize = 99;
     private string[] RecipeTypes => CraftingTypes.Types(recipeDiscipline);
     private string RecipeType => RecipeTypes[Math.Clamp(definitionType, 0, RecipeTypes.Length - 1)];
+    private int RecipeNameLimit => serviceLimits?.DefinitionNameTextElements ?? 80;
+    private string? RecipeNameError => PlainText.Error(definitionName, RecipeNameLimit)
+        ?? (string.Equals(definitionName.Trim(), "Character Reset Potion", StringComparison.OrdinalIgnoreCase)
+            ? "Character Reset Potion is a built-in shop product." : null);
     private void SetRecipeMode(CraftingDiscipline discipline)
     {
         if (recipeDiscipline == discipline) return;
@@ -58,12 +62,22 @@ public sealed partial class SeasonsPanel
             var count = gear.DiceCount;
             var sides = gear.DiceSides;
             var twoHanded = gear.TwoHanded;
-            ImGui.Combo("Attack and damage stat", ref ability, abilities, abilities.Length);
-            ImGui.InputInt("Damage dice count", ref count);
-            ImGui.InputInt("Sides per die", ref sides);
+            if (BeginRecipeColumns("WeaponDice", 23, 1.45f, .75f, 1))
+            {
+                ImGui.TableNextColumn();
+                FieldLabel("Attack & damage stat");
+                ImGui.Combo("##WeaponAbility", ref ability, abilities, abilities.Length);
+                ImGui.TableNextColumn();
+                FieldLabel("Dice count");
+                ImGui.InputInt("##WeaponDiceCount", ref count);
+                ImGui.TableNextColumn();
+                FieldLabel("Sides per die");
+                ImGui.InputInt("##WeaponDiceSides", ref sides);
+                ImGui.EndTable();
+            }
             ImGui.Checkbox("Two-handed", ref twoHanded);
             recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200), twoHanded);
-            ImGui.TextDisabled($"Damage: {recipeGear.DiceCount}d{recipeGear.DiceSides} + {recipeGear.Ability} modifier");
+            ImGui.TextDisabled(RecipeGearSummary(recipeGear));
         }
         else if (type == "shield")
         {
@@ -73,7 +87,9 @@ public sealed partial class SeasonsPanel
         else
         {
             var value = recipeGear is { Form: "armor" } armor ? armor.Value : 12;
-            ImGui.InputInt("Armor class", ref value);
+            ImGui.TextUnformatted("Armor class");
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 9);
+            ImGui.InputInt("##RecipeArmorClass", ref value);
             recipeGear = new("armor", null, Math.Clamp(value, 10, 25));
         }
     }
@@ -122,52 +138,34 @@ public sealed partial class SeasonsPanel
             ImGui.EndTable();
         }
         if (recipes.Length == 0) Wrapped("No recipes yet.");
-        ImGui.EndChild(); ImGui.TableNextColumn(); ImGui.BeginChild("RecipeEditor", Vector2.Zero, true);
+        ImGui.EndChild(); ImGui.TableNextColumn();
+        BeginRecipeCard("RecipeEditor", definitionEditId == null ? $"New {recipeDiscipline} recipe" : $"Edit {recipeDiscipline} recipe");
         ImGui.PushItemWidth(-1);
         var editing = definitions.FirstOrDefault(x => x.Id == definitionEditId);
-        ImGui.TextUnformatted(editing?.Name ?? $"New {recipeDiscipline} recipe");
-        FieldLabel("Item type"); ImGui.BeginDisabled(editing != null);
-        if (ImGui.Combo("##RecipeType", ref definitionType, RecipeTypes.Select(TypeName).ToArray(), RecipeTypes.Length))
-        {
-            definitionCategory = 0;
-            recipeGear = null;
-            if (RecipeType != "potion") recipeStatPoints = 0;
-        }
-        ImGui.EndDisabled();
+        DrawRecipeIdentity(readOnly: null, existingDraft: definitionEditId.HasValue);
+        var nameError = RecipeNameError;
         var choices = categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray();
         if (choices.Length == 0) Wrapped("No active category accepts this item type. Ask the season owner to check the catalog.");
         definitionCategory = Math.Clamp(definitionCategory, 0, Math.Max(0, choices.Length - 1));
         if (choices.Length > 1) { FieldLabel("Category"); ImGui.Combo("##RecipeCategory", ref definitionCategory, choices.Select(x => x.Name).ToArray(), choices.Length); }
-        var recipeGroups = communityGroups.Where(g => g.IsMember).ToArray();
-        var groupName = recipeGroups.FirstOrDefault(g => g.Id == definitionGroup)?.Name;
-        FieldLabel("Recipe access");
-        if (definitionEditId.HasValue) ImGui.TextUnformatted(groupName ?? (definitionGroup.HasValue ? "Group members" : "Season"));
-        else if (ImGui.BeginCombo("##RecipeGroup", groupName ?? "Season"))
-        {
-            if (ImGui.Selectable("Season", definitionGroup == null)) definitionGroup = null;
-            foreach (var group in recipeGroups)
-                if (ImGui.Selectable(group.Name.Replace("##", "# #") + "###" + group.Id, definitionGroup == group.Id)) definitionGroup = group.Id;
-            ImGui.EndCombo();
-        }
-        var nameLimit = serviceLimits?.DefinitionNameTextElements ?? 80;
         var descriptionLimit = Math.Min(300, serviceLimits?.DefinitionDescriptionTextElements ?? 300);
-        FieldLabel("Item name"); LimitedInput("##RecipeName", ref definitionName, nameLimit);
-        var nameError = PlainText.Error(definitionName, nameLimit)
-            ?? (string.Equals(definitionName.Trim(), "Character Reset Potion", StringComparison.OrdinalIgnoreCase)
-                ? "Character Reset Potion is a built-in shop product." : null);
-        FieldNote("RecipeName", nameError, $"{PlainText.Characters(definitionName)}/{nameLimit} characters");
-        FieldLabel("Description"); WrappedInput("##RecipeDescription", ref definitionDescription, 524288, new(-1, ImGui.GetTextLineHeightWithSpacing() * 4), maximumCharacters: descriptionLimit);
+        FieldLabel("Description"); WrappedInput("##RecipeDescription", ref definitionDescription, 524288, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3), maximumCharacters: descriptionLimit);
         var descriptionError = PlainText.Error(definitionDescription, descriptionLimit, multiline: true, required: false);
-        FieldNote("RecipeDescription", descriptionError, $"{PlainText.Characters(definitionDescription)}/{descriptionLimit} characters · optional");
+        DrawRecipeNote(descriptionError, $"{PlainText.Characters(definitionDescription)}/{descriptionLimit} characters · optional");
         var isGear = CraftingTypes.IsGear(RecipeType);
         string? messageError = null;
-        if (isGear) DrawGearRecipeFields(RecipeType);
+        ImGui.Spacing();
+        if (isGear)
+        {
+            DrawSectionHeading(RecipeType == "weapon" ? "Weapon stats" : "Defense");
+            DrawGearRecipeFields(RecipeType);
+        }
         else
         {
             FieldLabel("Message posted when used");
             LimitedInput("##RecipeMessage", ref definitionMessage, ChatLimit, LiteralChatText.MaximumBytes + 1);
             messageError = LiteralChatText.Error(definitionMessage, ChatLimit);
-            FieldNote("RecipeMessage", messageError, $"{PlainText.Characters(definitionMessage)}/{ChatLimit} characters · {Encoding.UTF8.GetByteCount(definitionMessage)}/{LiteralChatText.MaximumBytes} bytes · <3 is allowed");
+            DrawRecipeNote(messageError, $"{PlainText.Characters(definitionMessage)}/{ChatLimit} characters · {Encoding.UTF8.GetByteCount(definitionMessage)}/{LiteralChatText.MaximumBytes} bytes");
             recipeStatus = DrawStatusSelector(recipeStatus, pinnedRecipeStatus);
             if (RecipeType == "potion" && ImGui.CollapsingHeader("Extra effects", recipeStatPoints > 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
             {
@@ -177,11 +175,25 @@ public sealed partial class SeasonsPanel
                     recipeStatPoints = Math.Clamp(recipeStatPoints, 1, 10);
             }
         }
-        if (CraftingTypes.Alchemy.Contains(RecipeType) && ImGui.InputInt("Max stack size", ref recipeStackSize))
-            recipeStackSize = Math.Clamp(recipeStackSize, 1, 9999);
-        FieldLabel($"{recipeDiscipline} points per unit"); ImGui.InputInt("##RecipeCost", ref definitionCost);
+        ImGui.Spacing();
+        DrawSectionHeading("Production");
+        if (BeginRecipeColumns("RecipeProduction", 20, 1, 1))
+        {
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{recipeDiscipline} points per unit");
+            ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
+            ImGui.InputInt("##RecipeCost", ref definitionCost);
+            if (CraftingTypes.Alchemy.Contains(RecipeType))
+            {
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted("Max stack size");
+                ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
+                if (ImGui.InputInt("##RecipeMaxStack", ref recipeStackSize)) recipeStackSize = Math.Clamp(recipeStackSize, 1, 9999);
+            }
+            ImGui.EndTable();
+        }
         var costValid = definitionCost > 0;
-        FieldNote("RecipeCost", costValid ? null : "Enter a positive whole-point cost.", "Each authorized character spends their own weekly points to create copies.");
+        if (!costValid) DrawRecipeNote("Enter a positive whole-point cost.");
         ImGui.Checkbox("Allow members to create copies of this recipe", ref definitionEnabled);
         var stale = editing != null && editing.Revision != definitionEditRevision;
         if (stale) { Wrapped("This recipe changed on the server. Reload it before saving a new revision."); if (ImGui.Button("Reload saved recipe")) SelectRecipe(editing!); }
@@ -200,6 +212,6 @@ public sealed partial class SeasonsPanel
             Wrapped("Stops future production. Existing copies and their messages stay intact.");
             if (ActionButton("Retire selected recipe")) Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions/{editing.Id}/retirement", null, ETag("definition", editing.Id, editing.Revision));
         }
-        ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable();
+        ImGui.PopItemWidth(); EndCharacterPanel(); ImGui.EndTable();
     }
 }

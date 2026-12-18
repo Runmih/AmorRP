@@ -9,7 +9,8 @@ internal readonly record struct HudLayout(bool Docked, LauncherEdge Edge, bool A
     Vector2 FloatingPosition, float Width, float Opacity, float BackgroundOpacity, bool ShowHeader, bool HideWhenEmpty);
 
 internal sealed class DockedHudWindow<T>(string title, string contentId, Func<HudLayout> layout,
-    Action<PanelPlacement> move, Action toggleDock, Action save, Func<T[]> read, Action<T[]> draw, Func<bool> loaded, float baseWidth = 210, Func<T[], int>? frameRows = null)
+    Action<PanelPlacement> move, Action save, Func<T[]> read, Action<T[]> draw, Func<bool> loaded,
+    float baseWidth = 210, Func<T[], int>? frameRows = null, Func<T[]>? sampleRows = null)
     : Window(title,
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoCollapse
@@ -21,13 +22,15 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
     private Vector2 contentSize;
     private T[] rows = [];
     private HudLayout current;
+    public bool Preview { get; set; }
 
     public override bool DrawConditions()
     {
         if (!loaded()) return false;
         current = layout();
         rows = read();
-        return rows.Length > 0 || !current.HideWhenEmpty;
+        if (Preview && rows.Length == 0 && sampleRows != null) rows = sampleRows();
+        return Preview || rows.Length > 0 || !current.HideWhenEmpty;
     }
 
     public void Reveal()
@@ -42,7 +45,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
         DisableWindowSounds = true;
         var scale = ImGuiHelpers.GlobalScale;
         var size = LauncherDock.ClampPercent(current.Width, 60, 160, 100) / 100;
-        expanded = handle.IsExpanded(current.Docked, current.Edge, current.AutoHide);
+        expanded = handle.IsExpanded(current.Docked, current.Edge, current.AutoHide) || Preview;
         var lineCount = (frameRows == null ? Math.Min(8, rows.Length) : 0) + (current.ShowHeader ? 1 : 0);
         var contentHeight = Math.Max(ImGui.GetTextLineHeightWithSpacing(),
             lineCount * ImGui.GetTextLineHeightWithSpacing() + (frameRows?.Invoke(rows) ?? 0) * ImGui.GetFrameHeightWithSpacing());
@@ -79,7 +82,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
                 ImGui.GetWindowDrawList().AddRectFilled(dock.Position, dock.Position + dock.Size,
                     ImGui.GetColorU32(background), ImGui.GetStyle().WindowRounding);
             }
-            handle.Draw(dock, placement => Place(placement, true), move, save, toggleDock);
+            handle.Draw(dock, placement => Place(placement, true), move, save);
             if (!expanded) return;
 
             ImGui.SetCursorScreenPos(dock.Position + dock.ButtonsPosition);
@@ -89,7 +92,14 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
             ImGui.PushStyleColor(ImGuiCol.ChildBg, Vector4.Zero);
             try
             {
-                if (ImGui.BeginChild(contentId, Vector2.Max(Vector2.One, available), false)) draw(rows);
+                if (ImGui.BeginChild(contentId, Vector2.Max(Vector2.One, available), false))
+                {
+                    if (Preview) ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1);
+                    ImGui.BeginDisabled(Preview);
+                    draw(rows);
+                    ImGui.EndDisabled();
+                    if (Preview) ImGui.PopStyleVar();
+                }
                 ImGui.EndChild();
             }
             finally { ImGui.PopStyleColor(); }

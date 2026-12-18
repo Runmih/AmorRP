@@ -23,24 +23,25 @@ Launcher order is Home, Crafting, Writing Log, Groups, Session, Trade, Season Ma
 
 ## Docking the quick bar
 
-In Settings → Interface, choose Top or Bottom for a horizontal bar, or Left or
-Right for a vertical bar. Use Position to move it along the edge. Size and
-Opacity apply immediately. Drag the quick bar or any HUD by its handle. An
-outline shows where it will land. Drop near a screen edge to dock or farther
-inside the viewport to float. The drop is saved to the existing docking settings.
+Drag the quick bar or any HUD by its handle. An outline shows where it will
+land. Drop near a screen edge to dock or farther inside the viewport to float.
+The quick bar runs horizontally on the top and bottom edges and vertically on
+the left and right. Drops are saved for the next session.
 
 With Auto-hide on, hover over the small edge handle to reveal the buttons. Click
 the handle to pin the bar open for the session, or click again to let it retract.
 The collapsed handle shows a red badge for incoming trades and a blue badge
 for unread announcements in the viewed season. Hovering over the handle
 labels the badges and shows their counts.
-Turn off Auto-hide to keep the bar visible across sessions. Clear Dock to edge
-in Settings or choose Undock from the handle menu to drag the bar freely.
 Favorite Events lists only upcoming event titles. Select a title to open its
 details in Home → Events. The Events tab also lists other upcoming events in the
-viewed season. Favorite Events and Coins share docking, width, opacity,
-background opacity, header visibility and hide-when-empty controls. Coins shows
-one balance based on spendable coins less outstanding debt.
+viewed season. The HUDs have width, opacity, background opacity, header
+visibility, and hide-when-empty controls. Coins shows one balance based on
+spendable coins less outstanding debt.
+
+Under Season Management → Testing → Test onboarding, server administrators can
+try the setup guide. The guide reveals each HUD with its controls, points to
+Home on the quick bar, and then adds a tour card inside each player page.
 
 ## Shared season context
 
@@ -63,7 +64,9 @@ Drag gear from Inventory into Equipped Gear, or drop a potion on a potion slot.
 Existing stacks above the limit are accessible through the inventory's overflow
 controls. Select an item to pin, use, or discard it where applicable. Consumables
 can be used with a blank emote channel. Discard opens an amount dialog. Crafting
-recipes show Name, Cost, and Access.
+recipes show Name, Cost, and Access. Editing and crafting use the same recipe
+card layout. In Crafting, the selected discipline’s points appear beside the
+main navigation. Hover over the bar to see the weekly reset in local time.
 
 The Character combat panel shows AC, the bonus to the attack roll, and the
 damage formula for the equipped weapon. With no weapon equipped, unarmed attacks

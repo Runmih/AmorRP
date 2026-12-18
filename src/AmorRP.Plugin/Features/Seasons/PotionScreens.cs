@@ -93,31 +93,32 @@ public sealed partial class SeasonsPanel
             }
             ImGui.EndTable();
         }
-        ImGui.EndChild(); ImGui.TableNextColumn(); ImGui.BeginChild("ProductionDetails", new(0, 0), true); ImGui.PushItemWidth(-1);
+        ImGui.EndChild(); ImGui.TableNextColumn();
+        BeginRecipeCard("ProductionDetails", "Craft recipe");
         if (recipes.Length == 0)
-        { Wrapped("No recipes match this search. Clear it to see all available recipes."); ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable(); return; }
-        var recipe = recipes[recipeChoice]; ImGui.TextUnformatted(recipe.Name); Wrapped(recipe.Description);
-        ImGui.Separator();
-        if (recipe.Gear is { } gear) ImGui.TextUnformatted(GearLabel(gear));
-        else
         {
-            ImGui.TextUnformatted("Message posted when used");
-            ImGui.BeginChild("ProductionMessage", new(0, ImGui.GetTextLineHeightWithSpacing() * 4), true);
-            Wrapped(recipe.Potion.UseMessage);
-            ImGui.EndChild();
-            if (recipe.StatPoints > 0) ImGui.TextUnformatted($"Grants {recipe.StatPoints} permanent stat points.");
+            Wrapped("No recipes match this search. Clear it to see all available recipes.");
+            EndCharacterPanel();
+            ImGui.EndTable();
+            return;
         }
-        FieldLabel("Units to craft"); ImGui.InputInt("##ProductionQuantity", ref productionQuantity);
+        var recipe = recipes[recipeChoice];
+        DrawCraftingRecipeCard(recipe);
+        ImGui.Spacing();
+        DrawSectionHeading("Production");
+        ImGui.TextUnformatted("Units to craft");
+        ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
+        ImGui.InputInt("##ProductionQuantity", ref productionQuantity);
         var cost = (long)productionQuantity * recipe.Potion.CreationCost;
         var remaining = quotas?.Items.FirstOrDefault(x => x.Kind == CraftingTypes.QuotaKind(recipe.TypeId))?.Remaining ?? 0;
         var max = serviceLimits?.MaxCreationQuantity ?? 100;
         var error = productionQuantity < 1 || productionQuantity > max ? $"Choose between 1 and {max} copies."
             : cost > remaining ? $"Not enough points: {cost} needed, {remaining} remaining." : null;
-        if (error != null) FieldNote("ProductionQuantity", error, "");
+        if (error != null) DrawRecipeNote(error);
         ImGui.BeginDisabled(error != null);
         if (ActionButton("Craft items##produceRecipeUnits")) Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, productionQuantity), activity: $"Craft {recipe.Name}");
         ImGui.EndDisabled();
-        ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable();
+        EndCharacterPanel(); ImGui.EndTable();
     }
     private static string DestinationId(int index) => index switch { 0 => "emote", 1 => "say", 2 => "party", >= 3 and <= 10 => "linkshell:" + (index - 2), _ => "crossworld-linkshell:" + (index - 10) };
     private static int DestinationIndex(string id) => Enumerable.Range(0, ChatCommand.Destinations.Length).FirstOrDefault(i => DestinationId(i) == id, -1);

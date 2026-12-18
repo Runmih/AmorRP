@@ -33,7 +33,7 @@ internal sealed class PanelHandle
     }
 
     public void Draw(LauncherDock dock, Func<PanelPlacement, LauncherDock> place, Action<PanelPlacement> move, Action save,
-        Action toggleDock, Action? openSettings = null, Action? openLog = null, string? status = null)
+        Action? openSettings = null, Action? openLog = null, string? status = null)
     {
         ImGui.SetCursorScreenPos(dock.Position + dock.GripPosition);
         var clicked = ImGui.InvisibleButton("##LauncherDockHandle", dock.GripSize);
@@ -75,18 +75,18 @@ internal sealed class PanelHandle
         var tint = PluginTheme.Accent;
         tint.W = hovered || dragging || pinned ? 1 : .62f;
         ImGui.GetWindowDrawList().AddRectFilled(center - half, center + half, ImGui.GetColorU32(tint), 2);
-        if (ImGui.BeginPopupContextItem("##PanelOptions"))
+        var hasOptions = openSettings != null || openLog != null;
+        if (hasOptions && ImGui.BeginPopupContextItem("##PanelOptions"))
         {
             HoldOpen();
-            if (ImGui.MenuItem(placement.Docked ? "Undock" : "Dock")) { toggleDock(); save(); }
             if (openSettings != null && ImGui.MenuItem("Settings")) openSettings();
             if (openLog != null && ImGui.MenuItem("Activity Log")) openLog();
             ImGui.EndPopup();
         }
         else if (hovered && !dragging)
-            ImGui.SetTooltip((placement.Docked && placement.AutoHide
-                ? "Drag to any edge to dock, or away to float. Click to pin. Right-click for options."
-                : "Drag to move or dock at a screen edge. Right-click for options.") + (status == null ? "" : "\n" + status));
+            ImGui.SetTooltip("Drag to a screen edge to dock, or away to float."
+                + (placement.Docked && placement.AutoHide ? " Click to pin." : "")
+                + (hasOptions ? " Right-click for options." : "") + (status == null ? "" : "\n" + status));
     }
 
     public void Closed()

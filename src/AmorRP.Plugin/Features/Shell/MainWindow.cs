@@ -1,6 +1,7 @@
 using System.Numerics;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Groups;
+using AmorRP.Plugin.Features.Seasons;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Game;
 using Dalamud.Bindings.ImGui;
@@ -49,14 +50,23 @@ public sealed class MainWindow : Window, IDisposable
     public bool GroupsSelected => communities.GroupsSelected;
     public void SelectGroupsPage() => communities.SelectGroupsPage();
     public bool CanOpenRecipeCreation => communities.CanOpenRecipeCreation;
+    internal void DrawCraftingPoints(float height) => communities.DrawCraftingPoints(height);
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;
     public bool CanPreviewOnboarding => communities.CanPreviewOnboarding;
+    internal OnboardingStep OnboardingStage => communities.OnboardingStage;
+    internal bool TouringSession => communities.TouringSession;
+    internal Func<WorkspaceKind, bool>? ShowOnboardingTour { get; set; }
+    internal void OpenOnboardingHome() => communities.OpenOnboardingHome();
     internal Action? OpenOnboarding { get; set; }
     internal Action? CloseOnboarding { get; set; }
     internal void DrawOnboardingPreview() => communities.DrawOnboardingPreview();
     public Action<WorkspaceKind>? OpenWorkspace { get; set; }
     public void ShowWorkspace(WorkspaceKind kind) => communities.OpenWorkspace(kind);
-    public void DrawWorkspace(WorkspaceKind kind) => communities.Draw(ProductServer.Origin, workspace: kind);
+    public void DrawWorkspace(WorkspaceKind kind)
+    {
+        if (ShowOnboardingTour?.Invoke(kind) == true) communities.DrawOnboardingTourCard();
+        communities.Draw(ProductServer.Origin, workspace: kind);
+    }
     public void SetWritingLogVisible(bool visible) => communities.SetWritingLogVisible(visible);
     public void OpenTradeFromLauncher() => communities.OpenTradeFromLauncher();
     public void OpenTradeRequests() => communities.OpenTradeRequests();

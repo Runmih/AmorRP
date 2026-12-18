@@ -199,7 +199,12 @@ public sealed partial class SeasonsPanel
         UiIcons.Draw(icon);
         ImGui.SameLine();
         ImGui.TextUnformatted(label);
+        DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {quota.Limit:N0}");
+    }
+
+    private static void DrawPointMeter(Quota quota, float width, float height, string label)
+    {
         var fraction = quota.Limit > 0 ? Math.Clamp((float)quota.Remaining / quota.Limit, 0, 1) : quota.Remaining > 0 ? 1 : 0;
-        ImGui.ProgressBar(fraction, new(-1, 0), $"{quota.Remaining:N0} / {quota.Limit:N0}");
+        ImGui.ProgressBar(fraction, new(width, height), label);
     }
 }

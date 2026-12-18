@@ -77,21 +77,6 @@ public sealed partial class SeasonsPanel
         discardTarget = null; removeItemsConfirmed = false; discardQuantity = removeQuantity = 1; itemRemovalReason = "";
         ClearCreationDrafts(); destination = -1;
     }
-    private void DrawQuota(string kind)
-    {
-        var quota = quotas?.Items.FirstOrDefault(x => x.Kind == kind);
-        if (quota == null) return;
-        var label = kind switch
-        {
-            "potion_points" => "Alchemy",
-            "cooking_points" => "Cooking",
-            AmorRP.Core.Combat.CombatRules.BlacksmithingQuota => "Blacksmithing",
-            _ => null
-        };
-        Wrapped(label == null ? $"You can create {quota.Remaining} more written items this week."
-            : $"Weekly {label} points: {quota.Remaining} of {quota.Limit} remaining");
-        Wrapped($"Next reset: {quota.ResetAt.LocalDateTime:g} (your local time)");
-    }
     private void ReadHolding(Holding row)
     {
         holdingSelection = row.Id; details = null;

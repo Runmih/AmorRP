@@ -16,12 +16,7 @@ public sealed partial class SeasonsPanel
         ImGui.BeginChild("SettingsContent", System.Numerics.Vector2.Zero, false);
         if (ImGui.BeginTabBar("PluginSettingsTabs", ImGuiTabBarFlags.FittingPolicyScroll))
         {
-            if (ImGui.BeginTabItem("Interface", requestedInterfaceSettings ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
-            {
-                requestedInterfaceSettings = false;
-                DrawInterfaceSettings();
-                ImGui.EndTabItem();
-            }
+            if (ImGui.BeginTabItem("Interface")) { DrawInterfaceSettings(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("Account", requestedAccountSettings ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
             {
                 requestedAccountSettings = false;
@@ -35,29 +30,7 @@ public sealed partial class SeasonsPanel
         ImGui.EndChild(); DrawSharedDialogsOnce();
     }
 
-    private static readonly string[] QuickBarEdges = ["Top · Horizontal", "Bottom · Horizontal", "Left · Vertical", "Right · Vertical"];
-
-    private static readonly string[] HudEdges = ["Top", "Bottom", "Left", "Right"];
-
-    private void DrawDockSettings(string[] edges, bool docked, Action<bool> setDocked, LauncherEdge edge, Action<LauncherEdge> setEdge,
-        bool autoHide, Action<bool> setAutoHide, float position, Action<float> setPosition)
-    {
-        if (ImGui.Checkbox("Dock to edge", ref docked)) { setDocked(docked); save(); }
-        var index = (int)edge;
-        if (docked && ImGui.Combo("Dock edge", ref index, edges, edges.Length))
-        {
-            edge = (LauncherEdge)index;
-            setEdge(edge);
-            save();
-        }
-        if (docked)
-        {
-            if (ImGui.Checkbox("Auto-hide", ref autoHide)) { setAutoHide(autoHide); save(); }
-            PercentSlider("Position along edge", position, 0, 100, 50, setPosition);
-        }
-        Wrapped(docked && autoHide ? "Hover to reveal. Drag the handle to move along the edge."
-            : "Drag the handle to move the panel.");
-    }
+    private static readonly string[] NavigationEdges = ["Top", "Bottom", "Left", "Right"];
 
     private void PercentSlider(string name, float value, float minimum, float maximum, float fallback, Action<float> update)
     {
@@ -70,23 +43,8 @@ public sealed partial class SeasonsPanel
     {
         if (ImGui.CollapsingHeader("Quick bar")) DrawQuickBarSettings();
 
-        if (ImGui.CollapsingHeader("Main window"))
-        {
-            var navigation = (int)configuration.HubNavigationEdge;
-            if (ImGui.Combo("Navigation position", ref navigation, HudEdges, HudEdges.Length))
-            {
-                configuration.HubNavigationEdge = (LauncherEdge)navigation;
-                save();
-            }
-        }
-
-        if (ImGui.CollapsingHeader("Automatic HUDs"))
-        {
-            var attached = configuration.ShowAttachedInterfaces;
-            if (ImGui.Checkbox("Enable automatic HUDs", ref attached))
-            { configuration.ShowAttachedInterfaces = attached; save(); }
-            Wrapped("The quick bar's Power button also controls automatic HUDs.");
-        }
+        if (ImGui.CollapsingHeader("Main window")) DrawNavigationSettings();
+        if (ImGui.CollapsingHeader("Automatic HUDs")) DrawAutomaticHudSettings();
 
         if (ImGui.CollapsingHeader("Favorite Events")) DrawFavoriteEventsSettings();
         if (ImGui.CollapsingHeader("Coins"))
@@ -102,44 +60,45 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private void DrawQuickBarSettings()
+    private void DrawNavigationSettings()
+    {
+        var navigation = (int)configuration.HubNavigationEdge;
+        if (ImGui.Combo("Navigation position", ref navigation, NavigationEdges, NavigationEdges.Length))
+        {
+            configuration.HubNavigationEdge = (LauncherEdge)navigation;
+            save();
+        }
+    }
+
+    private void DrawAutomaticHudSettings()
+    {
+        var attached = configuration.ShowAttachedInterfaces;
+        if (ImGui.Checkbox("Enable automatic HUDs", ref attached))
+        { configuration.ShowAttachedInterfaces = attached; save(); }
+        Wrapped("The quick bar’s Power button also controls automatic HUDs.");
+    }
+
+    private void DrawQuickBarSettings(bool onboarding = false)
     {
         ImGui.PushID("QuickBar");
         var show = configuration.ShowLauncher;
-        if (ImGui.Checkbox("Show quick bar", ref show))
+        if (ImGui.Checkbox(onboarding ? "Keep the quick bar after setup###Show quick bar" : "Show quick bar", ref show))
         { configuration.ShowLauncher = show; save(); SetLauncherVisible?.Invoke(show); }
-        DrawDockSettings(QuickBarEdges, configuration.QuickBarDocked, x => configuration.QuickBarDocked = x,
-            configuration.QuickBarEdge, x => configuration.QuickBarEdge = x,
-            configuration.QuickBarAutoHide, x => configuration.QuickBarAutoHide = x,
-            configuration.QuickBarPosition, x => configuration.QuickBarPosition = x);
-        if (!configuration.QuickBarDocked)
-        {
-            var orientation = LauncherDock.IsHorizontal(configuration.QuickBarEdge) ? 0 : 1;
-            if (ImGui.Combo("Orientation", ref orientation, ["Horizontal", "Vertical"], 2))
-            {
-                configuration.QuickBarEdge = orientation == 0 ? LauncherEdge.Top : LauncherEdge.Left;
-                save();
-            }
-        }
         PercentSlider("Size", configuration.QuickBarSize, 60, 160, 100, x => configuration.QuickBarSize = x);
         PercentSlider("Opacity", configuration.QuickBarOpacity, 25, 100, 100, x => configuration.QuickBarOpacity = x);
         ImGui.PopID();
     }
 
-    private void DrawFavoriteEventsSettings()
+    private void DrawFavoriteEventsSettings(bool onboarding = false)
     {
         ImGui.PushID("FavoriteEvents");
         var events = configuration.ShowFavoriteEvents;
-        if (ImGui.Checkbox("Show Favorite Events", ref events))
+        if (ImGui.Checkbox(onboarding ? "Keep Favorite Events after setup###Show Favorite Events" : "Show Favorite Events", ref events))
         { configuration.ShowFavoriteEvents = events; save(); SetFavoriteEventsVisible?.Invoke(events); }
         var header = configuration.FavoriteEventsShowHeader;
         if (ImGui.Checkbox("Show header", ref header)) { configuration.FavoriteEventsShowHeader = header; save(); }
         var hideEmpty = configuration.FavoriteEventsHideWhenEmpty;
         if (ImGui.Checkbox("Hide when there are no events", ref hideEmpty)) { configuration.FavoriteEventsHideWhenEmpty = hideEmpty; save(); }
-        DrawDockSettings(HudEdges, configuration.FavoriteEventsDocked, x => configuration.FavoriteEventsDocked = x,
-            configuration.FavoriteEventsEdge, x => configuration.FavoriteEventsEdge = x,
-            configuration.FavoriteEventsAutoHide, x => configuration.FavoriteEventsAutoHide = x,
-            configuration.FavoriteEventsPosition, x => configuration.FavoriteEventsPosition = x);
         PercentSlider("Width", configuration.FavoriteEventsSize, 60, 160, 100, x => configuration.FavoriteEventsSize = x);
         PercentSlider("Opacity", configuration.FavoriteEventsOpacity, 25, 100, 100, x => configuration.FavoriteEventsOpacity = x);
         PercentSlider("Background opacity", configuration.FavoriteEventsBackgroundOpacity, 0, 100, 100, x => configuration.FavoriteEventsBackgroundOpacity = x);
@@ -157,8 +116,6 @@ public sealed partial class SeasonsPanel
         var hideEmpty = panel.HideWhenEmpty;
         if (ImGui.Checkbox(emptyLabel, ref hideEmpty))
         { panel.HideWhenEmpty = hideEmpty; save(); }
-        DrawDockSettings(HudEdges, panel.Docked, x => panel.Docked = x, panel.Edge, x => panel.Edge = x,
-            panel.AutoHide, x => panel.AutoHide = x, panel.Position, x => panel.Position = x);
         PercentSlider("Width", panel.Width, 60, 160, 100, x => panel.Width = x);
         PercentSlider("Opacity", panel.Opacity, 25, 100, 100, x => panel.Opacity = x);
         PercentSlider("Background opacity", panel.BackgroundOpacity, 0, 100, 100, x => panel.BackgroundOpacity = x);

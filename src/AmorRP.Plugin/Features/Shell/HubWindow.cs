@@ -19,13 +19,15 @@ internal sealed class HubWindow : Window
 
     private readonly Configuration configuration;
     private readonly Action<WorkspaceKind> draw;
+    private readonly Action<float> drawCraftingPoints;
     private readonly Func<bool> loaded, canCreateRecipes;
 
-    public HubWindow(Configuration configuration, Action<WorkspaceKind> draw, Func<bool> loaded, Func<bool> canCreateRecipes)
+    public HubWindow(Configuration configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
         : base("###AmorRPSeasonWorkspace")
     {
         this.configuration = configuration;
         this.draw = draw;
+        this.drawCraftingPoints = drawCraftingPoints;
         this.loaded = loaded;
         this.canCreateRecipes = canCreateRecipes;
         Size = new(1040, 760);
@@ -63,7 +65,7 @@ internal sealed class HubWindow : Window
 
         if (edge is LauncherEdge.Bottom or LauncherEdge.Right)
         {
-            DrawContent(contentSize);
+            DrawContent(contentSize, horizontal ? 0 : button);
             if (!horizontal) ImGui.SameLine();
             DrawTabs(navSize, button, horizontal, showRecipeCreation);
         }
@@ -71,13 +73,17 @@ internal sealed class HubWindow : Window
         {
             DrawTabs(navSize, button, horizontal, showRecipeCreation);
             if (!horizontal) ImGui.SameLine();
-            DrawContent(Vector2.Zero);
+            DrawContent(Vector2.Zero, horizontal ? 0 : button);
         }
     }
 
-    private void DrawContent(Vector2 size)
+    private void DrawContent(Vector2 size, float verticalNavHeight)
     {
-        if (ImGui.BeginChild("HubContent", size, false)) draw(Page);
+        if (ImGui.BeginChild("HubContent", size, false))
+        {
+            if (Page == WorkspaceKind.Crafting && verticalNavHeight > 0) drawCraftingPoints(verticalNavHeight);
+            draw(Page);
+        }
         ImGui.EndChild();
     }
 
@@ -97,6 +103,11 @@ internal sealed class HubWindow : Window
                 ImGui.PopFont();
                 if (selected) ImGui.PopStyleColor();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(WorkspaceWindow.Title(page));
+            }
+            if (horizontal && Page == WorkspaceKind.Crafting)
+            {
+                ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X * 2);
+                drawCraftingPoints(button);
             }
         }
         ImGui.EndChild();
