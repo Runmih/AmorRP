@@ -6,13 +6,10 @@ using Dalamud.Interface.Windowing;
 namespace AmorRP.Plugin.Features.Shell;
 
 internal readonly record struct HudLayout(bool Docked, LauncherEdge Edge, bool AutoHide, float Position,
-    Vector2 FloatingPosition, float Width, float Opacity, float BackgroundOpacity, bool ShowHeader, bool HideWhenEmpty)
-{
-    public Vector2 HandlePosition => Docked ? new(Position, 0) : FloatingPosition;
-}
+    Vector2 FloatingPosition, float Width, float Opacity, float BackgroundOpacity, bool ShowHeader, bool HideWhenEmpty);
 
 internal sealed class DockedHudWindow<T>(string title, string contentId, Func<HudLayout> layout,
-    Action<Vector2> move, Action toggleDock, Action save, Func<T[]> read, Action<T[]> draw, Func<bool> loaded, float baseWidth = 210, Func<T[], int>? frameRows = null)
+    Action<PanelPlacement> move, Action toggleDock, Action save, Func<T[]> read, Action<T[]> draw, Func<bool> loaded, float baseWidth = 210, Func<T[], int>? frameRows = null)
     : Window(title,
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoCollapse
@@ -21,6 +18,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
     private readonly PanelHandle handle = new();
     private LauncherDock dock;
     private bool expanded;
+    private Vector2 contentSize;
     private T[] rows = [];
     private HudLayout current;
 
@@ -42,16 +40,14 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
     {
         RespectCloseHotkey = false;
         DisableWindowSounds = true;
-        var viewport = ImGui.GetMainViewport();
         var scale = ImGuiHelpers.GlobalScale;
         var size = LauncherDock.ClampPercent(current.Width, 60, 160, 100) / 100;
         expanded = handle.IsExpanded(current.Docked, current.Edge, current.AutoHide);
         var lineCount = (frameRows == null ? Math.Min(8, rows.Length) : 0) + (current.ShowHeader ? 1 : 0);
         var contentHeight = Math.Max(ImGui.GetTextLineHeightWithSpacing(),
             lineCount * ImGui.GetTextLineHeightWithSpacing() + (frameRows?.Invoke(rows) ?? 0) * ImGui.GetFrameHeightWithSpacing());
-        dock = LauncherDock.PlacePanel(current.Edge, viewport.WorkPos, viewport.WorkSize,
-            current.Position, new Vector2(baseWidth * scale * size, contentHeight), scale, expanded,
-            current.Docked, current.FloatingPosition, 6 * scale);
+        contentSize = new Vector2(baseWidth * scale * size, contentHeight);
+        dock = Place(new(current.Docked, current.Edge, current.Docked ? new(current.Position, 0) : current.FloatingPosition), expanded);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.SetNextWindowPos(dock.Position, ImGuiCond.Always);
@@ -59,7 +55,15 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
     }
 
     public override void PostDraw() => ImGui.PopStyleVar(2);
-    public override void OnClose() => handle.Closed(save);
+    public override void OnClose() => handle.Closed();
+
+    private LauncherDock Place(PanelPlacement placement, bool show)
+    {
+        var viewport = ImGui.GetMainViewport();
+        var scale = ImGuiHelpers.GlobalScale;
+        return LauncherDock.PlacePanel(placement.Edge, viewport.WorkPos, viewport.WorkSize, placement.Position.X,
+            contentSize, scale, show, placement.Docked, placement.Position, 6 * scale);
+    }
 
     public override void Draw()
     {
@@ -75,7 +79,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
                 ImGui.GetWindowDrawList().AddRectFilled(dock.Position, dock.Position + dock.Size,
                     ImGui.GetColorU32(background), ImGui.GetStyle().WindowRounding);
             }
-            handle.Draw(dock, current.HandlePosition, move, save, toggleDock);
+            handle.Draw(dock, placement => Place(placement, true), move, save, toggleDock);
             if (!expanded) return;
 
             ImGui.SetCursorScreenPos(dock.Position + dock.ButtonsPosition);

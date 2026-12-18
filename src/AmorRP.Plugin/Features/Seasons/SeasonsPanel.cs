@@ -143,47 +143,96 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     }
     private void DrawLogin(bool busy, string localName, string localWorld, uint worldId)
     {
-        if (session == null)
+        if (session != null)
         {
+            ImGui.TextUnformatted($"{session.Character.DisplayName} @ {session.Character.HomeWorldName}");
+            ImGui.BeginDisabled(busy);
+            if (ImGui.Button("Sign out this device")) Mutate("DELETE", "api/v2/auth/sessions/current", null, null, signOut: true);
+            ImGui.EndDisabled();
+            return;
+        }
+
+        if (!busy && loginPairingReady && loginAttempt is { } expired && expired.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            ResetLogin();
+            loginFeedback = "Login attempt expired. Start again.";
+        }
+
+        var font = ImGui.GetFontSize();
+        var available = ImGui.GetContentRegionAvail();
+        var width = Math.Min(available.X, font * 30);
+        var height = font * 15;
+        ImGui.SetCursorPos(ImGui.GetCursorPos() + new System.Numerics.Vector2(
+            Math.Max(0, (available.X - width) / 2), Math.Max(0, (available.Y - height) / 2)));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new System.Numerics.Vector2(font));
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, font * .55f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new System.Numerics.Vector4(.091f, .098f, .115f, 1));
+        ImGui.PushStyleColor(ImGuiCol.Border, new System.Numerics.Vector4(.40f, .33f, .23f, .72f));
+        if (ImGui.BeginChild("LoginCard", new System.Numerics.Vector2(Math.Max(1, width), height), true))
+        {
+            var pairing = loginPairingReady && loginAttempt != null;
+            DrawSectionHeading(pairing ? "Pair Amor RP" : "Sign in to Amor RP");
+            Wrapped("XIVAuth verifies the character you’re playing so Amor RP can keep your progress tied to that character. Other players can see your verified name and home world.");
+            ImGui.Spacing();
+
             if (busy)
             {
-                if (ImGui.Button("Cancel login")) { ClearWork(); loginFeedback = loginDiagnostic = ""; ResetLogin(); }
-                Wrapped(waitingForBrowser ? "Complete sign-in in your browser." : "Signing in…");
+                Wrapped(waitingForBrowser ? "Complete sign-in in your browser." : pairing ? "Pairing your character…" : "Signing in…");
+                DrawCancelLogin();
+            }
+            else if (pairing && loginAttempt is { } attempt)
+            {
+                FieldLabel("Pairing code");
+                ImGui.SetNextItemWidth(-1);
+                var submitted = ImGui.InputTextWithHint("##PairingCode", "Paste the code from your browser", ref loginPairingCode, 64, ImGuiInputTextFlags.EnterReturnsTrue);
+                var canSubmit = !string.IsNullOrWhiteSpace(loginPairingCode);
+                ImGui.BeginDisabled(!canSubmit);
+                if ((LoginAction("Finish login") || submitted) && canSubmit)
+                {
+                    var code = loginPairingCode;
+                    var key = loginExchangeKey;
+                    var uri = origin!;
+                    Start(async ct =>
+                    {
+                        var tokens = await client.ExchangeLoginAsync(uri, attempt, code, key, ct);
+                        return () => Accept(tokens);
+                    }, "Pairing this plugin…");
+                }
+                ImGui.EndDisabled();
+                DrawCancelLogin();
             }
             else
             {
-                if (loginPairingReady && loginAttempt != null)
-                {
-                    if (loginAttempt.ExpiresAt <= DateTimeOffset.UtcNow) { ResetLogin(); loginFeedback = "Login attempt expired. Start again."; }
-                    else
-                    {
-                        ImGui.InputText("Pairing code", ref loginPairingCode, 64);
-                        Wrapped("Paste the code from your verified browser page into this plugin only.");
-                        ImGui.BeginDisabled(string.IsNullOrWhiteSpace(loginPairingCode));
-                        if (ImGui.Button("Finish login"))
-                        {
-                            var attempt = loginAttempt; var code = loginPairingCode; var key = loginExchangeKey; var uri = origin!;
-                            Start(async ct => { var tokens = await client.ExchangeLoginAsync(uri, attempt, code, key, ct); return () => Accept(tokens); }, "Pairing this plugin…");
-                        }
-                        ImGui.EndDisabled(); ImGui.SameLine();
-                        if (ImGui.Button("Cancel login")) { ClearWork(); ResetLogin(); loginFeedback = ""; }
-                        DrawLoginFeedback();
-                        return;
-                    }
-                }
-                ImGui.BeginDisabled(origin == null || localName.Length == 0 || localWorld.Length == 0);
-                if (ImGui.Button("Log in with XIVAuth")) BeginLogin(localName, localWorld, worldId);
+                var characterLoaded = localName.Length > 0 && localWorld.Length > 0;
+                ImGui.BeginDisabled(origin == null || !characterLoaded);
+                if (LoginAction("Sign in with XIVAuth")) BeginLogin(localName, localWorld, worldId);
                 ImGui.EndDisabled();
-                Wrapped("Signing in automatically includes you in every season. Other players can see your verified character name and home world.");
-                if (localName.Length == 0 || localWorld.Length == 0) Wrapped("Log into your FFXIV character first.");
-                DrawLoginFeedback();
+                if (!characterLoaded) Wrapped("Log into your FFXIV character first.");
             }
-            return;
+            DrawLoginFeedback();
         }
-        ImGui.TextUnformatted($"{session.Character.DisplayName} @ {session.Character.HomeWorldName}");
-        ImGui.BeginDisabled(busy);
-        if (ImGui.Button("Sign out this device")) Mutate("DELETE", "api/v2/auth/sessions/current", null, null, signOut: true);
-        ImGui.EndDisabled();
+        ImGui.EndChild();
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar(2);
+    }
+
+    private static bool LoginAction(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, InventoryGold);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new System.Numerics.Vector4(.96f, .84f, .61f, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new System.Numerics.Vector4(.76f, .63f, .36f, 1));
+        ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(.15f, .12f, .08f, 1));
+        var clicked = ImGui.Button(label, new System.Numerics.Vector2(-1, ImGui.GetFrameHeight() * 1.45f));
+        ImGui.PopStyleColor(4);
+        return clicked;
+    }
+
+    private void DrawCancelLogin()
+    {
+        if (!ImGui.SmallButton("Cancel login")) return;
+        ClearWork();
+        ResetLogin();
+        loginFeedback = loginDiagnostic = "";
     }
 
     public void Tick()

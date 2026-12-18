@@ -16,7 +16,11 @@ public sealed partial class SeasonsPanel
             groupDepositRefresh.Invalidate();
         }
         if (request.Operation.Kind is CommandKind.CreateGroupShift or CommandKind.CancelGroupShift) groupShiftsRefresh.Invalidate();
-        if (request.Operation.Kind == CommandKind.SetSeasonCreationPermission) seasonCreationAccessLoaded = false;
+        if (request.Operation.Kind == CommandKind.SetSeasonCreationPermission)
+        {
+            AcceptCreationPermission(ReadCommand<SeasonCreationPermission>(response.Json));
+            return;
+        }
         // A recovered action may belong to another community. Its durable
         // receipt is still acknowledged, but must not overwrite this editor.
         if (!request.AppliesToSeason(community?.Id)) return;

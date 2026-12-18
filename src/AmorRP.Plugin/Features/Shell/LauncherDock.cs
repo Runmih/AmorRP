@@ -4,6 +4,8 @@ namespace AmorRP.Plugin.Features.Shell;
 
 public enum LauncherEdge { Top, Bottom, Left, Right }
 
+internal readonly record struct PanelPlacement(bool Docked, LauncherEdge Edge, Vector2 Position);
+
 internal readonly record struct LauncherDock(
     Vector2 Position, Vector2 Size, Vector2 GripPosition, Vector2 GripSize,
     Vector2 ButtonsPosition, float ButtonSize, float Gap, float Travel, float VerticalTravel = 0)
@@ -12,6 +14,28 @@ internal readonly record struct LauncherDock(
 
     public static float ClampPercent(float value, float minimum, float maximum, float fallback) =>
         float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : fallback;
+
+    public static (PanelPlacement Placement, LauncherDock Preview) DropAt(Vector2 pointer, Vector2 gripCenter,
+        Vector2 origin, Vector2 viewport, float snapDistance, LauncherEdge currentEdge, Func<PanelPlacement, LauncherDock> place)
+    {
+        var local = Vector2.Clamp(pointer - origin, Vector2.Zero, Vector2.Max(Vector2.Zero, viewport));
+        var distance = local.Y;
+        var edge = LauncherEdge.Top;
+        if (viewport.Y - local.Y < distance) { distance = viewport.Y - local.Y; edge = LauncherEdge.Bottom; }
+        if (local.X < distance) { distance = local.X; edge = LauncherEdge.Left; }
+        if (viewport.X - local.X < distance) { distance = viewport.X - local.X; edge = LauncherEdge.Right; }
+
+        var docked = distance <= snapDistance;
+        var placement = new PanelPlacement(docked, docked ? edge : currentEdge, Vector2.Zero);
+        var start = place(placement);
+        var offset = gripCenter - (start.Position + start.GripPosition + start.GripSize / 2);
+        static float Percent(float value, float travel) => travel > 0 ? Math.Clamp(100 * value / travel, 0, 100) : 0;
+        var position = docked
+            ? new Vector2(Percent(IsHorizontal(edge) ? offset.X : offset.Y, start.Travel), 0)
+            : new Vector2(Percent(offset.X, start.Travel), Percent(offset.Y, start.VerticalTravel));
+        placement = placement with { Position = position };
+        return (placement, place(placement));
+    }
 
     public static LauncherDock Place(LauncherEdge edge, Vector2 origin, Vector2 viewport, float position,
         float buttonSize, float scale, int buttonCount, bool expanded, bool docked = true, Vector2 floatingPosition = default)

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AmorRP.Contracts.Auth;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Core.Combat;
@@ -21,6 +22,7 @@ public sealed partial class SeasonsPanel
         if (!members.Any(x => x.Character.Id == row.Character.Id)) members = [..members, row];
         inspectorRefresh.Reset();
         memberSelection = row.Character.Id; memberDraftEtag = row.Etag;
+        ResetCreationPermissionEditor();
         LoadMemberCraftingLimits(row, row.CraftingLimits ?? new MemberCraftingLimits());
         LoadPersonalNote(row);
         blockedGameplayGrants.Clear();
@@ -41,8 +43,10 @@ public sealed partial class SeasonsPanel
     }
     private void DrawMembers(MemberView view = MemberView.Directory)
     {
-        if (community == null) { DrawNoSeason(); return; }
-        DrawRefreshState(rosterRefresh, "Members");
+        var globalRoster = community == null && view == MemberView.Management && IsSeasonAdministrator;
+        if (community == null && !globalRoster) { DrawNoSeason(); return; }
+        if (globalRoster) ReadCreationRoster();
+        else DrawRefreshState(rosterRefresh, "Members");
         var narrow = ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize("Character description and private notes").X * 1.7f;
         if (!ImGui.BeginTable("MemberLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Members", ImGuiTableColumnFlags.WidthStretch, .38f); if (!narrow) ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthStretch, .62f);
@@ -50,49 +54,58 @@ public sealed partial class SeasonsPanel
         UiIcons.SearchLabel();
         ImGui.SetNextItemWidth(Math.Max(70, ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() * 1.6f));
         var searchNow = ImGui.InputTextWithHint("##MemberSearch", "Search all members (Enter)…", ref memberSearch, 201, ImGuiInputTextFlags.EnterReturnsTrue);
-        if (searchNow || ImGui.IsItemDeactivatedAfterEdit()) SearchMembers();
+        if (searchNow || ImGui.IsItemDeactivatedAfterEdit()) SearchRoster();
         ImGui.SameLine();
         ImGui.BeginDisabled(memberSearch.Length == 0 && appliedMemberSearch.Length == 0);
-        if (UiIcons.ClearButton("Clear member search")) { memberSearch = ""; SearchMembers(); }
+        if (UiIcons.ClearButton("Clear member search")) { memberSearch = ""; SearchRoster(); }
         ImGui.EndDisabled();
-        var visibleMembers = (appliedMemberSearch.Length > 0 ? memberSearchResults : members)
-            .Where(x => view != MemberView.Directory || x.Status == "active").ToArray();
+        var visibleMembers = globalRoster ? creationRoster.Items.Select(row => row.Character).ToArray()
+            : (appliedMemberSearch.Length > 0 ? memberSearchResults : members)
+                .Where(row => view != MemberView.Directory || row.Status == "active").Select(row => row.Character).ToArray();
         if (appliedMemberSearch.Length > 0 && visibleMembers.Length == 0) Wrapped("No members found.");
-        Member? clickedMember = null;
+        Guid? clicked = null;
         if (ImGui.BeginTable("MemberRows", 1, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
             foreach (var row in visibleMembers)
             {
-                ImGui.PushID(row.Character.Id.ToString());
+                ImGui.PushID(row.Id.ToString());
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (SelectListRow(row.Character.DisplayName + "###Member", memberSelection == row.Character.Id)) clickedMember = row;
+                if (SelectListRow(row.DisplayName + "###Member", memberSelection == row.Id)) clicked = row.Id;
                 ImGui.PopID();
             }
             ImGui.EndTable();
         }
-        if (clickedMember != null) RequestMemberSelection(clickedMember);
+        if (clicked is { } selectedCharacter) RequestMemberSelection(selectedCharacter);
         DrawMemberSwitchDialog();
-        if ((appliedMemberSearch.Length > 0 ? memberSearchCursor : membersCursor) != null && ActionButton("More members", mutation: false))
-            SearchMembers(more: true);
+        var next = globalRoster ? creationRoster.NextCursor : appliedMemberSearch.Length > 0 ? memberSearchCursor : membersCursor;
+        if (next != null && ActionButton("More members", mutation: false)) SearchRoster(more: true);
         ImGui.EndChild(); ImGui.TableNextColumn(); ImGui.BeginChild("SelectedMember", Vector2.Zero, true); ImGui.PushItemWidth(-1);
         var target = SelectedMember;
         if (view == MemberView.Directory && target?.Status != "active") target = null;
-        if (target == null) Wrapped("Select a member on the left. Their available actions appear here.");
+        if (target == null)
+        {
+            if (globalRoster && globalRosterSelection is { } character)
+            {
+                ImGui.TextUnformatted(character.DisplayName);
+                DrawCommunityPermissions(character, null);
+            }
+            else Wrapped("Select a member on the left. Their available actions appear here.");
+        }
         else
         {
             ImGui.TextUnformatted(target.Character.DisplayName);
             if (view != MemberView.Management)
             {
                 if (target.Description.Length > 0) Wrapped(target.Description);
-                if (!SeasonReadOnly && target.Status == "active" && target.Character.Id != session!.Character.Id && !target.TradingRestricted && !community.MyTradingRestricted && ImGui.Button("Trade with this member"))
+                if (!SeasonReadOnly && target.Status == "active" && target.Character.Id != session!.Character.Id && !target.TradingRestricted && !community!.MyTradingRestricted && ImGui.Button("Trade with this member"))
                 { if (BeginTradeRequest()) SendTradeRequest(target); }
                 DrawMemberBadges(target.Character.Id);
                 DrawPersonalNote(target);
             }
             if (CanNominatePermit && target.Status == "active" && ActionButton("Request Slave listing")) NominatePermit(target);
-            if (view == MemberView.Directory && CanManageCommunityMembers && ImGui.Button("Manage this member"))
+            if (view == MemberView.Directory && (CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.Button("Manage this member"))
             { requestedManagementMembers = true; OpenWorkspaceWindow?.Invoke(WorkspaceKind.CommunityManagement); }
             if (view != MemberView.Directory && CanManageGameplay && target.Status == "active")
             {
@@ -106,19 +119,27 @@ public sealed partial class SeasonsPanel
             if (view == MemberView.Management && CanManageGameplay && target.Status == "active" && (!target.IsOwner || Owner))
                 DrawMemberCraftingLimits(target);
             if (view == MemberView.Management && CanGeneralModerate && target.Status == "active") DrawCombatHealthAdmin(target);
-            if (view != MemberView.Directory && Owner && target.Status == "active" && !target.IsOwner) DrawCommunityPermissions(target);
+            if (view == MemberView.Management && (IsSeasonAdministrator || Owner && target.Status == "active" && !target.IsOwner))
+                DrawCommunityPermissions(target.Character, Owner && target.Status == "active" && !target.IsOwner ? target : null);
             if (view != MemberView.Directory && CanCoins && target.Status == "active")
             {
                 EnsureMemberBalance(target);
                 if (ImGui.CollapsingHeader("Currency")) DrawMemberCurrency(target);
             }
-            if (view != MemberView.Directory && (Owner || community.MyCapabilities.Contains("inventory.remove")) && ImGui.CollapsingHeader("Manage items")) DrawMemberInventory(target);
+            if (view != MemberView.Directory && (Owner || community!.MyCapabilities.Contains("inventory.remove")) && ImGui.CollapsingHeader("Manage items")) DrawMemberInventory(target);
             if (view != MemberView.Directory && Owner && !target.IsOwner && ImGui.CollapsingHeader("Ownership")) DrawMemberOwnershipTransfer(target);
         }
         ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable();
+
+        void SearchRoster(bool more = false)
+        {
+            if (globalRoster) ReadCreationRoster(search: true, more: more);
+            else SearchMembers(more);
+        }
     }
     private bool HasMemberDrafts()
     {
+        if (creationPermissionDraft.HasValue) return true;
         var current = SelectedMember;
         if (current == null) return false;
         var caps = current.Capabilities;
@@ -137,11 +158,23 @@ public sealed partial class SeasonsPanel
             || grantPermitListings != caps.Contains(ManagePermitListings)
             || grantGroupCreation != caps.Contains("groups.create") || grantGroupManagement != caps.Contains("groups.manage");
     }
-    private void RequestMemberSelection(Member member)
+    private void RequestMemberSelection(Guid characterId)
     {
-        if (memberSelection == member.Character.Id) return;
-        if (!HasMemberDrafts()) { SelectMember(member); return; }
-        pendingMemberSelection = member.Character.Id; ImGui.OpenPopup("Switch member and discard drafts?");
+        if (memberSelection == characterId) return;
+        if (!HasMemberDrafts()) { SelectRosterCharacter(characterId); return; }
+        pendingMemberSelection = characterId; ImGui.OpenPopup("Switch member and discard drafts?");
+    }
+
+    private void SelectRosterCharacter(Guid characterId)
+    {
+        if (community == null)
+        {
+            memberSelection = characterId;
+            globalRosterSelection = creationRoster.Items.FirstOrDefault(row => row.Character.Id == characterId)?.Character;
+            ResetCreationPermissionEditor();
+        }
+        else if (members.Concat(memberSearchResults).FirstOrDefault(row => row.Character.Id == characterId) is { } member)
+            SelectMember(member);
     }
     private void DrawMemberSwitchDialog()
     {
@@ -149,8 +182,7 @@ public sealed partial class SeasonsPanel
         Wrapped("You have unfinished member changes or private notes. Switching will discard those drafts.");
         if (ImGui.Button("Discard drafts and switch"))
         {
-            var next = members.Concat(memberSearchResults).FirstOrDefault(x => x.Character.Id == pendingMemberSelection);
-            if (next != null) SelectMember(next);
+            if (pendingMemberSelection is { } next) SelectRosterCharacter(next);
             pendingMemberSelection = null; ImGui.CloseCurrentPopup();
         }
         ImGui.SameLine(); if (ImGui.Button("Keep editing")) { pendingMemberSelection = null; ImGui.CloseCurrentPopup(); }
@@ -201,9 +233,12 @@ public sealed partial class SeasonsPanel
         authorizationResultFor = target.Character.Id; authorizationResult = "Saving permissions…"; authorizationDiagnostic = "";
         Mutate("PUT", $"api/v2/seasons/{community!.Id}/members/{target.Character.Id}/capabilities", permissions, memberDraftEtag ?? target.Etag);
     }
-    private void DrawCommunityPermissions(Member target)
+    private void DrawCommunityPermissions(Character character, Member? target)
     {
         if (!ImGui.CollapsingHeader("Season permissions")) return;
+        if (IsSeasonAdministrator) DrawCreationPermission(character);
+        if (target == null) return;
+        if (IsSeasonAdministrator) ImGui.Separator();
         DrawPermissionConflict(target);
         ImGui.TextUnformatted("Moderation");
         ImGui.Checkbox("General Moderation", ref grantGeneralModeration);

@@ -75,7 +75,8 @@ public sealed partial class SeasonsPanel
         discordGroupRefresh.Invalidate();
         groupStorageRefresh.Invalidate();
         groupDepositRefresh.Invalidate();
-        seasonCreationAccessLoaded = false;
+        creationRosterRequested = false;
+        creationPermissionRefresh.Invalidate();
         contextCustomerRefresh.Invalidate();
         favoriteRefresh.Invalidate();
         iconRefresh.Invalidate();

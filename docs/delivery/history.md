@@ -25,6 +25,7 @@ in the [milestone plan](../planning/README.md).
 | 0.21.0.0 | Character sheet, reusable character-owned badge designs with seasonal collections, and shared roleplay sessions | Update the server and apply its migration before installing the plugin. |
 | 0.21.0.1 | Aligned Character sheet with 30 item-stack slots, badge artwork cards, separate action groups, draggable Session figurines, and the Discord header icon | Update both the plugin and server. The server applies the Session figurine migration and enforces the inventory limit. |
 | 0.21.0.2 | Inventory folded into Character, class cards and resource grid, editable badge slots with autosave, combat ratings and unarmed attacks, and aligned Discord title control | Update both the plugin and server. The server applies the badge design revision migration. |
+| 0.21.0.3 | Drag-to-dock panels, administrator onboarding preview, reorganized Season Management, and a centered sign-in card | Plugin update. Server 0.21.0.2 supports this release. |
 
 ## Boundaries retained from earlier decisions
 

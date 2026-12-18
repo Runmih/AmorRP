@@ -23,6 +23,8 @@ public sealed class LauncherWindow : Window
     private readonly Action openSettings, openLog;
     private bool expanded, showAdmin, showTrade;
     private int incomingTrades;
+    private float buttonSize;
+    private LauncherEdge drawnEdge;
 
     public LauncherWindow(Configuration configuration, Action save, Action openSettings, Action openLog, Action toggleWriting, Action toggleTrade, Action<WorkspaceKind> toggleWorkspace,
         Func<bool> writingVisible, Func<bool> tradeVisible, Func<WorkspaceKind, bool> workspaceVisible,
@@ -51,17 +53,16 @@ public sealed class LauncherWindow : Window
 
     public override void PreDraw()
     {
-        var edge = configuration.QuickBarEdge;
+        drawnEdge = configuration.QuickBarEdge;
         showAdmin = canManageCommunity();
         var requests = tradeRequests();
         incomingTrades = requests.Incoming;
         showTrade = incomingTrades > 0 || requests.Outgoing;
-        expanded = handle.IsExpanded(configuration.QuickBarDocked, edge, configuration.QuickBarAutoHide);
-        var viewport = ImGui.GetMainViewport();
-        var buttonSize = ImGui.GetFrameHeight() * 1.4f * LauncherDock.ClampPercent(configuration.QuickBarSize, 60, 160, 100) / 100;
-        dock = LauncherDock.Place(edge, viewport.WorkPos, viewport.WorkSize, configuration.QuickBarPosition,
-            buttonSize, ImGuiHelpers.GlobalScale, 6 + (showAdmin ? 1 : 0) + (showTrade ? 1 : 0), expanded,
-            configuration.QuickBarDocked, new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY));
+        expanded = handle.IsExpanded(configuration.QuickBarDocked, drawnEdge, configuration.QuickBarAutoHide);
+        buttonSize = ImGui.GetFrameHeight() * 1.4f * LauncherDock.ClampPercent(configuration.QuickBarSize, 60, 160, 100) / 100;
+        var position = configuration.QuickBarDocked ? new Vector2(configuration.QuickBarPosition, 0)
+            : new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY);
+        dock = Place(new(configuration.QuickBarDocked, drawnEdge, position), expanded);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.SetNextWindowPos(dock.Position, ImGuiCond.Always);
@@ -69,6 +70,14 @@ public sealed class LauncherWindow : Window
     }
 
     public override void PostDraw() => ImGui.PopStyleVar(2);
+
+    private LauncherDock Place(PanelPlacement placement, bool show)
+    {
+        var viewport = ImGui.GetMainViewport();
+        return LauncherDock.Place(placement.Edge, viewport.WorkPos, viewport.WorkSize, placement.Position.X,
+            buttonSize, ImGuiHelpers.GlobalScale, 6 + (showAdmin ? 1 : 0) + (showTrade ? 1 : 0), show,
+            placement.Docked, placement.Position);
+    }
 
     public override void Draw()
     {
@@ -85,7 +94,7 @@ public sealed class LauncherWindow : Window
             }
             DrawHandle(incomingTrades, announcementCount);
             if (expanded) DrawButtons(announcementCount > 0);
-            else NotificationBadge.DrawOnHandle(dock, LauncherDock.IsHorizontal(configuration.QuickBarEdge),
+            else NotificationBadge.DrawOnHandle(dock, LauncherDock.IsHorizontal(drawnEdge),
                 incomingTrades > 0, announcementCount > 0);
         }
         finally { ImGui.PopStyleVar(); }
@@ -93,9 +102,6 @@ public sealed class LauncherWindow : Window
 
     private void DrawHandle(int tradeCount, int announcementCount)
     {
-        var docked = configuration.QuickBarDocked;
-        var position = docked ? new Vector2(configuration.QuickBarPosition, 0)
-            : new Vector2(configuration.QuickBarFloatX, configuration.QuickBarFloatY);
         var status = (tradeCount > 0, announcementCount > 0) switch
         {
             (true, true) => $"Red · Trade requests ({tradeCount})\nBlue · Unread announcements ({announcementCount})",
@@ -103,18 +109,20 @@ public sealed class LauncherWindow : Window
             (false, true) => $"Blue · Unread announcements ({announcementCount})",
             _ => null
         };
-        handle.Draw(dock, position, next =>
+        handle.Draw(dock, placement => Place(placement, true), next =>
         {
-            if (docked) configuration.QuickBarPosition = next.X;
+            configuration.QuickBarDocked = next.Docked;
+            configuration.QuickBarEdge = next.Edge;
+            if (next.Docked) configuration.QuickBarPosition = next.Position.X;
             else
             {
-                configuration.QuickBarFloatX = next.X;
-                configuration.QuickBarFloatY = next.Y;
+                configuration.QuickBarFloatX = next.Position.X;
+                configuration.QuickBarFloatY = next.Position.Y;
             }
         }, save, () => configuration.QuickBarDocked = !configuration.QuickBarDocked, openSettings, openLog, status);
     }
 
-    public override void OnClose() => handle.Closed(save);
+    public override void OnClose() => handle.Closed();
 
     private void DrawButtons(bool hasAnnouncements)
     {
@@ -124,7 +132,7 @@ public sealed class LauncherWindow : Window
         {
             var end = ImGui.GetItemRectMax();
             var start = dock.Position + dock.ButtonsPosition;
-            ImGui.SetCursorScreenPos(LauncherDock.IsHorizontal(configuration.QuickBarEdge)
+            ImGui.SetCursorScreenPos(LauncherDock.IsHorizontal(drawnEdge)
                 ? new(end.X + dock.Gap, start.Y)
                 : new(start.X, end.Y + dock.Gap));
         }

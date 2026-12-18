@@ -17,8 +17,7 @@ public sealed partial class SeasonsPanel
 
     private void ResetSeasons()
     {
-        seasonCreationAccessLoaded = false; seasonCreationAccess = new([], null);
-        seasonCreationSearch = seasonCreationReason = "";
+        ResetCreationRoster();
         seasonContext = null; previouslyActiveSeason = transitionSeason = null;
         observedSeason = false; seasonConfirmation = "";
     }

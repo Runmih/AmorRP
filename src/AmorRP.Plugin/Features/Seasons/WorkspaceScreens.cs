@@ -87,47 +87,37 @@ public sealed partial class SeasonsPanel
     private void DrawCommunityManagementWorkspace()
     {
         if (!ImGui.BeginTabBar("CommunityManagementTabs", ImGuiTabBarFlags.FittingPolicyScroll)) return;
-        if ((CanCreateSeasons || IsSeasonAdministrator || CanAnnounce) && ImGui.BeginTabItem("Season###Seasons"))
+        if ((CanCreateSeasons || IsSeasonAdministrator || CanAnnounce || CanGeneralModerate) && ImGui.BeginTabItem("Season###Seasons"))
         {
-            if (community != null && CanAnnounce && ImGui.CollapsingHeader("Announcements", ImGuiTreeNodeFlags.DefaultOpen))
-                DrawAnnouncements();
-            if ((CanCreateSeasons || IsSeasonAdministrator) && ImGui.CollapsingHeader("Season list", ImGuiTreeNodeFlags.DefaultOpen))
-                DrawSeasonManagement();
-            ImGui.EndTabItem();
-        }
-        if (CanGeneralModerate && ImGui.BeginTabItem("Profile")) {
-            DrawHomeProfile();
-            if (Owner) DrawDiscordInviteEditor();
-            DrawOwnershipCancellation();
+            DrawSeasonAdministration();
             ImGui.EndTabItem();
         }
         var membersFlags = requestedManagementMembers ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
         if ((CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.BeginTabItem("Members", membersFlags))
         {
             requestedManagementMembers = false;
-            if (IsSeasonAdministrator && ImGui.CollapsingHeader("Administrator permissions"))
-                DrawSeasonCreationAccess();
-            if (community != null && CanManageCommunityMembers) DrawMembers(MemberView.Management);
+            DrawMembers(MemberView.Management);
             ImGui.EndTabItem();
         }
         if (CanManageGroups && ImGui.BeginTabItem(Owner ? "Group access" : "Groups"))
         { DrawCommunityGroups(administration: true); ImGui.EndTabItem(); }
-        if ((CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active" && ImGui.BeginTabItem("Badges"))
+        var canManageBadges = (CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active";
+        if ((Owner || canManageBadges) && ImGui.BeginTabItem("Gameplay"))
         {
-            DrawBadgeSettings();
-            ImGui.EndTabItem();
-        }
-        if (Owner && ImGui.BeginTabItem("Gameplay"))
-        {
-            if (ImGui.CollapsingHeader("Global Moodles"))
+            if (Owner)
             {
-                DrawOwnershipEffect();
-                ImGui.Spacing();
-                DrawDownedMoodleSettings();
+                if (ImGui.CollapsingHeader("Global Moodles"))
+                {
+                    DrawOwnershipEffect();
+                    ImGui.Spacing();
+                    DrawDownedMoodleSettings();
+                }
+                if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
+                if (ImGui.CollapsingHeader("Supply packages")) DrawGatheringSettings();
+                if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
             }
-            if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
-            if (ImGui.CollapsingHeader("Supply packages")) DrawGatheringSettings();
-            if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
+            if (canManageBadges && ImGui.CollapsingHeader("Badges", Owner ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen))
+                DrawBadgeSettings();
             ImGui.EndTabItem();
         }
         if (Owner && ImGui.BeginTabItem("Classes"))
@@ -157,6 +147,45 @@ public sealed partial class SeasonsPanel
             if (Owner && ImGui.CollapsingHeader("Discord rewards")) DrawDiscordPolicy();
             ImGui.EndTabItem();
         }
+        if (IsSeasonAdministrator && ImGui.BeginTabItem("Testing"))
+        {
+            if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
+            ImGui.EndTabItem();
+        }
         ImGui.EndTabBar();
+    }
+
+    private void DrawSeasonAdministration()
+    {
+        var profile = community != null && CanGeneralModerate;
+        var announcements = community != null && CanAnnounce;
+        if (profile && announcements && ImGui.GetContentRegionAvail().X >= 40 * ImGui.GetFontSize())
+        {
+            if (ImGui.BeginTable("SeasonAdministration", 2, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV))
+            {
+                ImGui.TableNextColumn();
+                DrawSeasonAdministrationProfile();
+                ImGui.TableNextColumn();
+                DrawAnnouncements();
+                ImGui.EndTable();
+            }
+        }
+        else
+        {
+            if (profile) DrawSeasonAdministrationProfile();
+            if (announcements) DrawAnnouncements();
+        }
+        if (!CanCreateSeasons && !IsSeasonAdministrator) return;
+        ImGui.Spacing();
+        DrawSectionHeading("Season list");
+        DrawSeasonManagement();
+    }
+
+    private void DrawSeasonAdministrationProfile()
+    {
+        DrawSectionHeading("Profile");
+        DrawHomeProfile();
+        if (Owner) DrawDiscordInviteEditor();
+        DrawOwnershipCancellation();
     }
 }

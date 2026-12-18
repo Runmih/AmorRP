@@ -20,6 +20,7 @@ public sealed partial class SeasonsPanel
     }
     private void ClearCommunityViews()
     {
+        ResetCreationRoster();
         pendingMemberSelection = null; requestedCommunityPage = null; requestedManagementMembers = false; selectedEventId = null;
         ResetCommunityRefreshes();
         ClearNestedGroups();

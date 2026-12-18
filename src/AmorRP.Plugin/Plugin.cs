@@ -34,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Configuration configuration;
     private readonly LauncherWindow launcherWindow;
     private readonly HubWindow hub;
+    private readonly OnboardingWindow onboardingWindow;
     private readonly Dictionary<WorkspaceKind, WorkspaceWindow> workspaceWindows = [];
     private readonly MainWindow mainWindow;
     private readonly AmorRP.Plugin.Features.Inventory.CompactWindow compactWindow;
@@ -92,6 +93,9 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.OpenCreateCommunity = () => createCommunityWindow.IsOpen = true;
         mainWindow.CloseCreateCommunity = () => createCommunityWindow.IsOpen = false;
         activityLogWindow = new(mainWindow.DrawActivityLog);
+        onboardingWindow = new(mainWindow.DrawOnboardingPreview, () => mainWindow.CanPreviewOnboarding);
+        mainWindow.OpenOnboarding = () => { onboardingWindow.IsOpen = true; onboardingWindow.BringToFront(); };
+        mainWindow.CloseOnboarding = () => onboardingWindow.IsOpen = false;
         launcherWindow = new(configuration, () => pluginInterface.SavePluginConfig(configuration), Open, OpenLog,
             () => ToggleWorkspace(WorkspaceKind.Writing),
             ToggleTradeRequests,
@@ -121,8 +125,10 @@ public sealed class Plugin : IDalamudPlugin
                 configuration.FavoriteEventsShowHeader, configuration.FavoriteEventsHideWhenEmpty),
             next =>
             {
-                if (configuration.FavoriteEventsDocked) configuration.FavoriteEventsPosition = next.X;
-                else { configuration.FavoriteEventsFloatX = next.X; configuration.FavoriteEventsFloatY = next.Y; }
+                configuration.FavoriteEventsDocked = next.Docked;
+                configuration.FavoriteEventsEdge = next.Edge;
+                if (next.Docked) configuration.FavoriteEventsPosition = next.Position.X;
+                else { configuration.FavoriteEventsFloatX = next.Position.X; configuration.FavoriteEventsFloatY = next.Position.Y; }
             },
             () => configuration.FavoriteEventsDocked = !configuration.FavoriteEventsDocked,
             SaveHud, mainWindow.UpcomingFavoriteEvents, mainWindow.DrawFavoriteEvents, HudAvailable)
@@ -171,6 +177,7 @@ public sealed class Plugin : IDalamudPlugin
                 logButtons.Add(logButton);
             windows.AddWindow(menu);
         }
+        windows.AddWindow(onboardingWindow);
         launcherWindows.AddWindow(launcherWindow);
         commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "/amorrp → Settings" });
         pluginInterface.UiBuilder.Draw += Draw;
@@ -187,6 +194,7 @@ public sealed class Plugin : IDalamudPlugin
             if (!showVersionStatus) updateWindow.IsOpen = false;
             mainWindow.SetWritingLogVisible(IsWorkspaceOpen(WorkspaceKind.Writing) && playerState.IsLoaded);
             mainWindow.Tick();
+            if (!mainWindow.CanPreviewOnboarding) onboardingWindow.IsOpen = false;
             UpdateDiscordButton();
             foreach (var button in logButtons)
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;

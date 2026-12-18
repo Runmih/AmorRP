@@ -22,7 +22,9 @@ public sealed class MainWindow : Window, IDisposable
         Size = new Vector2(660, 500);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new(460, 360), MaximumSize = new(float.MaxValue) };
-        communities.OpenSettingsWindow = () => IsOpen = true;
+        communities.OpenSettingsWindow = () => { IsOpen = true; BringToFront(); };
+        communities.OpenOnboardingWindow = () => OpenOnboarding?.Invoke();
+        communities.CloseOnboardingWindow = () => CloseOnboarding?.Invoke();
         communities.OpenWorkspaceWindow = kind => OpenWorkspace?.Invoke(kind);
         communities.OpenTradeWindow = () => OpenTrade?.Invoke();
         communities.SetTradeRequestWindow = visible => SetTradeRequest?.Invoke(visible);
@@ -48,6 +50,10 @@ public sealed class MainWindow : Window, IDisposable
     public void SelectGroupsPage() => communities.SelectGroupsPage();
     public bool CanOpenRecipeCreation => communities.CanOpenRecipeCreation;
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;
+    public bool CanPreviewOnboarding => communities.CanPreviewOnboarding;
+    internal Action? OpenOnboarding { get; set; }
+    internal Action? CloseOnboarding { get; set; }
+    internal void DrawOnboardingPreview() => communities.DrawOnboardingPreview();
     public Action<WorkspaceKind>? OpenWorkspace { get; set; }
     public void ShowWorkspace(WorkspaceKind kind) => communities.OpenWorkspace(kind);
     public void DrawWorkspace(WorkspaceKind kind) => communities.Draw(ProductServer.Origin, workspace: kind);

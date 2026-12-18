@@ -9,7 +9,7 @@ multi-character interaction still require [in-game acceptance](../delivery/accep
 | Settings | `/amorrp` or `/amorrp settings`. Interface has collapsible sections alongside the Account and About tabs. |
 | Home | Icon tabs for Home, Shop, Crafting, Recipe Creation, and the Writing Log. Home includes Character, Members, Groups, Noticeboard, Events, and Badges. Recipe Creation appears beside Crafting when allowed. The `/amorrp season`, `/amorrp crafting`, and `/amorrp writing` commands select their respective tabs. |
 | Groups | Home → Groups, the launcher flag, or `/amorrp groups`. Search and favorite groups from the directory. Open a profile for its activity and any controls you have permission to use. Group owners select members in the Members tab to manage staff permissions. |
-| Season management | `/amorrp manage`; authorized profile, permissions, economy and administration |
+| Season management | `/amorrp manage` opens Season for the profile, announcements, and season list. Badge limits are under Gameplay. Server administrators can run the onboarding preview under Testing. |
 | Trade | The launcher or `/amorrp trade` opens the request popup. A member action or ♥ Amor RP → Trade sends the request directly. The exchange opens after acceptance. |
 
 Home, Crafting and Writing shortcuts open the shared window on the
@@ -24,8 +24,10 @@ Launcher order is Home, Crafting, Writing Log, Groups, Session, Trade, Season Ma
 ## Docking the quick bar
 
 In Settings → Interface, choose Top or Bottom for a horizontal bar, or Left or
-Right for a vertical bar. Use Position to move it along the edge, or drag the
-handle itself. Size and Opacity apply immediately.
+Right for a vertical bar. Use Position to move it along the edge. Size and
+Opacity apply immediately. Drag the quick bar or any HUD by its handle. An
+outline shows where it will land. Drop near a screen edge to dock or farther
+inside the viewport to float. The drop is saved to the existing docking settings.
 
 With Auto-hide on, hover over the small edge handle to reveal the buttons. Click
 the handle to pin the bar open for the session, or click again to let it retract.
@@ -48,8 +50,8 @@ server administrators in Season Management, where drafts and archives are
 available for read-only inspection.
 
 Only `seasons.create` holders see creation controls. Administrators can activate or
-archive with typed-name confirmation and grant creation permission under Creation
-access, with a reason. Normal players never see these controls. Season owners and
+archive with typed-name confirmation. They can grant creation permission with a
+reason from Season Management → Members → Season permissions. Season owners and
 delegated staff see only their relevant scoped management tools. No season
 membership removal/block/restore or inactive-member controls remain.
 

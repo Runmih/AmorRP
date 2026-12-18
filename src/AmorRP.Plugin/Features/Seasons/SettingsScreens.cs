@@ -16,7 +16,12 @@ public sealed partial class SeasonsPanel
         ImGui.BeginChild("SettingsContent", System.Numerics.Vector2.Zero, false);
         if (ImGui.BeginTabBar("PluginSettingsTabs", ImGuiTabBarFlags.FittingPolicyScroll))
         {
-            if (ImGui.BeginTabItem("Interface")) { DrawInterfaceSettings(); ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Interface", requestedInterfaceSettings ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+            {
+                requestedInterfaceSettings = false;
+                DrawInterfaceSettings();
+                ImGui.EndTabItem();
+            }
             if (ImGui.BeginTabItem("Account", requestedAccountSettings ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
             {
                 requestedAccountSettings = false;

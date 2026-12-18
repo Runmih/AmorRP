@@ -74,4 +74,43 @@ public sealed class LauncherDockTests
         var lastButtonEnd = panel.ButtonsPosition.Y + 8 * panel.ButtonSize + 7 * panel.Gap;
         Assert.True(lastButtonEnd <= panel.Size.Y + .001f);
     }
+
+    [Theory]
+    [InlineData(3, 360, LauncherEdge.Left)]
+    [InlineData(1197, 360, LauncherEdge.Right)]
+    [InlineData(540, 3, LauncherEdge.Top)]
+    [InlineData(540, 797, LauncherEdge.Bottom)]
+    public void Dropping_near_an_edge_docks_the_bar_under_the_grab_point(int x, int y, LauncherEdge edge)
+    {
+        var origin = new Vector2(120, 80);
+        var viewport = new Vector2(1200, 800);
+        var pointer = origin + new Vector2(x, y);
+        var grabCenter = pointer + new Vector2(8, 11);
+        LauncherDock Place(PanelPlacement drop) => LauncherDock.Place(drop.Edge, origin, viewport, drop.Position.X,
+            48, 1, 7, true, drop.Docked, drop.Position);
+
+        var (placement, preview) = LauncherDock.DropAt(pointer, grabCenter, origin, viewport, 32, LauncherEdge.Top, Place);
+        Assert.True(placement.Docked);
+        Assert.Equal(edge, placement.Edge);
+        var center = preview.Position + preview.GripPosition + preview.GripSize / 2;
+        if (LauncherDock.IsHorizontal(edge)) Assert.Equal(grabCenter.X, center.X, 3);
+        else Assert.Equal(grabCenter.Y, center.Y, 3);
+    }
+
+    [Fact]
+    public void Dropping_away_from_edges_floats_the_panel_at_the_preview_position()
+    {
+        var origin = new Vector2(120, 80);
+        var viewport = new Vector2(1200, 800);
+        var pointer = origin + new Vector2(600, 400);
+        LauncherDock Place(PanelPlacement drop) => LauncherDock.PlacePanel(drop.Edge, origin, viewport, drop.Position.X,
+            new(250, 120), 1, true, drop.Docked, drop.Position, 6);
+
+        var (placement, preview) = LauncherDock.DropAt(pointer, pointer, origin, viewport, 32, LauncherEdge.Right, Place);
+        Assert.False(placement.Docked);
+        Assert.Equal(LauncherEdge.Right, placement.Edge);
+        Assert.Equal(pointer.X, preview.Position.X + preview.GripPosition.X + preview.GripSize.X / 2, 3);
+        Assert.Equal(pointer.Y, preview.Position.Y + preview.GripPosition.Y + preview.GripSize.Y / 2, 3);
+        Assert.Equal(preview, Place(placement));
+    }
 }

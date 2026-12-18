@@ -60,10 +60,12 @@ public sealed class CoinHudSettings
     internal HudLayout Layout() => new(Docked, Edge, AutoHide, Position, new(FloatX, FloatY),
         Width, Opacity, BackgroundOpacity, ShowHeader, HideWhenEmpty);
 
-    internal void Move(System.Numerics.Vector2 next)
+    internal void Move(PanelPlacement next)
     {
-        if (Docked) Position = next.X;
-        else { FloatX = next.X; FloatY = next.Y; }
+        Docked = next.Docked;
+        Edge = next.Edge;
+        if (Docked) Position = next.Position.X;
+        else { FloatX = next.Position.X; FloatY = next.Position.Y; }
     }
 }
 
