@@ -10,7 +10,8 @@ internal readonly record struct HudLayout(bool Docked, LauncherEdge Edge, bool A
 
 internal sealed class DockedHudWindow<T>(string title, string contentId, Func<HudLayout> layout,
     Action<PanelPlacement> move, Action save, Func<T[]> read, Action<T[]> draw, Func<bool> loaded,
-    float baseWidth = 210, Func<T[], int>? frameRows = null, Func<T[]>? sampleRows = null)
+    float baseWidth = 210, Func<T[], int>? frameRows = null, Func<T[]>? sampleRows = null,
+    Func<T[], HudLayout, Vector2>? measure = null, bool alwaysUseSample = false)
     : Window(title,
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoCollapse
@@ -29,7 +30,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
         if (!loaded()) return false;
         current = layout();
         rows = read();
-        if (Preview && rows.Length == 0 && sampleRows != null) rows = sampleRows();
+        if (Preview && (alwaysUseSample || rows.Length == 0) && sampleRows != null) rows = sampleRows();
         return Preview || rows.Length > 0 || !current.HideWhenEmpty;
     }
 
@@ -49,7 +50,7 @@ internal sealed class DockedHudWindow<T>(string title, string contentId, Func<Hu
         var lineCount = (frameRows == null ? Math.Min(8, rows.Length) : 0) + (current.ShowHeader ? 1 : 0);
         var contentHeight = Math.Max(ImGui.GetTextLineHeightWithSpacing(),
             lineCount * ImGui.GetTextLineHeightWithSpacing() + (frameRows?.Invoke(rows) ?? 0) * ImGui.GetFrameHeightWithSpacing());
-        contentSize = new Vector2(baseWidth * scale * size, contentHeight);
+        contentSize = measure?.Invoke(rows, current) ?? new Vector2(baseWidth * scale * size, contentHeight);
         dock = Place(new(current.Docked, current.Edge, current.Docked ? new(current.Position, 0) : current.FloatingPosition), expanded);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);

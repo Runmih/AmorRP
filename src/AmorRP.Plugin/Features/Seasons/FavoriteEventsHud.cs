@@ -38,7 +38,7 @@ public sealed partial class SeasonsPanel
 
     public void DrawFavoriteEvents(GroupEvent[] upcoming)
     {
-        if (configuration.FavoriteEventsShowHeader) ImGui.TextUnformatted("Favorite Events");
+        if (InterfaceSettings.FavoriteEventsShowHeader) ImGui.TextUnformatted("Favorite Events");
         foreach (var item in upcoming)
         {
             ImGui.PushID(item.Id.ToString());

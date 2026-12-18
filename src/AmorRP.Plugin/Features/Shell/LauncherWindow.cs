@@ -16,7 +16,8 @@ public sealed class LauncherWindow : Window
     private readonly Func<int> announcements;
     private readonly Func<bool> canDraw, interfacesVisible, canManageCommunity, writingVisible, tradeVisible, sessionInvites;
 
-    private readonly Configuration configuration;
+    private readonly Func<Configuration> currentConfiguration;
+    private Configuration configuration => currentConfiguration();
     private readonly Action save;
     private LauncherDock dock;
     private readonly PanelHandle handle = new();
@@ -28,7 +29,7 @@ public sealed class LauncherWindow : Window
     internal bool Preview { get; set; }
     internal bool PointToHome { get; set; }
 
-    public LauncherWindow(Configuration configuration, Action save, Action openSettings, Action openLog, Action toggleWriting, Action toggleTrade, Action<WorkspaceKind> toggleWorkspace,
+    public LauncherWindow(Func<Configuration> configuration, Action save, Action openSettings, Action openLog, Action toggleWriting, Action toggleTrade, Action<WorkspaceKind> toggleWorkspace,
         Func<bool> writingVisible, Func<bool> tradeVisible, Func<WorkspaceKind, bool> workspaceVisible,
         Func<(int Incoming, bool Outgoing)> tradeRequests, Func<int> announcements, Func<bool> canDraw, Func<bool> interfacesVisible,
         Action toggleInterfaces, Func<bool> canManageCommunity, Func<bool> sessionInvites)
@@ -37,7 +38,7 @@ public sealed class LauncherWindow : Window
             | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoFocusOnAppearing
             | ImGuiWindowFlags.NoNavFocus)
     {
-        this.configuration = configuration;
+        currentConfiguration = configuration;
         this.save = save;
         this.openSettings = openSettings;
         this.openLog = openLog;
@@ -163,7 +164,7 @@ public sealed class LauncherWindow : Window
             DrawWorkspaceButton("LauncherCommunityManagement", FontAwesomeIcon.Key, size, WorkspaceKind.CommunityManagement);
         }
         Next();
-        if (ToggleButton("##LauncherInterfaces", FontAwesomeIcon.PowerOff, size, interfacesVisible(), "automatic HUDs", power: true)) toggleInterfaces();
+        if (ToggleButton("##LauncherInterfaces", FontAwesomeIcon.PowerOff, size, interfacesVisible(), "HUD panels", power: true)) toggleInterfaces();
         ImGui.EndDisabled();
         if (Preview) ImGui.PopStyleVar();
     }

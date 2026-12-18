@@ -45,6 +45,8 @@ public sealed class MainWindow : Window, IDisposable
     public void RefreshData() => communities.RefreshData();
     public int PendingTradeRequests => communities.PendingTradeRequests;
     public bool HasOutgoingTradeRequest => communities.HasOutgoingTradeRequest;
+    internal Action<System.Numerics.Vector2, System.Numerics.Vector2>? ToggleSessionList { set => communities.ToggleSessionList = value; }
+    internal void DrawSessionList() => communities.DrawSessionList();
     public bool HasPlaySessionInvites => communities.HasPlaySessionInvites;
     public int UnreadAnnouncements => communities.UnreadAnnouncements;
     public bool GroupsSelected => communities.GroupsSelected;
@@ -53,6 +55,8 @@ public sealed class MainWindow : Window, IDisposable
     internal void DrawCraftingPoints(float height) => communities.DrawCraftingPoints(height);
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;
     public bool CanPreviewOnboarding => communities.CanPreviewOnboarding;
+    internal Configuration? OnboardingConfiguration => communities.OnboardingConfiguration;
+    internal void EndOnboardingPreview() => communities.EndOnboardingPreview();
     internal OnboardingStep OnboardingStage => communities.OnboardingStage;
     internal bool TouringSession => communities.TouringSession;
     internal Func<WorkspaceKind, bool>? ShowOnboardingTour { get; set; }

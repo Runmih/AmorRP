@@ -1,3 +1,5 @@
+using System.Numerics;
+using AmorRP.Plugin.Features.Shell;
 using System.Runtime.InteropServices;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
@@ -99,27 +101,51 @@ public sealed partial class SeasonsPanel
         && community?.SeasonState == "active" && combatSheet is { Potions: { } potions } sheet && potions.Any(x => x != null)
             ? [sheet] : [];
 
-    public void DrawPotionHud(CombatSheet[] rows)
+    private static float PotionIconSize(float size) =>
+        ImGui.GetFrameHeight() * 1.65f * LauncherDock.ClampPercent(size, 60, 160, 100) / 100;
+
+    internal static Vector2 MeasurePotionHud(CombatSheet[] rows, HudLayout layout)
     {
-        if (configuration.PotionHud.ShowHeader) DrawSectionHeading("Potions");
-        if (rows.Length == 0 || rows[0].Potions is not { Length: > 0 } slots)
-        { ImGui.TextDisabled("No potions equipped"); return; }
-        DrawReadyPotionSlots(slots);
+        var count = rows.FirstOrDefault()?.Potions?.Count(item => item != null) ?? 0;
+        var slot = PotionIconSize(layout.Width);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var width = count == 0 ? ImGui.CalcTextSize("No potions equipped").X : slot * count + spacing * (count - 1);
+        var height = count == 0 ? ImGui.GetTextLineHeight() : slot;
+        if (layout.ShowHeader)
+        {
+            width = Math.Max(width, ImGui.CalcTextSize("Potions").X);
+            height += ImGui.GetTextLineHeightWithSpacing();
+        }
+        return new((float)Math.Ceiling(width), (float)Math.Ceiling(height));
     }
 
-    private void DrawReadyPotionSlots(Holding?[] slots, bool editLoadout = false)
+    public void DrawPotionHud(CombatSheet[] rows)
+    {
+        var hud = InterfaceSettings.PotionHud;
+        if (hud.ShowHeader) ImGui.TextColored(InventoryGold, "Potions");
+        if (rows.Length == 0 || rows[0].Potions is not { Length: > 0 } slots)
+        { ImGui.TextDisabled("No potions equipped"); return; }
+        DrawReadyPotionSlots(slots, hudIconSize: PotionIconSize(hud.Width));
+    }
+
+    private void DrawReadyPotionSlots(Holding?[] slots, bool editLoadout = false, float? hudIconSize = null)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (slots.Length - 1)) / slots.Length;
-        var cell = Math.Clamp(widthPerSlot, 1, ImGui.GetFrameHeight() * 1.65f);
+        var visible = hudIconSize.HasValue ? slots.Count(item => item != null) : slots.Length;
+        if (visible == 0) return;
+        var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (visible - 1)) / visible;
+        var cell = Math.Clamp(widthPerSlot, 1, hudIconSize ?? ImGui.GetFrameHeight() * 1.65f);
+        var drawn = 0;
         for (var index = 0; index < slots.Length; index++)
         {
-            StartTradeCell(index, slots.Length);
-            ImGui.PushID(index);
             var item = slots[index];
+            if (hudIconSize.HasValue && item == null) continue;
+            StartTradeCell(drawn++, visible);
+            ImGui.PushID(index);
             var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonReadOnly;
             ImGui.BeginDisabled(!editLoadout && !canConsume);
-            if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell) && canConsume && item != null)
+            float? glyphScale = hudIconSize.HasValue ? cell / (ImGui.GetFrameHeight() * 1.65f) : null;
+            if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell, glyphScale) && canConsume && item != null)
                 Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/use",
                     new ConsumptionRequest(item.Version, false, "", index), activity: $"Consume {item.Name}");
             ImGui.EndDisabled();

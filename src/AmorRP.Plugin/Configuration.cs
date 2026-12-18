@@ -7,6 +7,17 @@ namespace AmorRP.Plugin;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
+    internal Configuration CopyInterface()
+    {
+        var copy = (Configuration)MemberwiseClone();
+        copy.CoinHud = CoinHud.Copy();
+        copy.HealthHud = HealthHud.Copy();
+        copy.ActionsHud = ActionsHud.Copy();
+        copy.PotionHud = PotionHud.Copy();
+        copy.ActionsGrid = ActionsGrid.Copy();
+        return copy;
+    }
+
     public int Version { get; set; } = 4;
     public Dictionary<string, string> ProtectedMemberNotes { get; set; } = [];
     public CoinHudSettings CoinHud { get; set; } = new();
@@ -57,6 +68,8 @@ public sealed class CoinHudSettings
     public float Opacity { get; set; } = 100;
     public float BackgroundOpacity { get; set; } = 100;
 
+    internal CoinHudSettings Copy() => (CoinHudSettings)MemberwiseClone();
+
     internal HudLayout Layout() => new(Docked, Edge, AutoHide, Position, new(FloatX, FloatY),
         Width, Opacity, BackgroundOpacity, ShowHeader, HideWhenEmpty);
 
@@ -71,6 +84,11 @@ public sealed class CoinHudSettings
 
 public sealed class ActionsGridSettings
 {
+    internal ActionsGridSettings Copy() => new()
+    {
+        Columns = Columns, ButtonOrder = [.. ButtonOrder], HiddenButtons = [.. HiddenButtons], ChatChannel = ChatChannel
+    };
+
     internal const int DefaultColumns = 4;
 
     public int Columns { get; set; } = DefaultColumns;

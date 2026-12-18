@@ -1,3 +1,5 @@
+using System.Numerics;
+using AmorRP.Plugin.Features.Shell;
 using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
@@ -152,10 +154,31 @@ public sealed partial class SeasonsPanel
     };
 
     public CombatSheet[] HealthHudRows() => combatSheet is { } sheet && community?.SeasonState == "active" ? [sheet] : [];
+    private static float HealthHudScale(float size) => LauncherDock.ClampPercent(size, 60, 160, 100) / 100;
+    private static float HealthHudBarHeight(float scale) => ImGui.GetFontSize() * scale + 2 * ImGui.GetStyle().FramePadding.Y;
+
+    internal static Vector2 MeasureHealthHud(CombatSheet[] sheets, HudLayout layout)
+    {
+        var scale = HealthHudScale(layout.Width);
+        var height = sheets.Length > 0 ? HealthHudBarHeight(scale) : ImGui.GetTextLineHeight();
+        if (layout.ShowHeader && sheets.Length > 0) height += ImGui.GetTextLineHeightWithSpacing();
+        return new(210 * ImGuiHelpers.GlobalScale * scale, height);
+    }
+
     public void DrawHealthHud(CombatSheet[] sheets)
     {
-        if (configuration.HealthHud.ShowHeader) ImGui.TextUnformatted("Health");
-        if (sheets.Length > 0) DrawHealthBar(sheets[0]);
+        var hud = InterfaceSettings.HealthHud;
+        if (hud.ShowHeader) ImGui.TextUnformatted("Health");
+        if (sheets.Length == 0) return;
+        var sheet = sheets[0];
+        var scale = HealthHudScale(hud.Width);
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(.64f, .20f, .22f, 1f));
+        ImGui.ProgressBar((float)sheet.HitPoints / sheet.MaxHitPoints, new(-1, HealthHudBarHeight(scale)), "");
+        ImGui.PopStyleColor();
+        var text = sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP";
+        var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+        ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * scale,
+            center - ImGui.CalcTextSize(text) * scale / 2, ImGui.GetColorU32(ImGuiCol.Text), text);
     }
 
     private static void DrawHealthBar(CombatSheet sheet)

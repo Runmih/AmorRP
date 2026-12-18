@@ -1850,15 +1850,21 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("SeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("Selected")
+                        .HasColumnType("boolean");
+
                     b.HasKey("SeasonId", "SessionId", "CharacterId");
 
                     b.HasIndex("SeasonId", "CharacterId")
                         .IsUnique()
-                        .HasFilter("\"JoinedAt\" IS NOT NULL");
+                        .HasFilter("\"Selected\"");
 
                     b.HasIndex("SeasonId", "CharacterId", "SessionId");
 
-                    b.ToTable("play_session_players", (string)null);
+                    b.ToTable("play_session_players", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_play_session_selected_joined", "NOT \"Selected\" OR \"JoinedAt\" IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("AmorRP.Server.Infrastructure.Persistence.PlaySessionRollRow", b =>
@@ -1909,6 +1915,18 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("HostId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasDefaultValue("");
+
+                    b.Property<int>("NotesVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("Title")
                         .IsRequired()

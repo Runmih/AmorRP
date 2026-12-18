@@ -27,6 +27,7 @@ in the [milestone plan](../planning/README.md).
 | 0.21.0.2 | Inventory folded into Character, class cards and resource grid, editable badge slots with autosave, combat ratings and unarmed attacks, and aligned Discord title control | Update both the plugin and server. The server applies the badge design revision migration. |
 | 0.21.0.3 | Drag-to-dock panels, administrator onboarding preview, reorganized Season Management, and a centered sign-in card | Plugin update. Server 0.21.0.2 supports this release. |
 | 0.21.0.4 | Compact recipe cards and crafting points beside the main navigation, with a guided onboarding preview | Plugin update. Server 0.21.0.2 supports this release. |
+| 0.21.0.5 | HUD sizing, cumulative onboarding preview, and Session board tools, shared notes, and switching | Update the server and apply its migration before installing the plugin. |
 
 ## Boundaries retained from earlier decisions
 

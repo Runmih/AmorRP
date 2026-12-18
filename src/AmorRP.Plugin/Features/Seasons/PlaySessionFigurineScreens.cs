@@ -3,13 +3,15 @@ using System.Runtime.InteropServices;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private const string FigurineDragType = "AmorRP_Figurine";
-    private readonly record struct FigurineDrag(Guid Room, Guid Id, int Version);
+    private const string BoardDragType = "AmorRP_SessionBoard";
+    private enum BoardTool { MovePawn, PlayerPawn, EnemyPawn, Terrain }
+    private readonly record struct BoardDrag(Guid Room, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
     private PlaySessionFigurine? boardFigurineDraft;
     private string figurineLabel = "";
 
@@ -45,32 +47,89 @@ public sealed partial class SeasonsPanel
             ImGui.GetColorU32(ImGuiCol.Text), figure.Label);
     }
 
-    private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine? figure, int target, bool host)
+    private bool CanEditBoard => !WriteBlocked && !SeasonReadOnly && !Busy;
+
+    private void DrawBoardTools(PlaySessionView room, bool host)
     {
-        if (WriteBlocked || SeasonReadOnly) return;
-        if (figure != null)
+        DrawSectionHeading("Pawns");
+        ImGui.BeginDisabled(!CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
+        RowAction(FontAwesomeIcon.User, "PlayerPawn", active: true, tooltip: "Drag your pawn onto the board");
+        SendBoardTool(new(room.Id, BoardTool.PlayerPawn), "Your pawn");
+        ImGui.EndDisabled();
+        if (!host) return;
+
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!CanEditBoard);
+        RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
+        SendBoardTool(new(room.Id, BoardTool.EnemyPawn), "Enemy pawn");
+
+        DrawSectionHeading("Terrain");
+        var size = ImGui.GetFrameHeight();
+        var end = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        for (var color = 0; color < BoardColors.Length; color++)
         {
-            if (!CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
-            var data = new FigurineDrag(room.Id, figure.Id, figure.Version);
-            ImGui.SetDragDropPayload(FigurineDragType, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref data, 1)));
-            var previewSize = ImGui.GetFrameHeight() * 1.8f;
-            ImGui.Dummy(new Vector2(previewSize));
-            DrawFigurine(figure, previewSize);
-            ImGui.EndDragDropSource();
-            return;
+            if (color > 0 && ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + size <= end) ImGui.SameLine();
+            ImGui.PushID(color);
+            var fill = BoardColors[color];
+            ImGui.PushStyleColor(ImGuiCol.Button, fill);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Vector4.Lerp(fill, Vector4.One, .18f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, Vector4.Lerp(fill, Vector4.One, .27f));
+            ImGui.Button(color == 0 ? "×###Terrain" : "##Terrain", new Vector2(size));
+            ImGui.PopStyleColor(3);
+            var name = color == 0 ? "Clear terrain color" : BoardColorNames[color];
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
+            SendBoardTool(new(room.Id, BoardTool.Terrain, Color: color), name);
+            ImGui.PopID();
         }
-        AcceptFigurineDrop(room, target);
+        ImGui.EndDisabled();
     }
 
-    private unsafe void AcceptFigurineDrop(PlaySessionView room, int target)
+    private static void SetBoardPayload(BoardDrag data) =>
+        ImGui.SetDragDropPayload(BoardDragType, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref data, 1)));
+
+    private static void SendBoardTool(BoardDrag data, string preview)
     {
-        if (!ImGui.BeginDragDropTarget()) return;
-        var payload = ImGui.AcceptDragDropPayload(FigurineDragType);
-        if (!payload.IsNull && payload.IsDelivery() && payload.DataSize == sizeof(FigurineDrag))
+        if (!ImGui.BeginDragDropSource()) return;
+        SetBoardPayload(data);
+        ImGui.TextUnformatted(preview);
+        ImGui.EndDragDropSource();
+    }
+
+    private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine figure, bool host)
+    {
+        if (!CanEditBoard || !CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
+        SetBoardPayload(new(room.Id, BoardTool.MovePawn, figure.Id, figure.Version));
+        var previewSize = ImGui.GetFrameHeight() * 1.8f;
+        ImGui.Dummy(new Vector2(previewSize));
+        DrawFigurine(figure, previewSize);
+        ImGui.EndDragDropSource();
+    }
+
+    private unsafe void AcceptBoardDrop(PlaySessionView room, int index, PlaySessionCell? cell, PlaySessionFigurine? figure, bool host)
+    {
+        if (!CanEditBoard || !ImGui.BeginDragDropTarget()) return;
+        var payload = ImGui.AcceptDragDropPayload(BoardDragType);
+        if (!payload.IsNull && payload.IsDelivery() && payload.DataSize == sizeof(BoardDrag))
         {
-            var move = *(FigurineDrag*)payload.Data;
-            if (move.Room == room.Id)
-                ChangePlaySession(new("move_figurine", room.Id, Figurine: new(move.Id, target, Version: move.Version)), "Move figurine");
+            var drop = *(BoardDrag*)payload.Data;
+            if (drop.Room == room.Id)
+            {
+                switch (drop.Tool)
+                {
+                    case BoardTool.MovePawn when figure == null:
+                        ChangePlaySession(new("move_figurine", room.Id, Figurine: new(drop.Id, index, Version: drop.Version)), "Move pawn");
+                        break;
+                    case BoardTool.PlayerPawn when figure == null:
+                    case BoardTool.EnemyPawn when figure == null && host:
+                        var enemy = drop.Tool == BoardTool.EnemyPawn;
+                        ChangePlaySession(new("place_figurine", room.Id, Figurine: new(Index: index, Enemy: enemy)),
+                            enemy ? "Place enemy pawn" : "Place your pawn");
+                        break;
+                    case BoardTool.Terrain when host && drop.Color != (cell?.Color ?? 0):
+                        ChangePlaySession(new("cell", room.Id, Cell: new(index, drop.Color, cell?.Text ?? ""), BoardVersion: room.BoardVersion), "Place terrain");
+                        break;
+                }
+            }
         }
         ImGui.EndDragDropTarget();
     }
@@ -79,45 +138,21 @@ public sealed partial class SeasonsPanel
     {
         if (figure != boardFigurineDraft)
         {
-            ImGui.TextDisabled("The figurine changed. Reopen this square.");
+            ImGui.TextDisabled("The pawn changed. Reopen this square.");
             return;
         }
+        if (figure is not { } item || !CanControlFigurine(item, host)) return;
 
-        var placePlayer = figure == null && session != null && !(room.Figurines ?? []).Any(item => item.OwnerId == session.Character.Id);
-        if (figure is { } current)
-        {
-            ImGui.TextUnformatted(current.OwnerId == null ? "Enemy figurine" : "Player figurine");
-            if (!CanControlFigurine(current, host)) return;
-        }
-        else if (!placePlayer && !host) return;
-
+        ImGui.TextUnformatted(item.OwnerId == null ? "Enemy pawn" : "Player pawn");
         ImGui.InputTextWithHint("##FigurineLabel", "Short label (optional)", ref figurineLabel, 21);
-        ImGui.BeginDisabled(PlainText.Error(figurineLabel.Trim(), PlaySessionEdit.MaximumFigurineLabel, required: false) != null);
-        if (figure is { } item)
-        {
-            ImGui.BeginDisabled(item.Label == figurineLabel.Trim());
-            if (ActionButton("Save label"))
-                SubmitFigurine(room, "label_figurine", new(Id: item.Id, Label: figurineLabel, Version: item.Version), "Label figurine");
-            ImGui.EndDisabled();
-        }
-        else
-        {
-            if (placePlayer && ActionButton("Place my figurine"))
-                SubmitFigurine(room, "place_figurine", new(Index: boardIndex, Label: figurineLabel), "Place player figurine");
-            if (host)
-            {
-                if (placePlayer) ImGui.SameLine();
-                if (ActionButton("Place enemy"))
-                    SubmitFigurine(room, "place_figurine", new(Index: boardIndex, Label: figurineLabel, Enemy: true), "Place enemy figurine");
-            }
-        }
+        ImGui.BeginDisabled(item.Label == figurineLabel.Trim()
+            || PlainText.Error(figurineLabel.Trim(), PlaySessionEdit.MaximumFigurineLabel, required: false) != null);
+        if (ActionButton("Save label"))
+            SubmitFigurine(room, "label_figurine", new(Id: item.Id, Label: figurineLabel, Version: item.Version), "Label pawn");
         ImGui.EndDisabled();
-        if (figure is { } occupied)
-        {
-            ImGui.SameLine();
-            if (ActionButton("Remove figurine"))
-                SubmitFigurine(room, "remove_figurine", new(Id: occupied.Id, Version: occupied.Version), "Remove figurine");
-        }
+        ImGui.SameLine();
+        if (ActionButton("Remove pawn"))
+            SubmitFigurine(room, "remove_figurine", new(Id: item.Id, Version: item.Version), "Remove pawn");
         ImGui.Separator();
     }
 

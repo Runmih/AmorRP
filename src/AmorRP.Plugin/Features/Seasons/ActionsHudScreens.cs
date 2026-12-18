@@ -77,13 +77,13 @@ public sealed partial class SeasonsPanel
     private string[] OrderedCombatButtons(CombatSheet? sheet)
     {
         var available = DefaultCombatButtonOrder.Concat((sheet?.Skills ?? []).Select(skill => skill.Id.ToString("N"))).ToArray();
-        return configuration.ActionsGrid.ButtonOrder.Concat(available).Where(available.Contains).Distinct()
+        return InterfaceSettings.ActionsGrid.ButtonOrder.Concat(available).Where(available.Contains).Distinct()
             .OrderByDescending(IsAbilityCheck).ToArray();
     }
 
     private static bool IsAbilityCheck(string id) => AmorRP.Core.Combat.CombatRules.Abilities.Contains(id);
-    private int CombatGridColumns => Math.Clamp(configuration.ActionsGrid.Columns, 1, CombatButtons.Length);
-    private bool CombatButtonVisible(string id) => !configuration.ActionsGrid.HiddenButtons.Contains(id);
+    private int CombatGridColumns => Math.Clamp(InterfaceSettings.ActionsGrid.Columns, 1, CombatButtons.Length);
+    private bool CombatButtonVisible(string id) => !InterfaceSettings.ActionsGrid.HiddenButtons.Contains(id);
 
     public int ActionsHudFrameRows(CombatSheet[] sheets)
     {
@@ -98,7 +98,7 @@ public sealed partial class SeasonsPanel
 
     public void DrawActionsHud(CombatSheet[] sheets)
     {
-        if (configuration.ActionsHud.ShowHeader) DrawSectionHeading("Actions");
+        if (InterfaceSettings.ActionsHud.ShowHeader) DrawSectionHeading("Actions");
         if (sheets.Length == 0)
         {
             if (session == null) ImGui.TextWrapped("Sign in to use combat actions.");
@@ -200,7 +200,7 @@ public sealed partial class SeasonsPanel
 
     private string CombatDestination()
     {
-        var channel = DestinationIndex(configuration.ActionsGrid.ChatChannel);
+        var channel = DestinationIndex(InterfaceSettings.ActionsGrid.ChatChannel);
         return channel >= 0 && ChatDestination.Available(player, party, channel) ? DestinationId(channel) : "";
     }
 
@@ -213,24 +213,25 @@ public sealed partial class SeasonsPanel
         return clicked;
     }
 
-    private void DrawActionsGridSettings()
+    private void DrawActionsGridSettings(bool onboarding = false)
     {
-        var grid = configuration.ActionsGrid;
+        var grid = InterfaceSettings.ActionsGrid;
         ImGui.PushID("ActionsGrid");
         var destination = DestinationIndex(grid.ChatChannel);
         if (ImGui.BeginCombo("Post rolls to", destination < 0 ? "Activity Log only" : ChatCommand.Destinations[destination]))
         {
-            if (ImGui.Selectable("Activity Log only", destination < 0)) { grid.ChatChannel = ""; save(); }
+            if (ImGui.Selectable("Activity Log only", destination < 0)) { grid.ChatChannel = ""; SaveInterfaceSettings(); }
             for (var i = 0; i < ChatCommand.Destinations.Length; i++)
-                if (ImGui.Selectable(ChatCommand.Destinations[i], destination == i)) { grid.ChatChannel = DestinationId(i); save(); }
+                if (ImGui.Selectable(ChatCommand.Destinations[i], destination == i)) { grid.ChatChannel = DestinationId(i); SaveInterfaceSettings(); }
             ImGui.EndCombo();
         }
+        if (onboarding) ImGui.TextDisabled("You can change this later in Settings.");
         if (destination >= 0 && player.IsLoaded && !ChatDestination.Available(player, party, destination))
             ImGui.TextDisabled("This channel is unavailable. Rolls will stay in the Activity Log.");
 
         var columns = CombatGridColumns;
         if (ImGui.SliderInt("Buttons per row", ref columns, 1, CombatButtons.Length)) grid.Columns = columns;
-        if (ImGui.IsItemDeactivatedAfterEdit()) save();
+        if (ImGui.IsItemDeactivatedAfterEdit()) SaveInterfaceSettings();
 
         var order = OrderedCombatButtons(combatSheet);
         for (var i = 0; i < order.Length; i++)
@@ -255,14 +256,14 @@ public sealed partial class SeasonsPanel
             if (ImGui.Checkbox(label.Replace("##", "# #"), ref show))
             {
                 grid.HiddenButtons = show ? grid.HiddenButtons.Where(hidden => hidden != id).ToArray() : [.. grid.HiddenButtons, id];
-                save();
+                SaveInterfaceSettings();
             }
             ImGui.PopID();
             if (!moveUp && !moveDown) continue;
             var other = i + (moveUp ? -1 : 1);
             (order[i], order[other]) = (order[other], order[i]);
             grid.ButtonOrder = order;
-            save();
+            SaveInterfaceSettings();
             break;
         }
 
@@ -271,7 +272,7 @@ public sealed partial class SeasonsPanel
             grid.ButtonOrder = [];
             grid.HiddenButtons = [];
             grid.Columns = ActionsGridSettings.DefaultColumns;
-            save();
+            SaveInterfaceSettings();
         }
         ImGui.PopID();
     }

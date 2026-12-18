@@ -131,11 +131,18 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private static bool DrawItemSlot(string type, int quantity, string id, float? cellSize = null)
+    private static bool DrawItemSlot(string type, int quantity, string id, float? cellSize = null, float? glyphScale = null)
     {
         var size = new Vector2(cellSize ?? ImGui.GetFrameHeight() * 1.65f);
         ImGui.PushFont(UiBuilder.IconFont);
-        var clicked = ImGui.Button(ItemTypeIcon(type).ToIconString() + id, size);
+        var icon = ItemTypeIcon(type).ToIconString();
+        var clicked = ImGui.Button(glyphScale.HasValue ? id : icon + id, size);
+        if (glyphScale is { } scale)
+        {
+            var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * scale,
+                center - ImGui.CalcTextSize(icon) * scale / 2, ImGui.GetColorU32(ImGuiCol.Text), icon);
+        }
         ImGui.PopFont();
         var corner = ImGui.GetItemRectMax();
         var count = quantity.ToString(System.Globalization.CultureInfo.InvariantCulture);

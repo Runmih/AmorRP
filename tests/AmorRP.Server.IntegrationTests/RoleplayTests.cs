@@ -146,6 +146,72 @@ public sealed partial class FoundationTests
         Assert.Null((await Presence(guest)).Current);
     }
     [Fact]
+    public async Task Sessions_enforce_membership_capacity_and_share_notes_and_rolls_only_with_the_intended_session()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        await Login(host, "65511");
+        using var guest = factory.CreateClient();
+        var guestId = (await Login(guest, "65512")).Character.Id;
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var path = root + "/play-session";
+        async Task<PlaySessionState> Presence(HttpClient client)
+        {
+            using var response = await client.PostAsync(path + "/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!;
+        }
+        Task<Guid> Edit(HttpClient client, PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, path + "/commands", edit);
+        async Task Reject(HttpClient client, PlaySessionEdit edit, HttpStatusCode expected, string? errorCode = null)
+        {
+            using var request = Request(HttpMethod.Post, path + "/commands", edit);
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal(expected, response.StatusCode);
+            if (errorCode != null)
+                Assert.Contains(errorCode, await response.Content.ReadAsStringAsync(ct));
+        }
+
+        var shared = await Edit(host, new("start", Title: "Shared table"));
+        var second = await Edit(host, new("start", Title: "Second table"));
+        await Edit(host, new("select", shared));
+        await Edit(host, new("invite", shared, guestId));
+        await Edit(host, new("invite", second, guestId));
+
+        Guid own = default;
+        for (var i = 0; i < PlaySessionEdit.ActiveSessionLimit - 1; i++)
+            own = await Edit(guest, new("start", Title: $"Guest table {i}"));
+        Assert.Equal(2, (await Presence(guest)).Invites.Length);
+        await Edit(guest, new("accept", shared));
+        var active = await Presence(guest);
+        Assert.Equal(shared, active.Current!.Id);
+        Assert.Equal(PlaySessionEdit.ActiveSessionLimit, active.Sessions!.Length);
+        Assert.Equal(shared, Assert.Single(active.Sessions!, room => !room.Hosted).Id);
+
+        await Reject(guest, new("start", Title: "Over the limit"), HttpStatusCode.Conflict, "session_limit_reached");
+        await Reject(guest, new("accept", second), HttpStatusCode.Conflict, "session_limit_reached");
+        var third = await Edit(host, new("start", Title: "Third table"));
+        await Reject(host, new("invite", third, guestId), HttpStatusCode.Conflict, "session_limit_reached");
+
+        await Reject(guest, new("notes", shared, Notes: "Unauthorized", NotesVersion: 1), HttpStatusCode.Forbidden);
+        await Edit(host, new("notes", shared, Notes: "Meet at the north gate.", NotesVersion: 1));
+        await Reject(host, new("notes", shared, Notes: "Stale draft", NotesVersion: 1), HttpStatusCode.Conflict, "session_notes_changed");
+        Assert.Equal("Meet at the north gate.", (await Presence(guest)).Current!.Notes);
+        await Command<CombatRoll>(guest, HttpMethod.Post, root + "/combat/checks", new CombatCheck("DEX"));
+        await Edit(guest, new("select", own));
+        await Command<CombatRoll>(guest, HttpMethod.Post, root + "/combat/checks", new CombatCheck("STR"));
+        Assert.Equal("STR check", Assert.Single((await Presence(guest)).Current!.Rolls).Action);
+        await Edit(host, new("select", shared));
+        Assert.Equal("DEX check", Assert.Single((await Presence(host)).Current!.Rolls).Action);
+
+        await Edit(guest, new("leave", own));
+        await Edit(guest, new("accept", second));
+        Assert.Equal(second, (await Presence(guest)).Current!.Id);
+    }
+
+    [Fact]
     public async Task Figurines_have_distinct_ownership_enforce_square_occupancy_and_preserve_terrain()
     {
         var ct = TestContext.Current.CancellationToken;

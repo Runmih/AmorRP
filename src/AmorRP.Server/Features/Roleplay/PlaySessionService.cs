@@ -43,27 +43,37 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
-        if (season.SeasonState != "active") return Results.Json(new PlaySessionState(null, []));
-        var current = await Memberships(seasonId, actor).Where(player => player.JoinedAt.HasValue)
-            .Select(player => (Guid?)player.SessionId).SingleOrDefaultAsync(ct);
-        if (!current.HasValue)
-            return Results.Json(new PlaySessionState(null, await Invites(seasonId, actor, ct)));
-
+        if (season.SeasonState != "active") return Results.Json(new PlaySessionState(null, [], []));
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, ["season:" + seasonId], ct);
         await db.Entry(season).ReloadAsync(ct);
-        if (season.SeasonState != "active") return Results.Json(new PlaySessionState(null, []));
-        var room = await db.PlaySessions.FindAsync([seasonId, current.Value], ct);
-        var roster = await Players(seasonId, current.Value).ToArrayAsync(ct);
-        var player = roster.FirstOrDefault(row => row.CharacterId == actor && row.JoinedAt.HasValue);
-        if (room == null || player == null) return Results.Json(new PlaySessionState(null, await Invites(seasonId, actor, ct)));
+        if (season.SeasonState != "active") return Results.Json(new PlaySessionState(null, [], []));
+        var seats = await Memberships(seasonId, actor).Where(row => row.JoinedAt.HasValue)
+            .OrderByDescending(row => row.JoinedAt).ThenBy(row => row.SessionId).ToArrayAsync(ct);
+        var active = seats.FirstOrDefault(row => row.Selected) ?? seats.FirstOrDefault();
+        if (active != null) active.Selected = true;
+
         var now = time.GetUtcNow();
-        player.SeenAt = now;
-        ElectHost(room, roster, now);
-        var view = await View(room, roster, now, ct);
+        var ids = seats.Select(row => row.SessionId).ToArray();
+        var rooms = await db.PlaySessions.Where(room => room.SeasonId == seasonId && ids.Contains(room.Id))
+            .ToDictionaryAsync(room => room.Id, ct);
+        var players = await db.PlaySessionPlayers.Where(row => row.SeasonId == seasonId && ids.Contains(row.SessionId)).ToArrayAsync(ct);
+        var rosters = players.ToLookup(row => row.SessionId);
+        PlaySessionView? view = null;
+        var listings = new List<PlaySessionListing>(seats.Length);
+        foreach (var seat in seats)
+        {
+            seat.SeenAt = now;
+            var room = rooms[seat.SessionId];
+            var roster = rosters[seat.SessionId].ToArray();
+            ElectHost(room, roster, now);
+            listings.Add(new(room.Id, room.Title, room.HostId == actor));
+            if (seat == active) view = await View(room, roster, now, ct);
+        }
+        var invites = await Invites(seasonId, actor, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Json(new PlaySessionState(view, []));
+        return Results.Json(new PlaySessionState(view, invites, listings.ToArray()));
     }
 
     private Task<PlaySessionInvite[]> Invites(Guid seasonId, Guid actor, CancellationToken ct) =>
@@ -86,7 +96,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
-            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room));
+            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room), room.Notes, room.NotesVersion);
     }
 
     private async Task<IResult> Edit(HttpContext h, Guid seasonId, PlaySessionEdit edit, CancellationToken ct)
@@ -99,7 +109,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -107,11 +117,12 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         if (edit.Action == "start")
         {
             ApiFault.Require(edit.Title is { Length: <= 80 } && PlainText.Error(edit.Title, 80) == null, 422, "invalid_session_title", "Enter a session title.");
-            await RequireFree(seasonId, actor, ct);
+            await RequireRoomForSession(seasonId, actor, ct);
+            await ClearSelection(seasonId, actor, ct);
             id = receipt.Id;
             db.PlaySessions.Add(new PlaySessionRow { Id = id, SeasonId = seasonId, HostId = actor, Title = edit.Title.Trim() });
             db.PlaySessionPlayers.Add(new PlaySessionPlayerRow
-                { SeasonId = seasonId, SessionId = id, CharacterId = actor, AddedAt = now, JoinedAt = now, SeenAt = now });
+                { SeasonId = seasonId, SessionId = id, CharacterId = actor, AddedAt = now, JoinedAt = now, SeenAt = now, Selected = true });
         }
         else
         {
@@ -129,9 +140,13 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         return result;
     }
 
-    private async Task RequireFree(Guid seasonId, Guid actor, CancellationToken ct) =>
-        ApiFault.Require(!await Memberships(seasonId, actor).AnyAsync(row => row.JoinedAt.HasValue, ct), 409,
-            "already_in_session", "Leave your current session before joining another.");
+    private async Task RequireRoomForSession(Guid seasonId, Guid actor, CancellationToken ct) =>
+        ApiFault.Require(await Memberships(seasonId, actor).CountAsync(row => row.JoinedAt.HasValue, ct) < PlaySessionEdit.ActiveSessionLimit,
+            409, "session_limit_reached", "User has too many active sessions");
+
+    private async Task ClearSelection(Guid seasonId, Guid actor, CancellationToken ct) =>
+        await Memberships(seasonId, actor).Where(row => row.Selected).ExecuteUpdateAsync(
+            rows => rows.SetProperty(row => row.Selected, false), ct);
 
     private async Task ApplyEdit(PlaySessionRow room, PlaySessionPlayerRow player, PlaySessionPlayerRow[] roster,
         PlaySessionEdit edit, DateTimeOffset now, CancellationToken ct)
@@ -142,8 +157,10 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             if (edit.Action == "decline") db.PlaySessionPlayers.Remove(player);
             else
             {
-                await RequireFree(room.SeasonId, player.CharacterId, ct);
+                await RequireRoomForSession(room.SeasonId, player.CharacterId, ct);
+                await ClearSelection(room.SeasonId, player.CharacterId, ct);
                 player.JoinedAt = player.SeenAt = now;
+                player.Selected = true;
                 ElectHost(room, roster, now);
             }
             return;
@@ -152,6 +169,15 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         ApiFault.Require(player.JoinedAt.HasValue, 403, "session_invitation_pending", "Accept the invitation first.");
         player.SeenAt = now;
         ElectHost(room, roster, now);
+        if (edit.Action == "select")
+        {
+            if (!player.Selected)
+            {
+                await ClearSelection(room.SeasonId, player.CharacterId, ct);
+                player.Selected = true;
+            }
+            return;
+        }
         if (edit.Action == "leave")
         {
             db.PlaySessionPlayers.Remove(player);
@@ -180,7 +206,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                     409, "session_invite_unavailable", "This player is already on the roster or the session is full.");
                 var targetId = edit.PlayerId!.Value;
                 await seasons.TargetAsync(room.SeasonId, targetId, true, ct);
-                await RequireFree(room.SeasonId, targetId, ct);
+                await RequireRoomForSession(room.SeasonId, targetId, ct);
                 db.PlaySessionPlayers.Add(new PlaySessionPlayerRow { SeasonId = room.SeasonId, SessionId = room.Id, CharacterId = targetId, AddedAt = now });
                 break;
             case "host":
@@ -194,6 +220,14 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 break;
             case "cell":
                 ChangeCell(room, edit);
+                break;
+            case "notes":
+                ApiFault.Require(edit.Notes is { Length: <= PlaySessionEdit.MaximumNotes }
+                    && PlainText.Error(edit.Notes, PlaySessionEdit.MaximumNotes, multiline: true, required: false) == null,
+                    422, "invalid_session_notes", "Enter up to 500 characters of session notes.");
+                ApiFault.Require(edit.NotesVersion == room.NotesVersion, 409, "session_notes_changed", "The notes changed. Review the latest notes before editing.");
+                room.Notes = edit.Notes!.Trim();
+                room.NotesVersion++;
                 break;
             default:
                 throw new ApiFault(422, "invalid_session_action", "Choose a supported session action.");
@@ -228,7 +262,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         };
         if (action.Length == 0 || operation.CommunityId is not { } season || operation.ActorCharacterId is not { } actor) return;
         var room = await db.PlaySessionPlayers.Where(row => row.SeasonId == season && row.CharacterId == actor && row.JoinedAt.HasValue)
-            .Select(row => (Guid?)row.SessionId).SingleOrDefaultAsync(ct);
+            .OrderByDescending(row => row.Selected).ThenByDescending(row => row.JoinedAt).ThenBy(row => row.SessionId)
+            .Select(row => (Guid?)row.SessionId).FirstOrDefaultAsync(ct);
         if (!room.HasValue) return;
         var name = await db.Characters.Where(row => row.Id == actor).Select(row => row.DisplayName).SingleAsync(ct);
         var entry = new PlaySessionRoll(operation.Id, name, action, roll, detail, operation.OccurredAt);

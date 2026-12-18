@@ -15,17 +15,27 @@ public sealed partial class SeasonsPanel
         new("Overview", "Start here for season announcements and the season’s description.", WorkspaceKind.Season, CommunityBrowserPage.Overview),
         new("Character", "Assign your stats, choose a class when a slot is available, and write a description. This is also where you manage inventory, gear, and potions.", WorkspaceKind.Season, CommunityBrowserPage.Character),
         new("Members", "Find other characters, read their profiles, and start a trade with an eligible member.", WorkspaceKind.Season, CommunityBrowserPage.Members),
-        new("Groups", "Browse player groups. Open a group to see its activity and favorite it to follow upcoming events.", WorkspaceKind.Season, CommunityBrowserPage.Groups),
+        new("Groups", "Browse player groups. Open a group to see its activity and favorite it to see its upcoming events in your Favorite Events panel.", WorkspaceKind.Season, CommunityBrowserPage.Groups),
         new("Noticeboard", "Read group notices for public requests, offers, and opportunities to get involved.", WorkspaceKind.Season, CommunityBrowserPage.Noticeboard),
         new("Events", "Browse upcoming season events. Open an event to see when and where it takes place.", WorkspaceKind.Season, CommunityBrowserPage.Events),
         new("Badges", "See the badges you’ve received, or design and give your own within the season’s limits.", WorkspaceKind.Season, CommunityBrowserPage.Badges),
-        new("Shop", "Browse what’s for sale and use your coins to buy what you need.", WorkspaceKind.Shop),
+        new("Shop", "Spend your coins on items stocked by season staff.", WorkspaceKind.Shop),
         new("Crafting", "Use your available crafting skills to make items. Your Character page shows when your weekly resources reset.", WorkspaceKind.Crafting),
-        new("Writing Log", "Read your written works and write something new when you have writing allowance.", WorkspaceKind.Writing),
+        new("Writing Log", "Read your written works or create something new. A weekly limit helps prevent spam. Abuse may lead to a lower limit.", WorkspaceKind.Writing),
         new("Session", "Start a roleplay session or join an invitation. The board and rolls are shared with the party.", WorkspaceKind.Session),
     ];
 
+    private const string TourNavigationHelp = "Choose which edge of the main window holds the navigation icons.";
     private int onboardingPage;
+    internal Configuration? OnboardingConfiguration { get; private set; }
+    private Configuration InterfaceSettings => OnboardingConfiguration ?? configuration;
+
+    private void SaveInterfaceSettings()
+    {
+        if (OnboardingConfiguration == null) save();
+    }
+
+    internal void EndOnboardingPreview() => OnboardingConfiguration = null;
     internal OnboardingStep OnboardingStage { get; private set; }
     internal bool TouringSession => TourPages[onboardingPage].Workspace == WorkspaceKind.Session;
     public bool CanPreviewOnboarding => IsSeasonAdministrator;
@@ -35,6 +45,7 @@ public sealed partial class SeasonsPanel
     private void StartOnboardingPreview()
     {
         if (!CanPreviewOnboarding) return;
+        OnboardingConfiguration = configuration.CopyInterface();
         OnboardingStage = OnboardingStep.Welcome;
         onboardingPage = 0;
         OpenOnboardingWindow?.Invoke();
@@ -80,9 +91,14 @@ public sealed partial class SeasonsPanel
         var font = ImGui.GetFontSize();
         var textWidth = Math.Max(font, ImGui.GetContentRegionAvail().X - 2 * font);
         var textHeight = ImGui.CalcTextSize(tour.Instructions, false, textWidth).Y;
-        var rows = community == null && !TouringSession ? 4 : 3;
-        if (onboardingPage == 0) rows++;
+        var rows = community == null && !TouringSession ? 5 : 4;
+        if (onboardingPage == 0)
+        {
+            rows += 3;
+            textHeight += ImGui.CalcTextSize(TourNavigationHelp, false, textWidth).Y;
+        }
         BeginCharacterPanel("OnboardingTourCard", textHeight + rows * ImGui.GetFrameHeightWithSpacing());
+        DrawSectionHeading($"Onboarding · Page {onboardingPage + 1} of {TourPages.Length}");
         DrawOnboardingStep(OnboardingStep.Walkthrough);
         ImGui.Separator();
         DrawOnboardingNavigation(OnboardingStep.Walkthrough);
@@ -101,17 +117,17 @@ public sealed partial class SeasonsPanel
             case OnboardingStep.Health:
                 DrawSectionHeading("Health");
                 Wrapped("Your HP bar shows your character’s health. Drag the small handle to move it. Drop it near a screen edge to dock, or farther inside the screen to let it float.");
-                DrawHudSettings("HealthHud", "Keep Health after setup", "Hide when health is unavailable", configuration.HealthHud, SetHealthHudVisible);
+                DrawHudSettings("HealthHud", null, "Hide when health is unavailable", InterfaceSettings.HealthHud, sizeLabel: "Size");
                 break;
             case OnboardingStep.Coins:
                 DrawSectionHeading("Coins");
                 Wrapped("Keep your spendable coin balance in view while you play. Use the handle to place it beside your other panels.");
-                DrawHudSettings("CoinHud", "Keep Coins after setup", "Hide when the balance is unavailable", configuration.CoinHud, SetCoinHudVisible);
+                DrawHudSettings("CoinHud", null, "Hide when the balance is unavailable", InterfaceSettings.CoinHud);
                 break;
             case OnboardingStep.Potions:
                 DrawSectionHeading("Potions");
                 Wrapped("Use a potion here with one click during play. Equip potions from Character when your class gives you potion slots.");
-                DrawHudSettings("PotionHud", "Keep Potions after setup", "Hide when no potions are equipped", configuration.PotionHud, SetPotionHudVisible);
+                DrawHudSettings("PotionHud", null, "Hide when no potions are equipped", InterfaceSettings.PotionHud, sizeLabel: "Icon size");
                 break;
             case OnboardingStep.FavoriteEvents:
                 DrawSectionHeading("Favorite Events");
@@ -121,15 +137,14 @@ public sealed partial class SeasonsPanel
             case OnboardingStep.Actions:
                 DrawSectionHeading("Actions");
                 Wrapped("Roll ability checks, attack your selected in-game target, or use a skill or spell granted by your class. Choose where rolls appear and which buttons to show.");
-                DrawHudSettings("ActionsHud", "Keep Actions after setup", "Hide when combat is unavailable", configuration.ActionsHud, SetActionsHudVisible);
-                DrawActionsGridSettings();
+                DrawHudSettings("ActionsHud", null, null, InterfaceSettings.ActionsHud);
+                DrawActionsGridSettings(onboarding: true);
                 break;
             case OnboardingStep.QuickBar:
                 DrawSectionHeading("Quick bar");
                 Wrapped("Home opens your character and season pages. The hammer opens Crafting, the book opens Writing Log, the flag opens Groups, and the dice opens Session. Trade appears when a request is open.");
-                Wrapped("The Power button switches the automatic HUDs on or off. Hover over an edge handle to reveal a docked bar. Click the handle to pin it open.");
+                Wrapped("The Power button shows or hides your Health, Coins, Potions, Favorite Events, and Actions panels. Hover over an edge handle to reveal a docked bar. Click the handle to pin it open.");
                 DrawQuickBarSettings(onboarding: true);
-                DrawAutomaticHudSettings();
                 break;
             case OnboardingStep.FindHome:
                 DrawSectionHeading("Open Home");
@@ -137,9 +152,15 @@ public sealed partial class SeasonsPanel
                 break;
             case OnboardingStep.Walkthrough:
                 var tour = TourPages[onboardingPage];
-                DrawSectionHeading(tour.Title);
+                ImGui.TextColored(InventoryGold, tour.Title);
                 Wrapped(tour.Instructions);
-                if (onboardingPage == 0) DrawNavigationSettings();
+                if (onboardingPage == 0)
+                {
+                    ImGui.Separator();
+                    DrawSectionHeading("Main window navigation");
+                    Wrapped(TourNavigationHelp);
+                    DrawNavigationSettings();
+                }
                 if (community == null && tour.Workspace != WorkspaceKind.Session)
                     ImGui.TextDisabled("Season content appears when a season is active.");
                 break;
@@ -172,8 +193,6 @@ public sealed partial class SeasonsPanel
                 if (last) CloseOnboardingWindow?.Invoke();
                 else ShowTourPage(onboardingPage + 1);
             }
-            ImGui.SameLine();
-            if (ImGui.Button("Show this page")) ShowTourPage(onboardingPage);
         }
         if (step != OnboardingStep.FindHome) ImGui.SameLine();
         if (ImGui.Button("Back"))
@@ -181,5 +200,7 @@ public sealed partial class SeasonsPanel
             if (step == OnboardingStep.Walkthrough && onboardingPage > 0) ShowTourPage(onboardingPage - 1);
             else OnboardingStage--;
         }
+        ImGui.SameLine();
+        if (ImGui.Button("Exit preview")) CloseOnboardingWindow?.Invoke();
     }
 }

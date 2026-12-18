@@ -333,7 +333,7 @@ paths:
   /api/v2/seasons/{seasonId}/play-session/presence:
     post:
       operationId: heartbeatPlaySession
-      summary: Refresh presence and read your session or invitations
+      summary: Refresh presence and read your selected session, session list, and invitations
       security:
       - Session: []
       parameters:
@@ -358,7 +358,7 @@ paths:
   /api/v2/seasons/{seasonId}/play-session/commands:
     post:
       operationId: editPlaySession
-      summary: Start or manage a session, edit terrain, or place and move figurines
+      summary: Start, select or manage a session, share notes, edit terrain, or move figurines
       security:
       - Session: []
       parameters:
@@ -374,7 +374,7 @@ paths:
         schema:
           type: string
           format: uuid
-      x-authorization-policy: Active-season participant; host manages roster, terrain and enemies; owners control their own figurines
+      x-authorization-policy: Active-season participant; host manages roster, notes, terrain and enemies; owners control their own figurines
       x-implementation-status: implemented
       responses:
         '200':
@@ -11863,6 +11863,8 @@ components:
           - kick
           - leave
           - cell
+          - select
+          - notes
           - place_figurine
           - move_figurine
           - label_figurine
@@ -11889,6 +11891,14 @@ components:
         figurine:
           allOf:
           - $ref: '#/components/schemas/PlaySessionFigurineEdit'
+          nullable: true
+        notes:
+          type: string
+          maxLength: 500
+          nullable: true
+        notesVersion:
+          type: integer
+          minimum: 1
           nullable: true
       required:
       - action
@@ -12036,7 +12046,15 @@ components:
           maxItems: 64
           items:
             $ref: '#/components/schemas/PlaySessionFigurine'
+        notes:
+          type: string
+          maxLength: 500
+        notesVersion:
+          type: integer
+          minimum: 1
       required:
+      - notes
+      - notesVersion
       - id
       - title
       - hostId
@@ -12056,9 +12074,30 @@ components:
           items:
             $ref: '#/components/schemas/PlaySessionInvite'
           maxItems: 24
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionListing'
+          maxItems: 5
       required:
       - current
       - invites
+      - sessions
+    PlaySessionListing:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 80
+        hosted:
+          type: boolean
+      required:
+      - id
+      - title
+      - hosted
     StatusEffectReference:
       type: object
       properties:

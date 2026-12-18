@@ -338,6 +338,8 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             {
                 var failedRequest = currentCommand.Read();
                 NoteBadgeSaveFailure(failedRequest, failure);
+                if (failedRequest.Operation.Kind == CommandKind.EditPlaySession)
+                    playSessionError = status;
                 actionResult = $"{UserFeedback.Action(failedRequest)} failed. {status}";
                 if (feedback.Latest("action") is { } entry) entry.IsError = true;
                 switch (currentCommand.Read().Operation.Handler)

@@ -19,7 +19,7 @@ buttons keep their own toggles. Context actions open their requested content.
 All launcher icons, including Power, use the same icon-button size and renderer.
 Choose the Home navigation edge under Settings → Interface → Main window.
 
-Launcher order is Home, Crafting, Writing Log, Groups, Session, Trade, Season Management and Power. Season management follows its permission checks. Power toggles automatic HUDs and remembers the favorite-events preference.
+Launcher order is Home, Crafting, Writing Log, Groups, Session, Trade, Season Management and Power. Season management follows its permission checks. Power shows or hides the HUD panels and remembers each panel’s visibility setting.
 
 ## Docking the quick bar
 
@@ -35,13 +35,22 @@ for unread announcements in the viewed season. Hovering over the handle
 labels the badges and shows their counts.
 Favorite Events lists only upcoming event titles. Select a title to open its
 details in Home → Events. The Events tab also lists other upcoming events in the
-viewed season. The HUDs have width, opacity, background opacity, header
-visibility, and hide-when-empty controls. Coins shows one balance based on
+viewed season. Health scales its numbers and bar together. Potions fits the equipped potions, and
+its icon size sets their scale. Actions visibility follows its Show Actions setting. Coins shows one balance based on
 spendable coins less outstanding debt.
 
 Under Season Management → Testing → Test onboarding, server administrators can
-try the setup guide. The guide reveals each HUD with its controls, points to
-Home on the quick bar, and then adds a tour card inside each player page.
+try the setup guide. Each HUD stays visible as the next one is introduced. The
+guide points to Home on the quick bar and adds an onboarding card to each page it
+visits. Preview changes to layout and settings are discarded when the guide ends.
+
+## Sessions
+
+Open Sessions from the Session window to switch between Hosted and Joined
+sessions or respond to invitations. A character can host or join up to five
+active sessions in total. Actions rolls appear in the selected session. Drag
+pawns onto the board from the toolbar below it. The host can also place enemies,
+paint terrain, and share temporary notes with joined players.
 
 ## Shared season context
 

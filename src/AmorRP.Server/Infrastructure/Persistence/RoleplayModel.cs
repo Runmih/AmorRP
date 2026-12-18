@@ -35,6 +35,8 @@ public sealed class PlaySessionRow
     public int BoardVersion { get; set; } = 1;
     public string Board { get; set; } = "[]";
     public string Figurines { get; set; } = "[]";
+    public string Notes { get; set; } = "";
+    public int NotesVersion { get; set; } = 1;
 }
 
 public sealed class PlaySessionPlayerRow
@@ -45,6 +47,7 @@ public sealed class PlaySessionPlayerRow
     public DateTimeOffset AddedAt { get; set; }
     public DateTimeOffset? JoinedAt { get; set; }
     public DateTimeOffset? SeenAt { get; set; }
+    public bool Selected { get; set; }
 }
 
 public sealed class PlaySessionRollRow
@@ -93,14 +96,16 @@ public sealed partial class AmorDbContext
             e.ToTable("play_sessions"); e.HasKey(x => new { x.SeasonId, x.Id });
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Figurines).HasDefaultValue("[]");
+            e.Property(x => x.Notes).HasMaxLength(500).HasDefaultValue("");
+            e.Property(x => x.NotesVersion).HasDefaultValue(1);
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.SeasonId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CharacterRow>().WithMany().HasForeignKey(x => x.HostId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<PlaySessionPlayerRow>(e =>
         {
-            e.ToTable("play_session_players"); e.HasKey(x => new { x.SeasonId, x.SessionId, x.CharacterId });
+            e.ToTable("play_session_players", table => table.HasCheckConstraint("ck_play_session_selected_joined", "NOT \"Selected\" OR \"JoinedAt\" IS NOT NULL")); e.HasKey(x => new { x.SeasonId, x.SessionId, x.CharacterId });
             e.HasIndex(x => new { x.SeasonId, x.CharacterId, x.SessionId });
-            e.HasIndex(x => new { x.SeasonId, x.CharacterId }).IsUnique().HasFilter("\"JoinedAt\" IS NOT NULL");
+            e.HasIndex(x => new { x.SeasonId, x.CharacterId }).IsUnique().HasFilter("\"Selected\"");
             e.HasOne<PlaySessionRow>().WithMany().HasForeignKey(x => new { x.SeasonId, Id = x.SessionId }).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<MembershipRow>().WithMany().HasForeignKey(x => new { CommunityId = x.SeasonId, x.CharacterId }).OnDelete(DeleteBehavior.Restrict);
         });

@@ -17,12 +17,12 @@ internal sealed class HubWindow : Window
         (WorkspaceKind.Writing, FontAwesomeIcon.BookOpen)
     ];
 
-    private readonly Configuration configuration;
+    private readonly Func<Configuration> configuration;
     private readonly Action<WorkspaceKind> draw;
     private readonly Action<float> drawCraftingPoints;
     private readonly Func<bool> loaded, canCreateRecipes;
 
-    public HubWindow(Configuration configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
+    public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
         : base("###AmorRPSeasonWorkspace")
     {
         this.configuration = configuration;
@@ -56,7 +56,7 @@ internal sealed class HubWindow : Window
     {
         var showRecipeCreation = canCreateRecipes();
         if (!showRecipeCreation && Page == WorkspaceKind.RecipeCreation) Page = WorkspaceKind.Crafting;
-        var edge = configuration.HubNavigationEdge;
+        var edge = configuration().HubNavigationEdge;
         var horizontal = LauncherDock.IsHorizontal(edge);
         var button = ImGui.GetFrameHeight() * 1.4f;
         var spacing = ImGui.GetStyle().ItemSpacing;
