@@ -11,6 +11,9 @@ public static class CombatRules
     public static int StartingHitPoints => HitPointMaximum(BaseScore);
     public static int HighestHitPoints => HitPointMaximum(MaximumScore);
     public const int WeaponProficiency = 2;
+    public const string OtherWeaponType = "Other";
+    public static IReadOnlyList<string> WeaponTypes { get; } =
+        Array.AsReadOnly(new[] { "Sword", "Axe", "Dagger", "Blunt", "Polearm", "Bow", "Staff", OtherWeaponType });
     public const int UnarmedBaseDamage = 1;
     public const string UnarmedName = "Unarmed";
     public const int DefaultStatPoints = 27;

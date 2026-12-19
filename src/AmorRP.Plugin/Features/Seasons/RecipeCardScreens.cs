@@ -115,6 +115,8 @@ public sealed partial class SeasonsPanel
                 DrawRecipeValue("Damage", RecipeGearSummary(gear));
                 ImGui.TableNextColumn();
                 DrawRecipeValue("Grip", gear.TwoHanded ? "Two-handed" : "One-handed");
+                ImGui.TableNextColumn();
+                DrawRecipeValue("Weapon type", gear.WeaponType ?? AmorRP.Core.Combat.CombatRules.OtherWeaponType);
                 ImGui.EndTable();
             }
             else if (gear.Form != "melee") Wrapped(RecipeGearSummary(gear));

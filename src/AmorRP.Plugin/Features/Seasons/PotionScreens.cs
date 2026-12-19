@@ -60,7 +60,7 @@ public sealed partial class SeasonsPanel
             Wrapped(CanDefine(craftDiscipline) ? "No enabled recipes. Define one in Recipe Creation, then return here to craft it." : "No enabled recipes yet. Ask a recipe creator to define and enable one.");
             return;
         }
-        var narrow = ImGui.GetContentRegionAvail().X < ImGui.GetFontSize() * 38;
+        var narrow = !DrawCraftingInColumns;
         if (!ImGui.BeginTable("ProductionLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .4f); if (!narrow) ImGui.TableSetupColumn("Create", ImGuiTableColumnFlags.WidthStretch, .6f);
         ImGui.TableNextColumn(); ImGui.BeginChild("ProductionRecipes", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
@@ -94,11 +94,13 @@ public sealed partial class SeasonsPanel
             ImGui.EndTable();
         }
         ImGui.EndChild(); ImGui.TableNextColumn();
-        BeginRecipeCard("ProductionDetails", "Craft recipe");
+        if (narrow) BeginContentCard("ProductionDetails", "Craft recipe");
+        else BeginRecipeCard("ProductionDetails", "Craft recipe");
         if (recipes.Length == 0)
         {
             Wrapped("No recipes match this search. Clear it to see all available recipes.");
-            EndCharacterPanel();
+            if (narrow) EndContentCard();
+            else EndCharacterPanel();
             ImGui.EndTable();
             return;
         }
@@ -118,7 +120,9 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(error != null);
         if (ActionButton("Craft items##produceRecipeUnits")) Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, productionQuantity), activity: $"Craft {recipe.Name}");
         ImGui.EndDisabled();
-        EndCharacterPanel(); ImGui.EndTable();
+        if (narrow) EndContentCard();
+        else EndCharacterPanel();
+        ImGui.EndTable();
     }
     private static string DestinationId(int index) => index switch { 0 => "emote", 1 => "say", 2 => "party", >= 3 and <= 10 => "linkshell:" + (index - 2), _ => "crossworld-linkshell:" + (index - 10) };
     private static int DestinationIndex(string id) => Enumerable.Range(0, ChatCommand.Destinations.Length).FirstOrDefault(i => DestinationId(i) == id, -1);

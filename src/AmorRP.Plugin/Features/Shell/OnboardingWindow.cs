@@ -5,7 +5,7 @@ using Dalamud.Interface.Windowing;
 
 namespace AmorRP.Plugin.Features.Shell;
 
-internal sealed class OnboardingWindow(Action draw, Func<bool> allowed) : Window("Onboarding preview###AmorRPOnboarding")
+internal sealed class OnboardingWindow(Action draw, Func<bool> allowed) : Window("Onboarding###AmorRPOnboarding")
 {
     public override bool DrawConditions() => allowed();
 

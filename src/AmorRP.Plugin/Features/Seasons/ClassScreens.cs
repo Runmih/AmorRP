@@ -2,6 +2,7 @@ using Dalamud.Interface;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
+using AmorRP.Core.Combat;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
@@ -95,14 +96,11 @@ public sealed partial class SeasonsPanel
         if (editCharacterClasses) DrawClassSelection(state);
     }
 
-    private void DrawSelectedClassCards(SeasonClass[] selected)
+    private void DrawSelectedClassCards(SeasonClass[] selected, bool choosing = false)
     {
         if (selected.Length == 0) return;
         var font = ImGui.GetFontSize();
-        var width = ImGui.GetContentRegionAvail().X;
-        var columns = width >= font * 46 && selected.Length > 1 ? 2 : 1;
-        if (!ImGui.BeginTable("SelectedClasses", columns, ImGuiTableFlags.SizingStretchSame,
-                new(Math.Min(width, font * 34 * columns), 0))) return;
+        if (!ImGui.BeginTable(choosing ? "ClassChoices" : "SelectedClasses", 3, ImGuiTableFlags.SizingStretchSame)) return;
         foreach (var c in selected)
         {
             ImGui.TableNextColumn();
@@ -112,6 +110,7 @@ public sealed partial class SeasonsPanel
             var spacing = ImGui.GetStyle().ItemSpacing.Y;
             var titleWidth = Math.Max(font, contentWidth - font * 1.5f);
             var height = font * 1.3f + ImGui.CalcTextSize(c.Name, false, titleWidth).Y + spacing + 4;
+            if (choosing) height += ImGui.GetFrameHeightWithSpacing();
             height += lines.Sum(line => ImGui.CalcTextSize(line.Text, false, contentWidth).Y + spacing);
             BeginCharacterPanel("ClassCard", height);
             UiIcons.Draw(FontAwesomeIcon.IdBadge);
@@ -120,6 +119,17 @@ public sealed partial class SeasonsPanel
             Wrapped(c.Name);
             ImGui.PopStyleColor();
             foreach (var line in lines) DrawClassDetail(line);
+            if (choosing)
+            {
+                var chosen = classChoices.Contains(c.Id);
+                ImGui.BeginDisabled(!chosen && classChoices.Count >= (classState?.Policy.Slots ?? 0));
+                if (ImGui.Checkbox("Select class###ClassChoice", ref chosen))
+                {
+                    if (chosen) classChoices.Add(c.Id);
+                    else classChoices.Remove(c.Id);
+                }
+                ImGui.EndDisabled();
+            }
             EndCharacterPanel();
             ImGui.PopID();
         }
@@ -132,7 +142,9 @@ public sealed partial class SeasonsPanel
         if (!string.IsNullOrWhiteSpace(c.Description)) rows.Add((c.Description, false));
         if (c.Grants.Length > 0) rows.Add((string.Join(" · ", c.Grants.Select(ClassGrantName)), true));
         if (c.DownedBehavior == "stay_standing") rows.Add(("Stay Standing · Once per week", true));
-        if (c.PotionSlots > 0) rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
+        rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
+        if (c.WeaponProficiencies is { Length: > 0 } types)
+            rows.Add(($"Weapon proficiency · {string.Join(", ", types)}", false));
         var abilities = (classState?.Abilities ?? []).Where(skill => c.SkillIds?.Contains(skill.Id) == true);
         foreach (var kind in abilities.GroupBy(skill => skill.Kind == "spell" ? "Spells" : "Skills"))
         {
@@ -154,18 +166,7 @@ public sealed partial class SeasonsPanel
         if (community is not { } season) return;
         ImGui.TextUnformatted($"{classChoices.Count} / {state.Policy.Slots} class slots selected");
         if (state.FreeCorrection) Wrapped("The owner changed the class options. You can correct your selection for free.");
-        foreach (var c in state.Policy.Classes)
-        {
-            ImGui.PushID(c.Id.ToString());
-            var checkedNow = classChoices.Contains(c.Id);
-            if (ImGui.Checkbox(c.Name.Replace("##", "# #") + "###ClassChoice", ref checkedNow))
-            {
-                if (checkedNow) classChoices.Add(c.Id);
-                else classChoices.Remove(c.Id);
-            }
-            foreach (var line in ClassDetails(c)) DrawClassDetail(line);
-            ImGui.PopID();
-        }
+        DrawSelectedClassCards(state.Policy.Classes, choosing: true);
         var existing = state.Selected.Where(id => state.Policy.Classes.Any(c => c.Id == id)).ToArray();
         var preservesClasses = classChoices.Intersect(existing).Count() >= Math.Min(state.Policy.Slots, existing.Length);
         if (!preservesClasses) Wrapped("Use a Character Reset Potion before replacing chosen classes.");
@@ -202,20 +203,62 @@ public sealed partial class SeasonsPanel
 
     private SeasonClass DrawClassSkills(SeasonClass c)
     {
-        DrawSectionHeading("Skills & Spells");
+        var assigned = c.SkillIds ?? [];
+        DrawSectionHeading($"Skills & Spells ({assigned.Length}/{SeasonClass.MaximumSkills})");
         DrawRefreshState(skillLibraryRefresh, "Skills & Spells");
         if (skillLibrary is not { } library) return c;
-        if (library.Skills.Length == 0) ImGui.TextDisabled("Create abilities in the Skills & Spells tab first.");
-        var assigned = c.SkillIds ?? [];
-        foreach (var skill in library.Skills)
+        foreach (var id in assigned)
         {
-            var selected = assigned.Contains(skill.Id);
-            ImGui.BeginDisabled(!selected && assigned.Length >= 16);
-            if (ImGui.Checkbox(SkillLabel(skill) + "###Grant_" + skill.Id, ref selected))
-                assigned = selected ? [.. assigned, skill.Id] : assigned.Where(id => id != skill.Id).ToArray();
-            ImGui.EndDisabled();
+            var skill = library.Skills.FirstOrDefault(item => item.Id == id);
+            ImGui.PushID(id.ToString());
+            UiIcons.Draw(SkillIcon(skill?.Icon ?? "spark"));
+            ImGui.SameLine();
+            Wrapped(skill?.Name ?? "Saved ability");
+            ImGui.SameLine();
+            if (RowAction(FontAwesomeIcon.Times, "Remove ability", destructive: true))
+                assigned = assigned.Where(existing => existing != id).ToArray();
+            ImGui.PopID();
+        }
+
+        var available = library.Skills.Where(skill => !assigned.Contains(skill.Id)).ToArray();
+        ImGui.BeginDisabled(assigned.Length >= SeasonClass.MaximumSkills || available.Length == 0);
+        if (ImGui.Button("+ Add ability")) ImGui.OpenPopup("ClassAbilities");
+        ImGui.EndDisabled();
+        if (ImGui.BeginPopup("ClassAbilities"))
+        {
+            foreach (var skill in available)
+                if (ImGui.Selectable(SkillLabel(skill) + "###Grant_" + skill.Id))
+                    assigned = [.. assigned, skill.Id];
+            ImGui.EndPopup();
         }
         return assigned.Length == 0 && c.SkillIds == null || assigned == c.SkillIds ? c : c with { SkillIds = assigned };
+    }
+
+    private SeasonClass DrawClassProficiencies(SeasonClass c)
+    {
+        DrawSectionHeading("Weapon proficiency");
+        var selected = c.WeaponProficiencies ?? [];
+        foreach (var type in selected)
+        {
+            ImGui.PushID(type);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(type);
+            ImGui.SameLine();
+            if (RowAction(FontAwesomeIcon.Times, "Remove proficiency", destructive: true))
+                selected = selected.Where(existing => existing != type).ToArray();
+            ImGui.PopID();
+        }
+        ImGui.BeginDisabled(selected.Length >= CombatRules.WeaponTypes.Count);
+        if (ImGui.Button("+ Add proficiency")) ImGui.OpenPopup("WeaponProficiencies");
+        ImGui.EndDisabled();
+        if (ImGui.BeginPopup("WeaponProficiencies"))
+        {
+            foreach (var type in CombatRules.WeaponTypes.Where(type => !selected.Contains(type)))
+                if (ImGui.Selectable(type)) selected = [.. selected, type];
+            ImGui.EndPopup();
+        }
+        return selected.Length == 0 && c.WeaponProficiencies == null || selected == c.WeaponProficiencies
+            ? c : c with { WeaponProficiencies = selected };
     }
 
     private void DrawClassPolicy()
@@ -267,6 +310,8 @@ public sealed partial class SeasonsPanel
             if (index >= 0)
             {
                 var c = draft.Classes[index];
+                ImGui.PushID(c.Id.ToString("N"));
+                BeginContentCard("ClassEditCard", "Class details");
                 var name = c.Name;
                 var description = c.Description;
                 if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
@@ -285,12 +330,15 @@ public sealed partial class SeasonsPanel
                         c = c with { Grants = enabled ? [.. c.Grants, grant] : c.Grants.Where(g => g != grant).ToArray() };
                 }
                 c = DrawClassCrafting(c);
+                c = DrawClassProficiencies(c);
                 c = DrawClassSkills(c);
                 DrawSectionHeading("Downed behavior");
                 var downed = c.DownedBehavior == "stay_standing" ? 1 : 0;
                 if (ImGui.Combo("Behavior", ref downed, ["Normal", "Stay Standing (once per week)"], 2))
                     c = c with { DownedBehavior = downed == 0 ? "normal" : "stay_standing" };
                 if (downed == 1) ImGui.TextWrapped("The first hit that would drop you to 0 HP leaves you at 1 HP. Shared across classes.");
+                EndContentCard();
+                ImGui.PopID();
                 if (draft.Classes[index] != c)
                 {
                     var classes = draft.Classes.ToArray();

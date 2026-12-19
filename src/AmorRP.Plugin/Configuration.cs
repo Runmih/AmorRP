@@ -18,6 +18,36 @@ public sealed class Configuration : IPluginConfiguration
         return copy;
     }
 
+    internal void ApplyOnboardingLayout(Configuration draft)
+    {
+        CoinHud = draft.CoinHud;
+        HealthHud = draft.HealthHud;
+        ActionsHud = draft.ActionsHud;
+        PotionHud = draft.PotionHud;
+        ActionsGrid = draft.ActionsGrid;
+        HubNavigationEdge = draft.HubNavigationEdge;
+
+        QuickBarDocked = draft.QuickBarDocked;
+        QuickBarEdge = draft.QuickBarEdge;
+        QuickBarPosition = draft.QuickBarPosition;
+        QuickBarFloatX = draft.QuickBarFloatX;
+        QuickBarFloatY = draft.QuickBarFloatY;
+        QuickBarSize = draft.QuickBarSize;
+        QuickBarOpacity = draft.QuickBarOpacity;
+
+        FavoriteEventsDocked = draft.FavoriteEventsDocked;
+        FavoriteEventsEdge = draft.FavoriteEventsEdge;
+        FavoriteEventsPosition = draft.FavoriteEventsPosition;
+        FavoriteEventsFloatX = draft.FavoriteEventsFloatX;
+        FavoriteEventsFloatY = draft.FavoriteEventsFloatY;
+        FavoriteEventsSize = draft.FavoriteEventsSize;
+        FavoriteEventsOpacity = draft.FavoriteEventsOpacity;
+        FavoriteEventsBackgroundOpacity = draft.FavoriteEventsBackgroundOpacity;
+        FavoriteEventsShowHeader = draft.FavoriteEventsShowHeader;
+        FavoriteEventsHideWhenEmpty = draft.FavoriteEventsHideWhenEmpty;
+    }
+
+    public bool OnboardingCompleted { get; set; }
     public int Version { get; set; } = 4;
     public Dictionary<string, string> ProtectedMemberNotes { get; set; } = [];
     public CoinHudSettings CoinHud { get; set; } = new();

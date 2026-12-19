@@ -62,6 +62,10 @@ public sealed partial class SeasonsPanel
             var count = gear.DiceCount;
             var sides = gear.DiceSides;
             var twoHanded = gear.TwoHanded;
+            var weaponTypes = CombatRules.WeaponTypes.ToArray();
+            var weaponType = Array.IndexOf(weaponTypes, gear.WeaponType ?? CombatRules.OtherWeaponType);
+            FieldLabel("Weapon type");
+            ImGui.Combo("##WeaponType", ref weaponType, weaponTypes, weaponTypes.Length);
             if (BeginRecipeColumns("WeaponDice", 23, 1.45f, .75f, 1))
             {
                 ImGui.TableNextColumn();
@@ -76,7 +80,7 @@ public sealed partial class SeasonsPanel
                 ImGui.EndTable();
             }
             ImGui.Checkbox("Two-handed", ref twoHanded);
-            recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200), twoHanded);
+            recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200), twoHanded, weaponTypes[weaponType]);
             ImGui.TextDisabled(RecipeGearSummary(recipeGear));
         }
         else if (type == "shield")
@@ -97,7 +101,7 @@ public sealed partial class SeasonsPanel
     private void DrawCatalogEditor()
     {
         if (!CanDefine(recipeDiscipline)) return;
-        var narrow = ImGui.GetContentRegionAvail().X < ImGui.GetFontSize() * 59;
+        var narrow = !DrawRecipeEditorInColumns;
         if (!ImGui.BeginTable("RecipeLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .35f); if (!narrow) ImGui.TableSetupColumn("Editor", ImGuiTableColumnFlags.WidthStretch, .65f);
         ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
@@ -139,7 +143,9 @@ public sealed partial class SeasonsPanel
         }
         if (recipes.Length == 0) Wrapped("No recipes yet.");
         ImGui.EndChild(); ImGui.TableNextColumn();
-        BeginRecipeCard("RecipeEditor", definitionEditId == null ? $"New {recipeDiscipline} recipe" : $"Edit {recipeDiscipline} recipe");
+        var title = definitionEditId == null ? $"New {recipeDiscipline} recipe" : $"Edit {recipeDiscipline} recipe";
+        if (narrow) BeginContentCard("RecipeEditor", title);
+        else BeginRecipeCard("RecipeEditor", title);
         ImGui.PushItemWidth(-1);
         var editing = definitions.FirstOrDefault(x => x.Id == definitionEditId);
         DrawRecipeIdentity(readOnly: null, existingDraft: definitionEditId.HasValue);
@@ -212,6 +218,9 @@ public sealed partial class SeasonsPanel
             Wrapped("Stops future production. Existing copies and their messages stay intact.");
             if (ActionButton("Retire selected recipe")) Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions/{editing.Id}/retirement", null, ETag("definition", editing.Id, editing.Revision));
         }
-        ImGui.PopItemWidth(); EndCharacterPanel(); ImGui.EndTable();
+        ImGui.PopItemWidth();
+        if (narrow) EndContentCard();
+        else EndCharacterPanel();
+        ImGui.EndTable();
     }
 }

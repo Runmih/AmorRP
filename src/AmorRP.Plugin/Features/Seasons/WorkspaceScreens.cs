@@ -36,7 +36,9 @@ public sealed partial class SeasonsPanel
         DrawSeasonState();
         if (community == null && kind != WorkspaceKind.Season)
         { if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || IsSeasonAdministrator)) DrawCommunityManagementWorkspace(); else DrawNoSeason(); return; }
-        ImGui.BeginChild("WorkspaceContent", System.Numerics.Vector2.Zero, false);
+        var crafting = kind is WorkspaceKind.Crafting or WorkspaceKind.RecipeCreation;
+        var scroll = crafting ? ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse : ImGuiWindowFlags.None;
+        ImGui.BeginChild("WorkspaceContent", System.Numerics.Vector2.Zero, false, scroll);
         switch (kind)
         {
             case WorkspaceKind.Shop: DrawShop(); break;
@@ -137,14 +139,20 @@ public sealed partial class SeasonsPanel
         }
         if (CanGeneralModerate && ImGui.BeginTabItem("Economy"))
         {
-            if (ImGui.CollapsingHeader("Currency", ImGuiTreeNodeFlags.DefaultOpen))
+            LoadHomeDrafts();
+            BeginContentCard("EconomyCurrency", "Currency");
+            DrawCurrencyNameEditor();
+            if (Owner) DrawCurrencyIconEditor();
+            EndContentCard();
+            if (Owner)
             {
-                LoadHomeDrafts();
-                DrawCurrencyNameEditor();
-                if (Owner) DrawCurrencyIconEditor();
+                ImGui.Spacing();
+                DrawSectionHeading("Billing");
+                DrawBillingPolicy();
+                ImGui.Spacing();
+                DrawSectionHeading("Discord rewards");
+                DrawDiscordPolicy();
             }
-            if (Owner && ImGui.CollapsingHeader("Billing", ImGuiTreeNodeFlags.DefaultOpen)) DrawBillingPolicy();
-            if (Owner && ImGui.CollapsingHeader("Discord rewards")) DrawDiscordPolicy();
             ImGui.EndTabItem();
         }
         if (IsSeasonAdministrator && ImGui.BeginTabItem("Testing"))

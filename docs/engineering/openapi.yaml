@@ -12125,7 +12125,8 @@ components:
           maxLength: 80
         durationSeconds:
           type: integer
-          minimum: 15
+          minimum: 0
+          description: Zero for instant dispels. Timed effects require at least 15 seconds.
           maximum: 86400
         modifier:
           type: string
@@ -12134,6 +12135,7 @@ components:
           - ac
           - attack
           - check
+          - dispel
         amount:
           type: integer
           minimum: -10
@@ -12152,6 +12154,10 @@ components:
           allOf:
           - $ref: '#/components/schemas/MoodleEffect'
           nullable: true
+        dispel:
+          allOf:
+          - $ref: '#/components/schemas/StatusDispel'
+          nullable: true
       required:
       - id
       - revision
@@ -12159,6 +12165,18 @@ components:
       - durationSeconds
       - modifier
       - amount
+    StatusDispel:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [buffs, debuffs, specific]
+        effectId:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - kind
     StatusEffectResult:
       type: object
       properties:
@@ -12201,25 +12219,11 @@ components:
           type: integer
           minimum: 1
           maximum: 30
-        effect:
-          type: string
-          enum: [damage, healing, status]
-        diceCount:
-          type: integer
-          minimum: 0
-          maximum: 20
-        diceSides:
-          type: integer
-          minimum: 0
-          maximum: 200
-        effectAbility:
-          type: string
-          nullable: true
-          enum: [STR, DEX, CON, INT, WIS, CHA]
-        statusEffect:
-          allOf:
-          - $ref: '#/components/schemas/StatusEffectReference'
-          nullable: true
+        effects:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SkillEffect'
       required:
       - id
       - name
@@ -12230,9 +12234,33 @@ components:
       - resolution
       - rollAbility
       - saveDc
-      - effect
-      - diceCount
-      - diceSides
+      - effects
+    SkillEffect:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [damage, healing, status]
+        diceCount:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 0
+        diceSides:
+          type: integer
+          minimum: 0
+          maximum: 200
+          default: 0
+        ability:
+          type: string
+          nullable: true
+          enum: [STR, DEX, CON, INT, WIS, CHA]
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEffectReference'
+          nullable: true
+      required:
+      - kind
     SkillLibrary:
       type: object
       properties:
@@ -12300,6 +12328,9 @@ components:
           nullable: true
         statusHasMoodle:
           type: boolean
+          nullable: true
+        effectSummary:
+          type: string
           nullable: true
       required:
       - skill
@@ -12386,6 +12417,10 @@ components:
           default: 0
           minimum: 0
           maximum: 200
+        weaponType:
+          type: string
+          nullable: true
+          enum: [Sword, Axe, Dagger, Blunt, Polearm, Bow, Staff, Other]
       required:
       - form
       - ability
@@ -13182,6 +13217,7 @@ components:
           nullable: true
           items: {type: string, format: uuid}
           maxItems: 16
+          description: New assignments are limited to five. Previously saved assignments may be retained.
         crafting:
           nullable: true
           allOf:
@@ -13195,6 +13231,14 @@ components:
           minimum: 0
           maximum: 3
           default: 0
+        weaponProficiencies:
+          type: array
+          nullable: true
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            enum: [Sword, Axe, Dagger, Blunt, Polearm, Bow, Staff, Other]
       required:
       - id
       - name
@@ -15145,6 +15189,9 @@ components:
         appliedStatus:
           allOf:
           - $ref: '#/components/schemas/StatusEffect'
+          nullable: true
+        statusOutcome:
+          type: string
           nullable: true
       required:
       - holding

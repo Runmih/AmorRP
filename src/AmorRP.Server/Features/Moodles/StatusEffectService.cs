@@ -48,8 +48,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         var replay = await commands.ReplayAsync(http, scope, body, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(id != Guid.Empty && id == body.Id && PlainText.Error(body.Name, 80) == null &&
-            body.DurationSeconds is >= 15 and <= 86400 && ValidModifier(body),
-            422, "invalid_status_effect", "Enter a valid effect name, duration and modifier.");
+            ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
+        if (body.Dispel?.EffectId is { } target)
+            ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
+                && Decode(saved.EffectJson)?.Dispel == null, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
         var previous = await LatestAsync(seasonId, id, ct);
         var current = previous?.Revision ?? 0;
         ApiFault.Require(previous?.Retired != true, 409, "status_effect_deleted", "This effect has been deleted.");
@@ -93,9 +95,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         if (test)
         {
             ApiFault.Require(season.SeasonState == "active", 409, "status_effect_test_inactive", "Select the active season to test the effect.");
-            RequireApplied(await ApplyAsync(seasonId, actor, effect, ct));
+            var applied = await ApplyAsync(seasonId, actor, effect, ct);
+            RequireApplied(applied.Applied);
             op.SubjectCharacterId = actor;
-            op.Summary = $"Applied {effect.Name} to self for testing.";
+            op.Summary = applied.Message ?? $"Applied {effect.Name} to self for testing.";
         }
         else
         {
@@ -111,6 +114,19 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
     internal static void RequireApplied(bool applied) =>
         ApiFault.Require(applied, 409, "different_status_revision_active",
             "A different revision of this effect is already active. Wait for it to expire and try again.");
+
+    private static bool ValidEffect(StatusEffect effect)
+    {
+        if (effect.Modifier == "dispel")
+            return effect.Amount == 0 && effect.Ability == null && effect.DurationSeconds == 0 && effect.Moodle == null
+                && effect.Dispel is { } dispel && (dispel.Kind switch
+                {
+                    "buffs" or "debuffs" => dispel.EffectId == null,
+                    "specific" => dispel.EffectId is { } target && target != Guid.Empty,
+                    _ => false
+                });
+        return effect.Dispel == null && effect.DurationSeconds is >= 15 and <= 86400 && ValidModifier(effect);
+    }
 
     private static bool ValidModifier(StatusEffect effect) => effect.Modifier switch
     {
@@ -130,13 +146,17 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         return Decode(json);
     }
 
-    internal async Task<bool> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var current = await db.StatusGrants.SingleOrDefaultAsync(row => row.CommunityId == season
+        if (effect.Dispel is { } dispel)
+            return (true, await DispelAsync(season, character, dispel, now, ct));
+        var current = db.StatusGrants.Local.FirstOrDefault(row => row.CommunityId == season
+            && row.CharacterId == character && row.StatusEffectId == effect.Id)
+            ?? await db.StatusGrants.SingleOrDefaultAsync(row => row.CommunityId == season
             && row.CharacterId == character && row.StatusEffectId == effect.Id, ct);
         if (current != null && current.ExpiresAt > now && Decode(current.EffectJson)!.Revision != effect.Revision)
-            return false;
+            return (false, null);
         if (current == null)
         {
             current = new() { CommunityId = season, CharacterId = character, StatusEffectId = effect.Id,
@@ -145,7 +165,22 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         }
         current.EffectJson = Encode(effect);
         current.ExpiresAt = now.AddSeconds(effect.DurationSeconds);
-        return true;
+        return (true, null);
+    }
+
+    private async Task<string> DispelAsync(Guid season, Guid character, StatusDispel dispel, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.StatusGrants.Where(row => row.CommunityId == season && row.CharacterId == character && row.ExpiresAt > now).LoadAsync(ct);
+        var removed = new List<string>();
+        foreach (var grant in db.StatusGrants.Local.Where(row => row.CommunityId == season && row.CharacterId == character && row.ExpiresAt > now))
+        {
+            var active = Decode(grant.EffectJson)!;
+            var debuff = active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true;
+            if (dispel.Kind == "specific" ? active.Id != dispel.EffectId : debuff != (dispel.Kind == "debuffs")) continue;
+            grant.ExpiresAt = now;
+            removed.Add(active.Name);
+        }
+        return removed.Count == 0 ? "No matching effects to dispel" : "Dispelled " + string.Join(", ", removed.Order(StringComparer.OrdinalIgnoreCase));
     }
 
     internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null)

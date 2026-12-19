@@ -5,8 +5,8 @@ Source package/assembly version lives once in
 The package validator and home updater read that same value. Do not hardcode a
 second server version in capabilities or an obsolete milestone label in build tools.
 
-ApiProtocol defines application API v2. Multiple Sessions and shared notes require
-server 0.21.0.5 or newer. XIVAuth independently uses external
+ApiProtocol defines application API v2. Skill effect lists require both the server
+and plugin to be 0.22.0.0 or newer. XIVAuth independently uses external
 API v1. ServiceCompatibility validates the advertised API/server/minimum-client tuple;
 malformed, unsupported and too-old tuples fail closed. There is no API adapter or
 alternative community mode.

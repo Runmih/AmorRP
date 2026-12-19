@@ -23,7 +23,7 @@ internal sealed class HubWindow : Window
     private readonly Func<bool> loaded, canCreateRecipes;
 
     public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
-        : base("###AmorRPSeasonWorkspace")
+        : base("###AmorRPSeasonWorkspace", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.configuration = configuration;
         this.draw = draw;
@@ -79,7 +79,7 @@ internal sealed class HubWindow : Window
 
     private void DrawContent(Vector2 size, float verticalNavHeight)
     {
-        if (ImGui.BeginChild("HubContent", size, false))
+        if (ImGui.BeginChild("HubContent", size, false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             if (Page == WorkspaceKind.Crafting && verticalNavHeight > 0) drawCraftingPoints(verticalNavHeight);
             draw(Page);

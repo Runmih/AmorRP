@@ -39,7 +39,7 @@ public sealed partial class FoundationTests
             using (var denied = await target.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
             var effect = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath + "/" + id, draft);
             abilities.Add(new(Guid.NewGuid(), name, "", "spell", "spark", "selected", "automatic", "WIS", 15,
-                "status", 0, 0, null, effect.Reference()));
+                [new("status", Status: effect.Reference())]));
         }
         var listed = (await target.GetFromJsonAsync<StatusEffect[]>(statusPath, ct))!;
         Assert.Equal(4, listed.Length);
@@ -77,6 +77,53 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    public async Task Multi_effect_spells_and_potions_can_dispel_status_grants()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "21920");
+        var season = await Create(owner);
+        var root = $"/api/v2/seasons/{season.Id}";
+        Task<StatusEffect> Save(StatusEffect effect) =>
+            Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + effect.Id, effect);
+        var buff = await Save(new(Guid.NewGuid(), 0, "Focus", 600, "check", 2, "STR", new("Focus", "", 200001, 600, false)));
+        var debuff = await Save(new(Guid.NewGuid(), 0, "Daze", 600, "check", -3, "STR", new("Daze", "", 200002, 600, true)));
+        var cleanse = await Save(new(Guid.NewGuid(), 0, "Cleanse", 0, "dispel", 0, null, null, new("debuffs")));
+        var purge = await Save(new(Guid.NewGuid(), 0, "Purge", 0, "dispel", 0, null, null, new("specific", buff.Id)));
+        var spell = new CombatSkill(Guid.NewGuid(), "Restore balance", "", "spell", "spark", "self", "automatic", "WIS", 12,
+            [new("status", Status: buff.Reference()), new("status", Status: debuff.Reference()), new("status", Status: cleanse.Reference())]);
+        var extras = Enumerable.Range(0, 5).Select(i => spell with { Id = Guid.NewGuid(), Name = "Ability " + i }).ToArray();
+        var library = await Command<SkillLibrary>(owner, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell, .. extras]));
+        var caster = new SeasonClass(Guid.NewGuid(), "Caster", "", [], library.Skills.Select(skill => skill.Id).ToArray());
+        using (var request = Request(HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 1000, [caster]))))
+        using (var denied = await owner.SendAsync(request, ct))
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, denied.StatusCode);
+        caster = caster with { SkillIds = [spell.Id] };
+        var policy = await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 1000, [caster])));
+        await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(policy.PolicyVersion, 1, [caster.Id], 0));
+        var used = await Command<SkillResult>(owner, HttpMethod.Post, root + "/combat/skill-uses", new SkillUse(spell.Id, library.Version, null));
+        Assert.Contains("Dispelled Daze", used.EffectSummary);
+        Assert.Equal("Focus", Assert.Single((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active).Effect.Name);
+        var check = await Command<CombatRoll>(owner, HttpMethod.Post, root + "/combat/checks", new CombatCheck("STR"));
+        Assert.Equal(2, check.StatusModifier);
+
+        var potion = await Recipe(owner, season, cost: 1);
+        var recipe = await Command<Definition>(owner, HttpMethod.Patch, root + $"/item-definitions/{potion.Id}",
+            new DefinitionWrite("potion", "Purge potion", potion.CategoryId, "", true, new(1, "drinks a purge potion."), StatusEffect: purge.Reference()),
+            $"\"definition:{potion.Id:N}:1\"");
+        var made = (await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions",
+            new PotionCreate(recipe.Id, recipe.Revision, 1))).Holding;
+        var consumed = await Command<ConsumptionResult>(owner, HttpMethod.Post, root + $"/inventory/{made.Id}/use",
+            new ConsumptionRequest(made.Version, false, ""));
+        Assert.Equal("Dispelled Focus", consumed.StatusOutcome);
+        Assert.Empty((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+        check = await Command<CombatRoll>(owner, HttpMethod.Post, root + "/combat/checks", new CombatCheck("STR"));
+        Assert.Equal(0, check.StatusModifier);
+    }
+
+    [Fact]
     public async Task Status_migration_preserves_old_recipe_and_active_moodle_id_and_expiry()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -94,13 +141,22 @@ public sealed partial class FoundationTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
         await db.GetService<IMigrator>().MigrateAsync("20261126151959_ClassSkillLibrary", ct);
+        const string oldSkills = """
+            [{"Id":"921cacf1-08a8-4eca-a37c-57c996a3af79","Name":"Old strike","Description":"","Kind":"skill","Icon":"strike",
+            "Target":"selected","Resolution":"attack","RollAbility":"STR","SaveDc":12,"Effect":"damage","DiceCount":2,"DiceSides":6,"EffectAbility":"STR"}]
+            """;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE communities SET "SkillCatalog" = {oldSkills} WHERE "Id" = {season.Id};
             UPDATE definition_revisions SET "MoodleEffectJson" = {oldPayload} WHERE "DefinitionId" = {recipe.Id};
             INSERT INTO moodle_grants ("CommunityId", "CharacterId", "Id", "EffectJson", "ExpiresAt")
             VALUES ({season.Id}, {actor}, {grantId}, {oldPayload}, {expires});
             """, ct);
         await db.Database.MigrateAsync(ct);
         var root = $"/api/v2/seasons/{season.Id}";
+        var skills = (await client.GetFromJsonAsync<SkillLibrary>(root + "/combat/skills", ct))!;
+        var upgradedSkill = Assert.Single(skills.Skills);
+        Assert.Equal("Old strike", upgradedSkill.Name);
+        Assert.Equal(new SkillEffect("damage", 2, 6, "STR"), Assert.Single(upgradedSkill.Effects));
         var status = Assert.Single((await client.GetFromJsonAsync<StatusEffect[]>(root + "/status-effects", ct))!);
         var definition = (await client.GetFromJsonAsync<Definition>(root + $"/item-definitions/{recipe.Id}", ct))!;
         Assert.Equal(status, definition.StatusEffect);

@@ -150,7 +150,7 @@ public sealed partial class SeasonsPanel
     {
         "armor" => $"Armor class {gear.Value}",
         "shield" => $"+{gear.Value} AC",
-        _ => $"{gear.Ability} · {gear.DiceCount}d{gear.DiceSides}" + (gear.TwoHanded ? " · Two-handed" : "")
+        _ => $"{gear.WeaponType ?? CombatRules.OtherWeaponType} · {gear.Ability} · {gear.DiceCount}d{gear.DiceSides}" + (gear.TwoHanded ? " · Two-handed" : "")
     };
 
     public CombatSheet[] HealthHudRows() => combatSheet is { } sheet && community?.SeasonState == "active" ? [sheet] : [];
@@ -287,7 +287,7 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.TestStatusEffect:
                 var tested = ReadCommand<StatusEffect>(response.Json);
-                statusTestResult = $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
+                statusTestResult = tested.Dispel != null ? $"Tested {tested.Name} on yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
                     ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
                 actionResult = statusTestResult;
                 break;
@@ -307,10 +307,13 @@ public sealed partial class SeasonsPanel
                 var outcome = skill.Effect == "status" ? (skill.AppliedStatus is { } applied ? applied + " applied" : "no effect")
                     : skill.Applied ? $"{skill.Amount} {skill.Effect}" : "no effect";
                 var rollDetails = skill.Roll is { } skillRoll ? $" ({skillRoll.Ability} {skillRoll.Total} vs {skill.Difficulty})" : "";
-                var standing = skill.StayedStanding ? $" {skill.Target} stays standing at 1 HP." : "";
-                if (skill.Effect != "status" && skill.AppliedStatus is { } status) outcome += $", {status} applied";
+                var standing = skill.StayedStanding ? $" {skill.Target} used Stay Standing." : "";
+                if (skill.EffectSummary != null) outcome = skill.EffectSummary;
+                else if (skill.Effect != "status" && skill.AppliedStatus is { } status) outcome += $", {status} applied";
+                moodleRefresh.Invalidate();
                 WriteCombatResult($"{skill.Actor} uses {skill.Skill} on {skill.Target}: {outcome}{rollDetails}.{standing}",
-                    use.Destination, recovering || response.Replayed);
+                    use.Destination, recovering || response.Replayed,
+                    $"{skill.Actor} uses {skill.Skill} on {skill.Target}{rollDetails}.");
                 break;
             }
             case CommandKind.EditCombatPolicy:
@@ -336,13 +339,14 @@ public sealed partial class SeasonsPanel
         moodleRefresh.Invalidate();
     }
 
-    private void WriteCombatResult(string text, string channel, bool replay)
+    private void WriteCombatResult(string text, string channel, bool replay, string? shorterText = null)
     {
         combatFeedback = text;
         var selected = DestinationIndex(channel);
         if (!replay && selected >= 0)
         {
-            var posted = ChatDestination.Available(player, party, selected) && GameChatSender.Send(text, selected, ChatLimit);
+            var chatText = shorterText != null && LiteralChatText.Error(text, ChatLimit) != null ? shorterText : text;
+            var posted = ChatDestination.Available(player, party, selected) && GameChatSender.Send(chatText, selected, ChatLimit);
             if (!posted) combatFeedback += " Chat channel unavailable.";
         }
         actionResult = combatFeedback;

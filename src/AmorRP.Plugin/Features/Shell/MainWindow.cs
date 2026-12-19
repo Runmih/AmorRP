@@ -54,16 +54,17 @@ public sealed class MainWindow : Window, IDisposable
     public bool CanOpenRecipeCreation => communities.CanOpenRecipeCreation;
     internal void DrawCraftingPoints(float height) => communities.DrawCraftingPoints(height);
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;
-    public bool CanPreviewOnboarding => communities.CanPreviewOnboarding;
+    internal bool OnboardingActive => communities.OnboardingActive;
+    internal void OfferOnboarding() => communities.OfferOnboarding();
     internal Configuration? OnboardingConfiguration => communities.OnboardingConfiguration;
-    internal void EndOnboardingPreview() => communities.EndOnboardingPreview();
+    internal void EndOnboarding() => communities.CloseOnboarding();
     internal OnboardingStep OnboardingStage => communities.OnboardingStage;
     internal bool TouringSession => communities.TouringSession;
     internal Func<WorkspaceKind, bool>? ShowOnboardingTour { get; set; }
     internal void OpenOnboardingHome() => communities.OpenOnboardingHome();
     internal Action? OpenOnboarding { get; set; }
     internal Action? CloseOnboarding { get; set; }
-    internal void DrawOnboardingPreview() => communities.DrawOnboardingPreview();
+    internal void DrawOnboarding() => communities.DrawOnboarding();
     public Action<WorkspaceKind>? OpenWorkspace { get; set; }
     public void ShowWorkspace(WorkspaceKind kind) => communities.OpenWorkspace(kind);
     public void DrawWorkspace(WorkspaceKind kind)

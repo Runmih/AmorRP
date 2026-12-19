@@ -49,10 +49,10 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         }
         ApiFault.Require(type == "weapon"
             ? gear is { Form: "melee", Ability: not null, Value: 0, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 }
-                && CombatRules.Abilities.Contains(gear.Ability)
+                && CombatRules.Abilities.Contains(gear.Ability) && (gear.WeaponType == null || CombatRules.WeaponTypes.Contains(gear.WeaponType))
             : type == "armor"
-                ? gear is { Form: "armor", Ability: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false }
-                : gear is { Form: "shield", Ability: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+                ? gear is { Form: "armor", Ability: null, WeaponType: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false }
+                : gear is { Form: "shield", Ability: null, WeaponType: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
             422, "invalid_gear", "Choose valid weapon dice and ability, armor class from 10 to 25, or a shield with +2 AC.");
         return JsonSerializer.Serialize(gear);
     }
@@ -97,11 +97,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return CombatRules.AbilityModifier(CombatRules.BaseScore + sheet.Allocated[index]);
     }
 
-    private async Task<CombatAttackProfile> AttackProfileAsync(CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct)
+    private async Task<CombatAttackProfile> AttackProfileAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct)
     {
         var ability = weapon?.Gear.Ability ?? "STR";
         var status = await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "attack", ct);
-        return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability), CombatRules.WeaponProficiency, status,
+        var proficiency = weapon == null || SeasonClassService.Selected(season, member).Any(c =>
+            c.WeaponProficiencies?.Contains(weapon.Gear.WeaponType ?? CombatRules.OtherWeaponType) == true)
+                ? CombatRules.WeaponProficiency : 0;
+        return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability), proficiency, status,
             weapon == null ? CombatRules.UnarmedBaseDamage : 0, weapon?.Gear.DiceCount ?? 0, weapon?.Gear.DiceSides ?? 0);
     }
 
@@ -159,7 +162,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
             sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
             library.Version, GrantedSkills(season, member, library), shield,
-            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(sheet, weapon, ct));
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -309,7 +312,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var target = await SheetAsync(id, body.TargetId, false, ct);
             ApiFault.Require(target.HitPoints > 0, 409, "target_downed", "That character is already Downed.");
             var ac = await TargetArmorClassAsync(target, ct);
-            var attack = await AttackProfileAsync(attacker, weapon, ct);
+            var attack = await AttackProfileAsync(season, member, attacker, weapon, ct);
             var die = RandomNumberGenerator.GetInt32(1, 21);
             var roll = new CombatRoll(attack.Ability, die, attack.AbilityModifier, attack.Proficiency, die + attack.Accuracy, attack.StatusModifier);
             var hit = CombatRules.Hits(roll.Die, roll.Total, ac);

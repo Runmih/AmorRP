@@ -2,7 +2,8 @@ using AmorRP.Contracts.Inventory;
 
 namespace AmorRP.Contracts.Combat;
 
-public sealed record CombatGear(string Form, string? Ability, int Value, int DiceCount = 0, int DiceSides = 0, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TwoHanded = false);
+public sealed record CombatGear(string Form, string? Ability, int Value, int DiceCount = 0, int DiceSides = 0, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TwoHanded = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? WeaponType = null);
 public sealed record EquippedItem(Guid HoldingId, string Name, CombatGear Gear);
 public sealed record CombatAttackProfile(string Weapon, string Ability, int AbilityModifier, int Proficiency, int StatusModifier,
     int BaseDamage, int DamageDiceCount, int DamageDiceSides)

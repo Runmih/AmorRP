@@ -34,11 +34,42 @@ public sealed partial class SeasonsPanel
 
     private static void BeginCharacterPanel(string id, float height)
     {
+        PushCardStyle();
+        ImGui.BeginChild(id, new(0, height), true);
+    }
+
+    private void BeginContentCard(string id, string title)
+    {
+        ImGui.PushID(id);
+        contentCardStart = ImGui.GetCursorScreenPos();
+        contentCardWidth = ImGui.GetContentRegionAvail().X;
+        ImGui.BeginGroup();
+        ImGui.Indent(ImGui.GetFontSize() * .65f);
+        ImGui.Spacing();
+        DrawSectionHeading(title);
+    }
+
+    private Vector2 contentCardStart;
+    private float contentCardWidth;
+
+    private void EndContentCard()
+    {
+        ImGui.Spacing();
+        ImGui.Unindent(ImGui.GetFontSize() * .65f);
+        ImGui.EndGroup();
+        var end = new Vector2(contentCardStart.X + contentCardWidth, ImGui.GetItemRectMax().Y + ImGui.GetStyle().ItemSpacing.Y / 2);
+        ImGui.GetWindowDrawList().AddRect(contentCardStart, end,
+            ImGui.GetColorU32(new Vector4(.40f, .33f, .23f, .72f)), ImGui.GetFontSize() * .4f);
+        ImGui.Spacing();
+        ImGui.PopID();
+    }
+
+    private static void PushCardStyle()
+    {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(ImGui.GetFontSize() * .65f));
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .4f);
         ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.091f, .098f, .115f, 1));
         ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.40f, .33f, .23f, .72f));
-        ImGui.BeginChild(id, new(0, height), true);
     }
 
     private static void EndCharacterPanel()
@@ -51,10 +82,10 @@ public sealed partial class SeasonsPanel
     private void DrawCharacterVitals()
     {
         var height = ImGui.GetFrameHeightWithSpacing() * 4.7f;
-        if (!ImGui.BeginTable("CharacterVitals", 3, ImGuiTableFlags.SizingStretchProp)) return;
-        ImGui.TableSetupColumn("Health", ImGuiTableColumnFlags.WidthStretch, .36f);
-        ImGui.TableSetupColumn("Combat", ImGuiTableColumnFlags.WidthStretch, .34f);
-        ImGui.TableSetupColumn("Currency", ImGuiTableColumnFlags.WidthStretch, .30f);
+        if (!ImGui.BeginTable("CharacterVitals", 3, ImGuiTableFlags.SizingStretchSame)) return;
+        ImGui.TableSetupColumn("Health", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Combat", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Currency", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableNextColumn();
         BeginCharacterPanel("CharacterHealth", height);
         DrawSectionHeading("Health");
@@ -106,13 +137,11 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterLoadout()
     {
-        var width = ImGui.GetContentRegionAvail().X / ImGui.GetFontSize();
-        var columns = width >= 60 ? 3 : width >= 38 ? 2 : 1;
         var height = ImGui.GetFrameHeightWithSpacing() * 13.5f;
-        if (!ImGui.BeginTable("CharacterStatsAndResources", columns, ImGuiTableFlags.SizingStretchProp)) return;
-        ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch, .34f);
-        if (columns >= 2) ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch, .30f);
-        if (columns == 3) ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch, .36f);
+        if (!ImGui.BeginTable("CharacterStatsAndResources", 3, ImGuiTableFlags.SizingStretchSame)) return;
+        ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableNextColumn();
         BeginCharacterPanel("CharacterEquipment", height);
         DrawSectionHeading("Equipped Gear");
@@ -130,13 +159,9 @@ public sealed partial class SeasonsPanel
         DrawCharacterStats();
         DrawCharacterEquipment();
         EndCharacterPanel();
-        if (columns == 3)
-        {
-            ImGui.TableNextColumn();
-            DrawCharacterInventory(height);
-        }
+        ImGui.TableNextColumn();
+        DrawCharacterInventory(height);
         ImGui.EndTable();
-        if (columns < 3) DrawCharacterInventory(ImGui.GetFrameHeightWithSpacing() * 12);
     }
 
     public Action<bool>? SetCoinHudVisible { get; set; }
@@ -147,7 +172,7 @@ public sealed partial class SeasonsPanel
 
     public void DrawCoinHud(string[] balance)
     {
-        if (configuration.CoinHud.ShowHeader) ImGui.TextUnformatted("Coins");
+        if (InterfaceSettings.CoinHud.ShowHeader) ImGui.TextUnformatted("Coins");
         if (balance.Length == 0) return;
         UiIcons.Draw(FontAwesomeIcon.Coins);
         ImGui.SameLine();
@@ -174,12 +199,10 @@ public sealed partial class SeasonsPanel
             DrawRefreshState(inventoryRefresh, "Resources");
             return;
         }
-        var font = ImGui.GetFontSize();
-        var width = ImGui.GetContentRegionAvail().X;
-        var columns = Math.Clamp((int)(width / (font * 14)), 1, Math.Min(4, resources.Length));
+
         var height = ImGui.GetFrameHeightWithSpacing() * 2.9f;
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
-        if (ImGui.BeginTable("CharacterResources", columns, ImGuiTableFlags.SizingStretchSame, new(Math.Min(width, font * 18 * columns), 0)))
+        if (ImGui.BeginTable("CharacterResources", 3, ImGuiTableFlags.SizingStretchSame))
         {
             foreach (var resource in resources)
             {
@@ -198,7 +221,7 @@ public sealed partial class SeasonsPanel
     {
         UiIcons.Draw(icon);
         ImGui.SameLine();
-        ImGui.TextUnformatted(label);
+        Wrapped(label);
         DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {quota.Limit:N0}");
     }
 

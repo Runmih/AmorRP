@@ -27,6 +27,7 @@ public sealed partial class SeasonsPanel
 
     private const string TourNavigationHelp = "Choose which edge of the main window holds the navigation icons.";
     private int onboardingPage;
+    private bool onboardingPreview, onboardingOffered;
     internal Configuration? OnboardingConfiguration { get; private set; }
     private Configuration InterfaceSettings => OnboardingConfiguration ?? configuration;
 
@@ -35,25 +36,52 @@ public sealed partial class SeasonsPanel
         if (OnboardingConfiguration == null) save();
     }
 
-    internal void EndOnboardingPreview() => OnboardingConfiguration = null;
+    internal void CloseOnboarding() => OnboardingConfiguration = null;
     internal OnboardingStep OnboardingStage { get; private set; }
     internal bool TouringSession => TourPages[onboardingPage].Workspace == WorkspaceKind.Session;
-    public bool CanPreviewOnboarding => IsSeasonAdministrator;
+    private bool CanStartOnboarding => serviceCompatible && player.IsLoaded && session is { } actor
+        && actor.AccessExpiresAt > DateTimeOffset.UtcNow && actor.Character.DisplayName == player.CharacterName
+        && actor.Character.HomeWorldName == (player.HomeWorld.IsValid ? player.HomeWorld.Value.Name.ToString() : "");
+    internal bool OnboardingActive => OnboardingConfiguration != null && (onboardingPreview ? IsSeasonAdministrator : CanStartOnboarding);
     public Action? OpenOnboardingWindow { get; set; }
     public Action? CloseOnboardingWindow { get; set; }
 
+    internal void OfferOnboarding()
+    {
+        if (!configuration.OnboardingCompleted && !onboardingOffered && CanStartOnboarding)
+            StartOnboarding();
+    }
+
     private void StartOnboardingPreview()
     {
-        if (!CanPreviewOnboarding) return;
+        if (IsSeasonAdministrator) StartOnboarding(preview: true);
+    }
+
+    private void StartOnboarding(bool preview = false)
+    {
+        if (!preview && !CanStartOnboarding) return;
+        onboardingOffered = true;
+        onboardingPreview = preview;
         OnboardingConfiguration = configuration.CopyInterface();
         OnboardingStage = OnboardingStep.Welcome;
         onboardingPage = 0;
         OpenOnboardingWindow?.Invoke();
     }
 
+    private void FinishOnboarding(bool applyLayout)
+    {
+        if (!onboardingPreview && OnboardingConfiguration is { } draft)
+        {
+            if (applyLayout) configuration.ApplyOnboardingLayout(draft);
+            configuration.OnboardingCompleted = true;
+            save();
+        }
+        CloseOnboardingWindow?.Invoke();
+    }
+
     internal void OpenOnboardingHome()
     {
-        if (!CanPreviewOnboarding || OnboardingStage != OnboardingStep.FindHome) return;
+        if (!OnboardingActive || OnboardingStage != OnboardingStep.FindHome) return;
         OnboardingStage = OnboardingStep.Walkthrough;
         ShowTourPage(0);
     }
@@ -66,9 +94,9 @@ public sealed partial class SeasonsPanel
         OpenWorkspace(tour.Workspace);
     }
 
-    public void DrawOnboardingPreview()
+    public void DrawOnboarding()
     {
-        if (!CanPreviewOnboarding) return;
+        if (!OnboardingActive) return;
         var step = OnboardingStage;
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y * 2;
         BeginCharacterPanel("OnboardingCard", ImGui.GetContentRegionAvail().Y);
@@ -86,7 +114,7 @@ public sealed partial class SeasonsPanel
 
     internal void DrawOnboardingTourCard()
     {
-        if (!CanPreviewOnboarding || OnboardingStage != OnboardingStep.Walkthrough) return;
+        if (!OnboardingActive || OnboardingStage != OnboardingStep.Walkthrough) return;
         var tour = TourPages[onboardingPage];
         var font = ImGui.GetFontSize();
         var textWidth = Math.Max(font, ImGui.GetContentRegionAvail().X - 2 * font);
@@ -177,7 +205,7 @@ public sealed partial class SeasonsPanel
             ImGui.SameLine();
             if (ImGui.Button("I’ll figure it out myself"))
             {
-                CloseOnboardingWindow?.Invoke();
+                FinishOnboarding(applyLayout: false);
                 requestedCommunityPage = CommunityBrowserPage.Overview;
                 OpenWorkspace(WorkspaceKind.Season);
             }
@@ -190,7 +218,7 @@ public sealed partial class SeasonsPanel
             var last = onboardingPage == TourPages.Length - 1;
             if (ImGui.Button(last ? "Finish" : "Next"))
             {
-                if (last) CloseOnboardingWindow?.Invoke();
+                if (last) FinishOnboarding(applyLayout: true);
                 else ShowTourPage(onboardingPage + 1);
             }
         }
@@ -201,6 +229,6 @@ public sealed partial class SeasonsPanel
             else OnboardingStage--;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Exit preview")) CloseOnboardingWindow?.Invoke();
+        if (ImGui.Button("Exit")) CloseOnboardingWindow?.Invoke();
     }
 }

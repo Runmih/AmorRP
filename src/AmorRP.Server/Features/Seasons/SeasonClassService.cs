@@ -89,20 +89,25 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         var policy = edit.Policy;
         ApiFault.Require(policy != null && policy.Slots is >= 1 and <= 8 &&
             policy.GroupRecipeLimit is >= 0 and <= 100 && policy.Classes is { Length: <= 32 }, 422, "invalid_class_policy", "Choose valid class slots and recipe limits.");
+        var previousClasses = Classes(season);
         var seen = new HashSet<Guid>();
         var skillIds = CombatService.Library(season).Skills.Select(skill => skill.Id).ToHashSet();
         foreach (var c in policy!.Classes)
             ApiFault.Require(c != null && c.Id != Guid.Empty && seen.Add(c.Id) &&
                 PlainText.Error(c.Name, 80) == null && PlainText.Error(c.Description, 300, multiline: true, required: false) == null &&
                 c.Grants != null && c.Grants.Distinct().Count() == c.Grants.Length && c.Grants.All(CraftingTypes.ClassGameplayGrants.Contains)
-                && (c.SkillIds == null || (c.SkillIds.Length <= 16 && c.SkillIds.Distinct().Count() == c.SkillIds.Length && c.SkillIds.All(skillIds.Contains)))
+                && (c.SkillIds == null || (c.SkillIds.Distinct().Count() == c.SkillIds.Length && c.SkillIds.All(skillIds.Contains)
+                    && (c.SkillIds.Length <= SeasonClass.MaximumSkills
+                        || previousClasses.Any(previous => previous.Id == c.Id && c.SkillIds.All(skill => previous.SkillIds?.Contains(skill) == true)))))
+                && (c.WeaponProficiencies == null || (c.WeaponProficiencies.Length <= CombatRules.WeaponTypes.Count
+                    && c.WeaponProficiencies.Distinct().Count() == c.WeaponProficiencies.Length
+                    && c.WeaponProficiencies.All(CombatRules.WeaponTypes.Contains)))
                 && c.DownedBehavior is "normal" or "stay_standing"
                 && c.PotionSlots is >= 0 and <= CombatEquip.MaximumPotionSlots
                 && (c.Crafting is not { } bonus || (ValidBonus(bonus.Alchemy, c, 0) && ValidBonus(bonus.Cooking, c, 1)
                     && ValidBonus(bonus.Gathering, c, 2) && ValidBonus(bonus.Blacksmithing, c, 3))),
-                422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, skills and Downed behavior.");
+                422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, weapon proficiencies and up to five abilities.");
 
-        var previousClasses = Classes(season);
         season.ClassSlots = policy.Slots;
         season.GroupRecipeLimit = policy.GroupRecipeLimit;
         season.ClassCatalog = JsonSerializer.Serialize(policy.Classes);

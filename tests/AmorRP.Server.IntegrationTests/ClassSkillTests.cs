@@ -27,9 +27,9 @@ public sealed partial class FoundationTests
         await Enroll(target, season);
 
         var skill = new CombatSkill(Guid.NewGuid(), "Heavy strike", "", "skill", "strike", "selected",
-            "automatic", "STR", 12, "damage", 20, 1, null);
+            "automatic", "STR", 12, [new("damage", 20, 1)]);
         var heal = new CombatSkill(Guid.NewGuid(), "First Aid", "", "spell", "heal", "selected",
-            "automatic", "WIS", 12, "healing", 4, 1, null);
+            "automatic", "WIS", 12, [new("healing", 4, 1)]);
         var library = await Command<SkillLibrary>(owner, HttpMethod.Put, list, new SkillLibrary(1, [skill, heal]));
         using (var hidden = await target.GetAsync(list, ct)) Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
         var use = new SkillUse(skill.Id, library.Version, targetId);

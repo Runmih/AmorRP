@@ -71,7 +71,7 @@ public sealed partial class SeasonsPanel
         if (ImGui.Button("Add ability"))
         {
             var skill = new CombatSkill(Guid.NewGuid(), "New ability", "", "skill", "strike", "selected",
-                "attack", "STR", 12, "damage", 1, 6, "STR");
+                "attack", "STR", 12, [new("damage", 1, 6, "STR")]);
             draft = [.. draft, skill];
             editingSkill = skill.Id;
         }
@@ -79,7 +79,7 @@ public sealed partial class SeasonsPanel
         ImGui.SameLine();
         ImGui.BeginDisabled(draft.SequenceEqual(saved.Skills) || draft.Any(skill =>
             PlainText.Error(skill.Name, 80) != null || PlainText.Error(skill.Description, 300, multiline: true, required: false) != null ||
-            (skill.Effect == "status" && skill.StatusEffect == null)));
+            (skill.Effects.Length == 0 || skill.Effects.Any(effect => effect.Kind == "status" && effect.Status == null))));
         if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, new SkillLibrary(saved.Version, draft));
         ImGui.EndDisabled();
 
@@ -140,42 +140,110 @@ public sealed partial class SeasonsPanel
         var name = skill.Name;
         var description = skill.Description;
         var kind = skill.Kind == "spell" ? 1 : 0;
-        var icon = Math.Max(0, Array.IndexOf(SkillIcons, skill.Icon));
         var target = skill.Target == "self" ? 0 : 1;
         var resolution = skill.Resolution switch { "attack" => 1, "save" => 2, _ => 0 };
         var rollAbility = Math.Max(0, Array.IndexOf(SkillAbilities, skill.RollAbility));
         var saveDc = skill.SaveDc;
-        var effect = skill.Effect switch { "healing" => 1, "status" => 2, _ => 0 };
-        var dice = skill.DiceCount;
-        var sides = skill.DiceSides;
-        var effectAbility = Array.IndexOf(SkillAbilities, skill.EffectAbility) + 1;
 
-        ImGui.InputText("Name", ref name, 321);
-        ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
+        ImGui.PushID(skill.Id.ToString("N"));
+        BeginContentCard("AbilityCard", "Ability");
+        var icon = DrawSkillIconPicker(skill.Icon);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##AbilityName", "Name", ref name, 321);
+        FieldLabel("Description");
+        ImGui.InputTextMultiline("##AbilityDescription", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
         ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
-        ImGui.Combo("Icon", ref icon, SkillIconNames, SkillIconNames.Length);
         ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
+        DrawSectionHeading("Resolution");
         ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
         if (resolution != 0)
             ImGui.Combo(resolution == 1 ? "Attack ability" : "Target's saving throw", ref rollAbility, SkillAbilities, SkillAbilities.Length);
         if (resolution == 2) ImGui.InputInt("Save DC", ref saveDc);
-        ImGui.Combo("Effect", ref effect, ["Damage", "Healing", "Status only"], 3);
-        if (effect != 2)
+        EndContentCard();
+
+        DrawSectionHeading("Effects");
+        var effects = skill.Effects;
+        for (var index = 0; index < effects.Length; index++)
         {
-            ImGui.InputInt("Number of dice", ref dice);
-            ImGui.InputInt("Sides per die", ref sides);
-            ImGui.Combo("Effect modifier", ref effectAbility, EffectAbilities, EffectAbilities.Length);
+            ImGui.PushID(index);
+            var current = effects[index];
+            var edited = DrawSkillEffect(current, index, out var remove);
+            ImGui.PopID();
+            if (remove)
+            {
+                effects = effects.Where((_, i) => i != index).ToArray();
+                break;
+            }
+            if (edited == current) continue;
+            if (effects == skill.Effects) effects = effects.ToArray();
+            effects[index] = edited;
         }
-        var status = DrawStatusSelector(skill.StatusEffect);
+        if (ImGui.Button("+ Add effect")) effects = [.. effects, new("status")];
+        ImGui.PopID();
         return skill with
         {
-            Name = name, Description = description, Kind = kind == 1 ? "spell" : "skill", Icon = SkillIcons[icon],
+            Name = name, Description = description, Kind = kind == 1 ? "spell" : "skill", Icon = icon,
             Target = target == 0 ? "self" : "selected",
             Resolution = resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
-            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30),
-            Effect = effect switch { 1 => "healing", 2 => "status", _ => "damage" },
-            DiceCount = effect == 2 ? 0 : Math.Clamp(dice, 1, 20), DiceSides = effect == 2 ? 0 : Math.Clamp(sides, 1, 200),
-            EffectAbility = effect == 2 || effectAbility == 0 ? null : SkillAbilities[effectAbility - 1], StatusEffect = status
+            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects
         };
+    }
+
+    private SkillEffect DrawSkillEffect(SkillEffect current, int index, out bool remove)
+    {
+        BeginContentCard("SkillEffectCard", $"Effect {index + 1}");
+        var effect = current.Kind switch { "healing" => 1, "status" => 2, _ => 0 };
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - RowActionWidth - ImGui.GetStyle().ItemSpacing.X);
+        ImGui.Combo("##AbilityEffectType", ref effect, ["Damage", "Healing", "Status effect"], 3);
+        ImGui.SameLine();
+        remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
+        if (effect == 2)
+        {
+            var status = DrawStatusSelector(current.Status);
+            EndContentCard();
+            return new("status", Status: status);
+        }
+
+        DrawSectionHeading("Effect dice");
+        var dice = Math.Max(1, current.DiceCount);
+        var sides = current.DiceSides == 0 ? 6 : current.DiceSides;
+        var ability = Array.IndexOf(SkillAbilities, current.Ability) + 1;
+        if (BeginRecipeColumns("AbilityDice", 23, 1, 1, 1.25f))
+        {
+            ImGui.TableNextColumn();
+            FieldLabel("Dice count");
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputInt("##Count", ref dice, 0);
+            ImGui.TableNextColumn();
+            FieldLabel("Sides per die");
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputInt("##Sides", ref sides, 0);
+            ImGui.TableNextColumn();
+            FieldLabel("Add modifier");
+            ImGui.SetNextItemWidth(-1);
+            ImGui.Combo("##EffectAbility", ref ability, EffectAbilities, EffectAbilities.Length);
+            ImGui.EndTable();
+        }
+        EndContentCard();
+        return new(effect == 1 ? "healing" : "damage", Math.Clamp(dice, 1, 20), Math.Clamp(sides, 1, 200),
+            ability == 0 ? null : SkillAbilities[ability - 1]);
+    }
+
+    private string DrawSkillIconPicker(string selected)
+    {
+        if (RowAction(SkillIcon(selected), "Ability icon", active: true, tooltip: "Choose an ability icon"))
+            ImGui.OpenPopup("AbilityIcons");
+        if (!ImGui.BeginPopup("AbilityIcons")) return selected;
+        for (var i = 0; i < SkillIcons.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine();
+            var icon = SkillIcons[i];
+            if (!RowAction(SkillIcon(icon), SkillIconNames[i], active: selected == icon)) continue;
+            selected = icon;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
+        return selected;
     }
 }

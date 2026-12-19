@@ -12,8 +12,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check"];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel"];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -67,7 +67,7 @@ public sealed partial class SeasonsPanel
                     ImGui.TableNextColumn();
                     var path = StatusEffectsPath + "/" + effect.Id;
                     var etag = ETag("status-effect", effect.Id, effect.Revision);
-                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: "Apply the saved effect to yourself for its configured duration"))
+                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: "Test the saved effect on yourself"))
                     {
                         statusTestResult = "";
                         Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
@@ -90,38 +90,79 @@ public sealed partial class SeasonsPanel
                 var amount = draft.Amount == 0 ? 1 : draft.Amount;
                 var ability = Math.Max(0, Array.IndexOf(SkillAbilities, draft.Ability));
                 var moodle = draft.Moodle;
-                ImGui.InputText("Effect name", ref name, 321);
-                ImGui.InputInt("Duration (seconds)", ref duration);
-                duration = Math.Clamp(duration, 15, 86400);
-                ImGui.Combo("Modifier", ref modifier, StatusModifierLabels, StatusModifierLabels.Length);
-                if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
-                if (modifier != 0) ImGui.InputInt("Bonus or penalty", ref amount);
-                var validMoodle = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration);
+                BeginContentCard("EffectCard", draft.Revision == 0 ? "New status effect" : "Edit status effect");
+                FieldLabel("Name");
+                ImGui.SetNextItemWidth(-1);
+                ImGui.InputText("##StatusName", ref name, 321);
+                FieldLabel("Effect type");
+                ImGui.SetNextItemWidth(-1);
+                ImGui.Combo("##StatusType", ref modifier, StatusModifierLabels, StatusModifierLabels.Length);
+
+                var isDispel = StatusModifierIds[modifier] == "dispel";
+                var dispel = isDispel ? DrawDispelFields(draft) : null;
+                var valid = true;
+                if (!isDispel)
+                {
+                    DrawSectionHeading("Mechanics");
+                    ImGui.InputInt("Duration (seconds)", ref duration);
+                    duration = Math.Clamp(duration, 15, 86400);
+                    if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
+                    if (modifier != 0) ImGui.InputInt("Bonus or penalty", ref amount);
+                    DrawSectionHeading("Moodle");
+                    valid = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
+                        && (modifier == 0 ? moodle != null : amount != 0);
+                }
+                else valid = dispel?.Kind != "specific" || dispel.EffectId.HasValue;
 
                 statusDraft = draft with
                 {
-                    Name = name, DurationSeconds = duration, Modifier = StatusModifierIds[modifier],
-                    Amount = modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
-                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = moodle
+                    Name = name, DurationSeconds = isDispel ? 0 : duration, Modifier = StatusModifierIds[modifier],
+                    Amount = isDispel || modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
+                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel ? null : moodle, Dispel = dispel
                 };
 
                 var stale = latest != null && latest.Revision != draft.Revision;
                 if (stale && ImGui.Button("Reload saved effect")) statusDraft = latest;
-                var invalid = PlainText.Error(name, 80) != null || !validMoodle || (modifier == 0 ? moodle == null : amount == 0);
-                ImGui.BeginDisabled(stale || invalid || statusDraft == latest);
+                ImGui.BeginDisabled(stale || PlainText.Error(name, 80) != null || !valid || statusDraft == latest);
                 if (statusDraft != null && ActionButton("Save status effect"))
                     Mutate("PUT", StatusEffectsPath + "/" + draft.Id, statusDraft);
                 ImGui.EndDisabled();
+                EndContentCard();
             }
             EndModeratorEditor();
         }
         ImGui.EndDisabled();
     }
 
+    private StatusDispel DrawDispelFields(StatusEffect draft)
+    {
+        DrawSectionHeading("Remove active effects");
+        var kind = draft.Dispel?.Kind switch { "buffs" => 1, "specific" => 2, _ => 0 };
+        ImGui.Combo("Remove", ref kind, ["All debuffs", "All buffs", "A specific effect"], 3);
+        if (kind != 2) return new(kind == 1 ? "buffs" : "debuffs");
+
+        var target = draft.Dispel?.EffectId;
+        var selected = statusEffects.FirstOrDefault(effect => effect.Id == target)?.Name;
+        if (ImGui.BeginCombo("Effect to remove", selected ?? (target.HasValue ? "Saved effect" : "Choose an effect")))
+        {
+            foreach (var effect in statusEffects.Where(effect => effect.Dispel == null && effect.Id != draft.Id))
+                if (ImGui.Selectable(StatusLabel(effect) + "###Dispel_" + effect.Id, effect.Id == target)) target = effect.Id;
+            ImGui.EndCombo();
+        }
+        return new("specific", target);
+    }
+
     private static string StatusLabel(StatusEffect effect) => effect.Name.Replace("##", "# #");
 
     private static string StatusSummary(StatusEffect effect)
     {
+        if (effect.Dispel is { } dispel)
+            return dispel.Kind switch
+            {
+                "buffs" => "Instant · Removes all active buffs",
+                "debuffs" => "Instant · Removes all active debuffs",
+                _ => "Instant · Removes a specific effect"
+            };
         var modifier = effect.Modifier switch
         {
             "ac" => $"{Signed(effect.Amount)} AC",

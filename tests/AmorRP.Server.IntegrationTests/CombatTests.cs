@@ -144,13 +144,20 @@ public sealed partial class FoundationTests
         var category = Assert.Single((await attacker.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
             c => c.AllowedTypeIds.Contains("weapon"));
         var gear = await Command<Definition>(attacker, HttpMethod.Post, root + "/item-definitions",
-            new DefinitionWrite("weapon", "Practice sword", category.Id, "", true, new(1, ""), Gear: new("melee", "WIS", 0, 1, 6)));
+            new DefinitionWrite("weapon", "Practice sword", category.Id, "", true, new(1, ""), Gear: new("melee", "WIS", 0, 1, 6, WeaponType: "Sword")));
         var made = await Command<ProductionResult>(attacker, HttpMethod.Post, root + "/inventory/potions",
             new PotionCreate(gear.Id, gear.Revision, 1));
         Assert.Equal(CombatRules.BlacksmithingQuota, made.Quota.Kind);
         var equipped = await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/equipment", new CombatEquip(1, "weapon", made.Holding.Id));
         Assert.Equal("WIS", equipped.Weapon!.Gear.Ability);
-        var weaponProfile = Assert.IsType<CombatAttackProfile>(equipped.Attack);
+        Assert.Equal(0, Assert.IsType<CombatAttackProfile>(equipped.Attack).Proficiency);
+        var swordsman = new SeasonClass(Guid.NewGuid(), "Swordsman", "", [], WeaponProficiencies: ["Sword", "Axe"]);
+        var policyForClasses = await Command<ClassSelection>(attacker, HttpMethod.Put, root + "/classes/policy",
+            new ClassPolicyEdit(1, new(1, 1000, [swordsman])));
+        await Command<ClassSelection>(attacker, HttpMethod.Put, root + "/classes/selection",
+            new ClassSelectionEdit(policyForClasses.PolicyVersion, 1, [swordsman.Id], 0));
+        var trainedSheet = (await attacker.GetFromJsonAsync<CombatSheet>(path, ct))!;
+        var weaponProfile = Assert.IsType<CombatAttackProfile>(trainedSheet.Attack);
         Assert.Equal("Practice sword", weaponProfile.Weapon);
         Assert.Equal("WIS", weaponProfile.Ability);
         Assert.Equal(1, weaponProfile.Accuracy);
@@ -193,7 +200,7 @@ public sealed partial class FoundationTests
         using (var denied = await target.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
 
         var trained = await Command<CombatSheet>(attacker, HttpMethod.Post, path + "/stats",
-            new CombatAllocation(equipped.Version, [6, 0, 0, 0, 0, 0]));
+            new CombatAllocation(trainedSheet.Version, [6, 0, 0, 0, 0, 0]));
         var unequipped = await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/equipment", new CombatEquip(trained.Version, "weapon", null));
         Assert.Null(unequipped.Weapon);
         var unarmed = Assert.IsType<CombatAttackProfile>(unequipped.Attack);

@@ -256,8 +256,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, hit.Hit ? $"{hit.Damage} damage vs AC {hit.ArmorClass}" : $"Miss vs AC {hit.ArmorClass}"),
             SkillResult skill when skill.Roll != null || skill.RolledEffect > 0 =>
                 (skill.Skill + " → " + skill.Target, skill.Roll, skill.RolledEffect > 0
-                    ? $"Effect roll {skill.RolledEffect} · {skill.Amount} {skill.Effect}"
-                    : $"Difficulty {skill.Difficulty} · {(skill.Applied ? "Applied" : "No effect")}"),
+                    ? $"Effect roll {skill.RolledEffect} · {skill.EffectSummary ?? $"{skill.Amount} {skill.Effect}"}"
+                    : $"Difficulty {skill.Difficulty} · {skill.EffectSummary ?? (skill.Applied ? "Applied" : "No effect")}"),
             _ => ("", null, "")
         };
         if (action.Length == 0 || operation.CommunityId is not { } season || operation.ActorCharacterId is not { } actor) return;

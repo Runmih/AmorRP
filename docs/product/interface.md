@@ -39,10 +39,12 @@ viewed season. Health scales its numbers and bar together. Potions fits the equi
 its icon size sets their scale. Actions visibility follows its Show Actions setting. Coins shows one balance based on
 spendable coins less outstanding debt.
 
-Under Season Management → Testing → Test onboarding, server administrators can
-try the setup guide. Each HUD stays visible as the next one is introduced. The
-guide points to Home on the quick bar and adds an onboarding card to each page it
-visits. Preview changes to layout and settings are discarded when the guide ends.
+Onboarding opens when a signed-in player first opens Amor RP. Reopen it from
+Settings → Interface. Each panel stays visible as the next one is introduced.
+The guide points to Home on the quick bar and adds a tour card to each page it
+visits. Finish saves the interface choices. Server administrators can still use
+Season Management → Testing → Test onboarding to try it without saving.
+
 
 ## Sessions
 
@@ -68,7 +70,7 @@ membership removal/block/restore or inactive-member controls remain.
 ## Data, drafts and feedback
 
 Home → Character shows gear, stats, currency, a 30-slot inventory, class cards,
-a description editor, and compact resource bars with a shared weekly reset date.
+a description editor, and resource cards in a three-column grid with a shared weekly reset date.
 Drag gear from Inventory into Equipped Gear, or drop a potion on a potion slot.
 Existing stacks above the limit are accessible through the inventory's overflow
 controls. Select an item to pin, use, or discard it where applicable. Consumables
@@ -139,3 +141,16 @@ PluginTheme applies one dark-and-gold palette and scaled rounding around the plu
 WindowSystem. Settings, Trade, Writing, workspaces and popups
 inherit that same style. Individual windows retain placement/behavior; the theme
 stack restores after drawing and does not restyle other plugins.
+
+## Classes and effects
+
+Class cards show potion slots, abilities, and weapon proficiencies. A class can
+assign up to five abilities. An equipped weapon adds +2 to accuracy when a
+selected class grants proficiency in its type. Proficiency is shared across
+selected classes and does not stack. Unarmed attacks are always proficient.
+Existing weapons without a category use Other.
+
+The Skills & Spells editor uses a visual icon picker and an effect card for each
+damage roll, heal, or status. Effects resolve in their displayed order after a
+successful roll. A Dispel status can remove all buffs, all debuffs, or a selected
+status. Assign it to a potion or ability from the same effect library.

@@ -218,7 +218,7 @@ public sealed partial class SeasonsPanel
         if (consumption == null) return;
         combatRefresh.Invalidate();
         var consumed = $"Consumed {consumption.Holding.Name}.";
-        actionResult = consumption.AppliedStatus is { } effect
+        actionResult = consumption.StatusOutcome is { } outcome ? $"{consumed} {outcome}." : consumption.AppliedStatus is { } effect
             ? consumed + $" Applied {effect.Name} on the server. " + (effect.Moodle == null ? "This effect has no Moodle configured." : "Waiting for Moodles to display it.")
             : consumed + " This item revision has no status effect.";
         if (consumption.AppliedStatus != null) moodleRefresh.Invalidate();

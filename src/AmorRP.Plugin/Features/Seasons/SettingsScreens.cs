@@ -41,6 +41,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawInterfaceSettings()
     {
+        if (CanStartOnboarding && ImGui.Button("Start onboarding")) StartOnboarding();
         if (ImGui.CollapsingHeader("Quick bar")) DrawQuickBarSettings();
 
         if (ImGui.CollapsingHeader("Main window")) DrawNavigationSettings();
