@@ -88,11 +88,10 @@ public sealed partial class SeasonsPanel
         ImGui.TextUnformatted($"Unspent points: {Math.Max(0, sheet.AvailablePoints - draftCost)}");
         if (sheet.BonusPoints > 0) ImGui.TextDisabled($"Permanent points earned from potions: {sheet.BonusPoints}");
         var canAllocate = sheet.AvailablePoints > 0 && !SeasonReadOnly;
-        if (ImGui.BeginTable("CombatStats", canAllocate ? 4 : 3, ListRows))
+        if (ImGui.BeginTable("CombatStats", canAllocate ? 3 : 2, ListRows))
         {
-            ImGui.TableSetupColumn("Ability", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthFixed);
-            ImGui.TableSetupColumn("Mod", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableSetupColumn("Ability", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthStretch);
             if (canAllocate) ImGui.TableSetupColumn("Allocate", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableHeadersRow();
             for (var i = 0; i < CombatRules.Abilities.Count; i++)
@@ -102,9 +101,9 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(CombatRules.Abilities[i]);
                 ImGui.TableNextColumn();
-                ImGui.TextColored(InventoryGold, (sheet.Scores[i] + allocation[i]).ToString());
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(Signed(CombatRules.AbilityModifier(sheet.Scores[i] + allocation[i])));
+                var previewScore = sheet.Scores[i] + allocation[i];
+                ImGui.TextColored(InventoryGold, $"{previewScore} ({Signed(CombatRules.AbilityModifier(previewScore))})");
+                DrawAbilityTier(previewScore);
                 if (canAllocate)
                 {
                     ImGui.TableNextColumn();
@@ -114,7 +113,6 @@ public sealed partial class SeasonsPanel
                         ImGui.SetTooltip("Undo one pending increase. Saved scores reset with a Character Reset Potion.");
                     ImGui.EndDisabled();
                     ImGui.SameLine();
-                    var previewScore = sheet.Scores[i] + allocation[i];
                     var nextCost = CombatRules.AllocationCost(previewScore, 1);
                     ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
                         || previewScore >= CombatRules.PointBuyMaximum);
@@ -181,11 +179,15 @@ public sealed partial class SeasonsPanel
             center - ImGui.CalcTextSize(text) * scale / 2, ImGui.GetColorU32(ImGuiCol.Text), text);
     }
 
-    private static void DrawHealthBar(CombatSheet sheet)
+    private static void DrawHealthBar(CombatSheet sheet) =>
+        DrawHealthBar(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : null);
+
+    private static void DrawHealthBar(int hitPoints, int maxHitPoints, string? label = null)
     {
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new System.Numerics.Vector4(.64f, .20f, .22f, 1f));
-        ImGui.ProgressBar((float)sheet.HitPoints / sheet.MaxHitPoints, new(-1, ImGui.GetTextLineHeight()),
-            sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP");
+        ImGui.ProgressBar((float)hitPoints / maxHitPoints, new(-1, ImGui.GetTextLineHeight()),
+            label ?? $"{hitPoints} / {maxHitPoints} HP");
+        if (hitPoints == 0 && ImGui.IsItemHovered()) ImGui.SetTooltip("Downed");
         ImGui.PopStyleColor();
     }
 
@@ -211,9 +213,12 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
         var points = draft.StatPoints;
         if (ImGui.InputInt("Point-buy budget", ref points)) points = Math.Clamp(points, 0, 60);
-        combatDraft = draft with { StatPoints = points };
-        ImGui.BeginDisabled(points == saved.StatPoints);
-        if (ActionButton("Save stat points")) Mutate("PUT", CombatPolicyPath, saved with { StatPoints = points });
+        var movement = draft.BaseMovement ?? CombatPolicy.DefaultBaseMovement;
+        if (ImGui.InputInt("Base movement", ref movement)) movement = Math.Clamp(movement, 0, CombatPolicy.MaximumBaseMovement);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("The default movement for everyone in this season. Class modifiers add to it.");
+        combatDraft = draft with { StatPoints = points, BaseMovement = movement };
+        ImGui.BeginDisabled(points == saved.StatPoints && movement == (saved.BaseMovement ?? CombatPolicy.DefaultBaseMovement));
+        if (ActionButton("Save character settings")) Mutate("PUT", CombatPolicyPath, saved with { StatPoints = points, BaseMovement = movement });
         ImGui.EndDisabled();
         ImGui.EndDisabled();
     }
@@ -240,6 +245,7 @@ public sealed partial class SeasonsPanel
         combatDraft = updated with
         {
             StatPoints = draft.StatPoints == submitted.StatPoints ? updated.StatPoints : draft.StatPoints,
+            BaseMovement = draft.BaseMovement == submitted.BaseMovement ? updated.BaseMovement : draft.BaseMovement,
             DownedEffect = draft.DownedEffect == submitted.DownedEffect ? updated.DownedEffect : draft.DownedEffect
         };
         combatPolicyRefresh.Invalidate();

@@ -138,12 +138,6 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/me/data-requests/{requestId}` | Planned: Read own export/deletion request status | Request owner |
 | GET | `/api/v2/me/data-requests/{requestId}/download` | Planned: Stream approved unexpired own-character JSON export | Request owner; ready export only |
 | GET | `/api/v2/events` | Planned: Upgrade authenticated connection to recipient-filtered WSS events | Session; active season member |
-| POST | `/api/v2/feasibility/login-attempts` | Start temporary XIVAuth feasibility login | LoginBootstrap |
-| GET | `/api/v2/feasibility/login-attempts/{attemptId}` | Poll temporary login without session secrets | LoginAttempt |
-| GET | `/auth/xivauth/feasibility-callback` | One-use PKCE feasibility callback | Exact HTTPS callback, one-use state and S256 PKCE |
-| POST | `/api/v2/feasibility/login-attempts/{attemptId}/exchange` | Exchange temporary attempt for five-minute probe session | LoginAttempt |
-| GET | `/api/v2/feasibility/identity` | Check temporary authenticated reconnect | Session |
-| DELETE | `/api/v2/feasibility/session` | Revoke temporary probe session | Session |
 | GET | `/api/v2/seasons/{seasonId}/members/{characterId}` | Read current member and ETag | Verified player |
 | PATCH | `/api/v2/seasons/{seasonId}/members/{characterId}/holdings/{holdingId}` | Reduce owned quantity without allowance refund | Self or inventory.remove; mandatory reason and active target for administration |
 | DELETE | `/api/v2/seasons/{seasonId}/members/{characterId}/holdings/{holdingId}` | Discard entire unreserved holding | Self or inventory.remove; mandatory reason and active target for administration |

@@ -70,6 +70,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Migration_converts_existing_records_to_drafts_without_changing_assets_or_identity()
     {
         using var f = SeasonFactory(); await Migrate(f); using var admin = f.CreateClient(); var identity = await Login(admin, "90001");

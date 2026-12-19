@@ -143,6 +143,7 @@ public sealed partial class SeasonsPanel
         if (c.Grants.Length > 0) rows.Add((string.Join(" · ", c.Grants.Select(ClassGrantName)), true));
         if (c.DownedBehavior == "stay_standing") rows.Add(("Stay Standing · Once per week", true));
         rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
+        if (c.MovementModifier != 0) rows.Add(($"Movement {Signed(c.MovementModifier)}", true));
         if (c.WeaponProficiencies is { Length: > 0 } types)
             rows.Add(($"Weapon proficiency · {string.Join(", ", types)}", false));
         var abilities = (classState?.Abilities ?? []).Where(skill => c.SkillIds?.Contains(skill.Id) == true);
@@ -322,6 +323,11 @@ public sealed partial class SeasonsPanel
                 if (ImGui.InputInt("Potion slots", ref potionSlots))
                     c = c with { PotionSlots = Math.Clamp(potionSlots, 0, CombatEquip.MaximumPotionSlots) };
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("With multiple classes, the highest potion slot allowance applies.");
+                ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
+                var movement = c.MovementModifier;
+                if (ImGui.InputInt("Movement modifier", ref movement))
+                    c = c with { MovementModifier = Math.Clamp(movement, -SeasonClass.MovementModifierLimit, SeasonClass.MovementModifierLimit) };
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Adds to the season's base movement. Selected class modifiers add together.");
                 DrawSectionHeading("Gameplay permissions");
                 foreach (var grant in CraftingTypes.ClassGameplayGrants)
                 {

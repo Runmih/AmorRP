@@ -41,7 +41,6 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LauncherWindow launcherWindow;
     private readonly HubWindow hub;
     private readonly OnboardingWindow onboardingWindow;
-    private readonly SessionListWindow sessionListWindow;
     private readonly List<Action<OnboardingStep?>> updateHudVisibility = [];
     private OnboardingStep? Onboarding => onboardingWindow.IsOpen && mainWindow.OnboardingActive ? mainWindow.OnboardingStage : null;
     private Configuration InterfaceSettings => Onboarding.HasValue ? mainWindow.OnboardingConfiguration ?? configuration : configuration;
@@ -77,10 +76,6 @@ public sealed class Plugin : IDalamudPlugin
         foreach (var kind in Enum.GetValues<WorkspaceKind>().Where(kind => kind != WorkspaceKind.Groups && !HubWindow.Contains(kind)))
             workspaceWindows[kind] = new(kind, mainWindow.DrawWorkspace,
                 () => playerState.IsLoaded && (kind != WorkspaceKind.Session || Onboarding != OnboardingStep.Walkthrough || mainWindow.TouringSession));
-        sessionListWindow = new(mainWindow.DrawSessionList,
-            () => playerState.IsLoaded && workspaceWindows[WorkspaceKind.Session].IsOpen
-                && (Onboarding == null || Onboarding == OnboardingStep.Walkthrough && mainWindow.TouringSession));
-        mainWindow.ToggleSessionList = sessionListWindow.ToggleNextTo;
         mainWindow.OpenWorkspace = kind =>
         {
             if (kind == WorkspaceKind.Groups)
@@ -219,7 +214,6 @@ public sealed class Plugin : IDalamudPlugin
             if (menu == hub || menu == workspaceWindows[WorkspaceKind.Session]) playerWindows.AddWindow(menu);
             else windows.AddWindow(menu);
         }
-        playerWindows.AddWindow(sessionListWindow);
         onboardingWindows.AddWindow(onboardingWindow);
         launcherWindows.AddWindow(launcherWindow);
         commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "/amorrp → Settings" });
@@ -246,7 +240,6 @@ public sealed class Plugin : IDalamudPlugin
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;
             var discord = discordButtonVisible ? mainWindow.DiscordIcon() : null;
             discordButton.IconColor = discord == null ? null : System.Numerics.Vector4.Zero;
-            if (!workspaceWindows[WorkspaceKind.Session].IsOpen) sessionListWindow.IsOpen = false;
             var step = Onboarding;
             if (step == null) windows.Draw();
             if (step is null or OnboardingStep.Walkthrough) playerWindows.Draw();

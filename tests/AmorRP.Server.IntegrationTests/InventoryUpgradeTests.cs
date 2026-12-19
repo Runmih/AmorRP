@@ -9,6 +9,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Pairing_upgrade_retires_old_browser_handoffs_and_preserves_saved_sessions()
     {
         using var factory = Factory(); await using var scope = factory.Services.CreateAsyncScope();
@@ -31,6 +32,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task M2_upgrade_seeds_categories_and_preserves_existing_currency_and_membership()
     {
         using var f = Factory(); await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
@@ -52,6 +54,7 @@ public sealed partial class FoundationTests
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(ct));
     }
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task M3_upgrade_preserves_letter_identity_contents_allowance_and_currency()
     {
         using var f = Factory(); await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
@@ -76,6 +79,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task M4_upgrade_preserves_reserved_offer_and_requires_new_approval()
     {
         using var f = Factory(); await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();

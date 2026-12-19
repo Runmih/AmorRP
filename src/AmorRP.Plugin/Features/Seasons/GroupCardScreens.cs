@@ -77,7 +77,7 @@ public sealed partial class SeasonsPanel
     private void DrawGroupCard(string childId, Guid id, string title, string groupName, Group? group, DateTimeOffset now,
         IReadOnlyList<string> body, string reward = "", EventCardDetails? eventDetails = null)
     {
-        var padding = ImGui.GetFontSize() * .8f;
+        var padding = ImGui.GetFontSize() * .65f;
         var stamp = ImGui.GetFontSize() * 2.7f;
         var gap = ImGui.GetStyle().ItemSpacing;
         var width = Math.Max(1, ImGui.GetContentRegionAvail().X - padding * 2 - 4);
@@ -111,9 +111,7 @@ public sealed partial class SeasonsPanel
         if (reward.Length > 0) height += lines + ImGui.CalcTextSize(reward, false, width).Y + gap.Y * 2;
 
         ImGui.PushID(id.ToString());
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.112f, .089f, .063f, 1));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.46f, .36f, .22f, .9f));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
+        PushCardStyle();
         if (ImGui.BeginChild(childId, new Vector2(0, height), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
@@ -124,10 +122,7 @@ public sealed partial class SeasonsPanel
             if (reward.Length > 0)
             {
                 ImGui.Spacing();
-                UiIcons.Draw(FontAwesomeIcon.Gem);
-                ImGui.SameLine();
-                ImGui.TextUnformatted("Offered reward");
-                Wrapped(reward);
+                DrawRecipeValue("Offered reward", reward);
             }
 
             ImGui.Spacing();
@@ -150,9 +145,7 @@ public sealed partial class SeasonsPanel
             var logo = ReadGroupCardLogo(group, now);
             DrawGroupCardSeal(groupName, group, logo, signature, signatureSize, signatureWidth, stamp, footerHeight, linkWidth);
         }
-        ImGui.EndChild();
-        ImGui.PopStyleVar();
-        ImGui.PopStyleColor(2);
+        EndCharacterPanel();
         ImGui.PopID();
     }
 

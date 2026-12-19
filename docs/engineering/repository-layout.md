@@ -38,7 +38,7 @@ state ownership, dependencies and transaction boundaries.
 | Recipe/inventory rules | Server Features/Catalog and Features/Inventory; Core/Items |
 | Personal money, treasury or debt | Features/Currency, Features/Groups/GroupLifecycle.cs, Features/Billing |
 | Trade state/reservations | Server Features/Trading; plugin TradeScreens/TradeWindowScreens and API draft helpers |
-| Authentication | Features/Authentication; provider policies under Features/Feasibility; engineering/authentication.md |
+| Authentication | Features/Authentication; engineering/authentication.md |
 | Images | Features/Media/StaticImageUpload.cs and MediaAssets.cs; feature-specific image service callers |
 | HTTP command recovery | CommandStore in Infrastructure/Persistence; plugin CommandRequest/CommandRoutes and pending-command state |
 | Shared window appearance | Plugin Services/Ui/PluginTheme.cs, applied once around WindowSystem.Draw |

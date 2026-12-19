@@ -3,6 +3,7 @@ namespace AmorRP.Server.Infrastructure.Persistence;
 public sealed class CommunityRow
 {
     public int ClassSlots { get; set; } = 1;
+    public int BaseMovement { get; set; } = AmorRP.Contracts.Combat.CombatPolicy.DefaultBaseMovement;
     public int StatPointAllowance { get; set; } = AmorRP.Core.Combat.CombatRules.DefaultStatPoints;
     public int BlacksmithingPoints { get; set; } = 10;
     public int CombatPolicyVersion { get; set; } = 1;

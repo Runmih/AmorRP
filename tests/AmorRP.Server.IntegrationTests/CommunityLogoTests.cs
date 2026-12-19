@@ -85,6 +85,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Logo_migration_preserves_old_currency_images_and_community_identity()
     {
         using var factory = Factory(); await using var scope = factory.Services.CreateAsyncScope();

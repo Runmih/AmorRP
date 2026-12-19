@@ -407,6 +407,11 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<long>("AnnouncementSequence")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("BaseMovement")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6);
+
                     b.Property<int>("BillingPolicyVersion")
                         .HasColumnType("integer");
 
@@ -1907,11 +1912,21 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("BoardVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CellSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(40);
+
                     b.Property<string>("Figurines")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("text")
                         .HasDefaultValue("[]");
+
+                    b.Property<int>("GridSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(8);
 
                     b.Property<Guid?>("HostId")
                         .HasColumnType("uuid");

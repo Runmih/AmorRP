@@ -43,6 +43,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Invitation_upgrade_preserves_revocation_and_does_not_revive_expired_or_exhausted_codes()
     {
         using var f = Factory(); await Migrate(f); using var owner = f.CreateClient(); await Login(owner, "886"); var community = await Create(owner);

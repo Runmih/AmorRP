@@ -12,7 +12,6 @@ public static class ClientRateLimiting
     public static void AddClientRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<ReverseProxyOptions>()
-            .Configure(options => options.UseRenderClientIp = string.Equals(configuration["RENDER"], "true", StringComparison.OrdinalIgnoreCase))
             .BindConfiguration("ReverseProxy").ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<ReverseProxyOptions>>((headers, configured) =>
         {
@@ -31,7 +30,7 @@ public static class ClientRateLimiting
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 context.Request.Path.StartsWithSegments("/health") ? RateLimitPartition.GetNoLimiter("health")
                 : Partition(context, policy.ApiRequestsPerMinute));
-            options.AddPolicy("identity-probe", context => Partition(context, policy.LoginRequestsPerMinute));
+            options.AddPolicy("login", context => Partition(context, policy.LoginRequestsPerMinute));
             // Password guesses use their own limiter; group joins must not consume OAuth's budget.
             options.AddPolicy("group-join", context => Partition(context, policy.GroupJoinRequestsPerMinute));
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

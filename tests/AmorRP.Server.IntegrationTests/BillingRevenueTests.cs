@@ -14,6 +14,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Bill_receipts_preserve_the_tax_and_cashier_split_after_clock_out_and_rate_changes()
     {
         var ct = TestContext.Current.CancellationToken;

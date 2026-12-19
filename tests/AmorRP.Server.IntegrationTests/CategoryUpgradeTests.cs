@@ -13,6 +13,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task M4_upgrade_preserves_every_existing_category_policy_including_seed_like_names()
     {
         using var factory = Factory(); await using var scope = factory.Services.CreateAsyncScope();

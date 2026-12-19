@@ -124,6 +124,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Status_migration_preserves_old_recipe_and_active_moodle_id_and_expiry()
     {
         var ct = TestContext.Current.CancellationToken;

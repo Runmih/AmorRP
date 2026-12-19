@@ -208,6 +208,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Billing_migration_preserves_money_and_starts_without_trust_or_debt_authorization()
     {
         var ct = TestContext.Current.CancellationToken;

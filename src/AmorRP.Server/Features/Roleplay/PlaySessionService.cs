@@ -4,6 +4,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Combat;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -68,7 +69,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             var roster = rosters[seat.SessionId].ToArray();
             ElectHost(room, roster, now);
             listings.Add(new(room.Id, room.Title, room.HostId == actor));
-            if (seat == active) view = await View(room, roster, now, ct);
+            if (seat == active) view = await View(season, room, roster, actor, now, ct);
         }
         var invites = await Invites(seasonId, actor, ct);
         await db.SaveChangesAsync(ct);
@@ -85,18 +86,36 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
          orderby invite.AddedAt descending
          select new PlaySessionInvite(room.Id, room.Title, host == null ? "" : host.DisplayName)).Take(24).ToArrayAsync(ct);
 
-    private async Task<PlaySessionView> View(PlaySessionRow room, PlaySessionPlayerRow[] roster, DateTimeOffset now, CancellationToken ct)
+    private async Task<PlaySessionView> View(CommunityRow season, PlaySessionRow room, PlaySessionPlayerRow[] roster,
+        Guid viewer, DateTimeOffset now, CancellationToken ct)
     {
         var playerIds = roster.Select(row => row.CharacterId).ToArray();
         var characters = await db.Characters.Where(row => playerIds.Contains(row.Id))
             .Select(row => new { row.Id, row.DisplayName, row.HomeWorldId }).ToDictionaryAsync(row => row.Id, ct);
+        var vitals = room.HostId == viewer ? await RosterVitals(season, roster, ct) : [];
         var players = roster.OrderBy(row => row.JoinedAt ?? row.AddedAt).ThenBy(row => row.CharacterId)
-            .Select(row => new PlaySessionPlayer(row.CharacterId, characters[row.CharacterId].DisplayName, characters[row.CharacterId].HomeWorldId, Online(row, now), !row.JoinedAt.HasValue)).ToArray();
+            .Select(row => new PlaySessionPlayer(row.CharacterId, characters[row.CharacterId].DisplayName,
+                characters[row.CharacterId].HomeWorldId, Online(row, now), !row.JoinedAt.HasValue, vitals.GetValueOrDefault(row.CharacterId)))
+            .ToArray();
         var rolls = await db.PlaySessionRolls.Where(row => row.SeasonId == room.SeasonId && row.SessionId == room.Id)
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
-            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room), room.Notes, room.NotesVersion);
+            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room), room.Notes, room.NotesVersion, room.GridSize, room.CellSize);
+    }
+
+    private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
+    {
+        var joined = roster.Where(row => row.JoinedAt.HasValue).Select(row => row.CharacterId).ToArray();
+        var characters = await (from member in db.Memberships.AsNoTracking()
+            where member.CommunityId == season.Id && joined.Contains(member.CharacterId)
+            join sheet in db.CombatSheets.AsNoTracking() on new { member.CommunityId, member.CharacterId }
+                equals new { sheet.CommunityId, sheet.CharacterId } into sheets
+            from sheet in sheets.DefaultIfEmpty()
+            select new { member.CharacterId, member.ClassIds, Sheet = sheet }).ToArrayAsync(ct);
+        var classes = SeasonClassService.Classes(season);
+        return characters.ToDictionary(row => row.CharacterId,
+            row => CombatService.Vitals(season, classes.Where(c => row.ClassIds.Contains(c.Id)), row.Sheet));
     }
 
     private async Task<IResult> Edit(HttpContext h, Guid seasonId, PlaySessionEdit edit, CancellationToken ct)
@@ -109,7 +128,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "layout",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -221,6 +240,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             case "cell":
                 ChangeCell(room, edit);
                 break;
+            case "layout":
+                ChangeLayout(room, edit);
+                break;
             case "notes":
                 ApiFault.Require(edit.Notes is { Length: <= PlaySessionEdit.MaximumNotes }
                     && PlainText.Error(edit.Notes, PlaySessionEdit.MaximumNotes, multiline: true, required: false) == null,
@@ -237,7 +259,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
     private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit)
     {
         var cell = edit.Cell;
-        ApiFault.Require(cell != null && cell.Index is >= 0 and < PlaySessionEdit.BoardSide * PlaySessionEdit.BoardSide
+        ApiFault.Require(cell != null && cell.Index >= 0 && cell.Index < room.GridSize * room.GridSize
             && cell.Color is >= 0 and < PlaySessionEdit.ColorCount && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
             && PlainText.Error(cell.Text, PlaySessionEdit.MaximumCellText, multiline: true, required: false) == null,
             422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
@@ -245,6 +267,35 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var cells = (JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? []).Where(item => item.Index != cell!.Index).ToList();
         if (cell!.Color != 0 || !string.IsNullOrWhiteSpace(cell.Text)) cells.Add(cell with { Text = cell.Text.Trim() });
         room.Board = JsonSerializer.Serialize(cells);
+        room.BoardVersion++;
+    }
+
+    private static void ChangeLayout(PlaySessionRow room, PlaySessionEdit edit)
+    {
+        var layout = edit.Layout;
+        ApiFault.Require(layout is
+            {
+                GridSize: >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize,
+                CellSize: >= PlaySessionEdit.MinimumCellSize and <= PlaySessionEdit.MaximumCellSize
+            }, 422, "invalid_session_layout", "Choose a grid and cell size within the supported range.");
+        ApiFault.Require(room.BoardVersion == edit.BoardVersion, 409, "session_board_changed", "The board changed. Review the latest board before resizing.");
+
+        var previous = room.GridSize;
+        var next = layout!.GridSize;
+        if (previous != next)
+        {
+            var cells = JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [];
+            var pawns = ReadFigurines(room);
+            bool Fits(int index) => index / previous < next && index % previous < next;
+            ApiFault.Require(cells.All(cell => Fits(cell.Index)) && pawns.All(pawn => Fits(pawn.Index)),
+                409, "session_grid_occupied", "Move pawns and clear terrain or notes outside the new grid before shrinking it.");
+            int Map(int index) => index / previous * next + index % previous;
+            room.Board = JsonSerializer.Serialize(cells.Select(cell => cell with { Index = Map(cell.Index) }));
+            room.Figurines = JsonSerializer.Serialize(pawns.Select(pawn => pawn with { Index = Map(pawn.Index), Version = pawn.Version + 1 }));
+        }
+
+        room.GridSize = next;
+        room.CellSize = layout.CellSize;
         room.BoardVersion++;
     }
 

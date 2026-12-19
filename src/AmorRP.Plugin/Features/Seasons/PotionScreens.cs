@@ -112,7 +112,7 @@ public sealed partial class SeasonsPanel
         ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
         ImGui.InputInt("##ProductionQuantity", ref productionQuantity);
         var cost = (long)productionQuantity * recipe.Potion.CreationCost;
-        var remaining = quotas?.Items.FirstOrDefault(x => x.Kind == CraftingTypes.QuotaKind(recipe.TypeId))?.Remaining ?? 0;
+        var remaining = CurrentResource(CraftingTypes.QuotaKind(recipe.TypeId), DateTimeOffset.UtcNow)?.Remaining ?? 0;
         var max = serviceLimits?.MaxCreationQuantity ?? 100;
         var error = productionQuantity < 1 || productionQuantity > max ? $"Choose between 1 and {max} copies."
             : cost > remaining ? $"Not enough points: {cost} needed, {remaining} remaining." : null;

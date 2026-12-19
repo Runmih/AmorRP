@@ -33,6 +33,8 @@ public sealed class PlaySessionRow
     public Guid? HostId { get; set; }
     public required string Title { get; set; }
     public int BoardVersion { get; set; } = 1;
+    public int GridSize { get; set; } = AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize;
+    public int CellSize { get; set; } = AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize;
     public string Board { get; set; } = "[]";
     public string Figurines { get; set; } = "[]";
     public string Notes { get; set; } = "";
@@ -96,6 +98,8 @@ public sealed partial class AmorDbContext
             e.ToTable("play_sessions"); e.HasKey(x => new { x.SeasonId, x.Id });
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Figurines).HasDefaultValue("[]");
+            e.Property(x => x.GridSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize);
+            e.Property(x => x.CellSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize);
             e.Property(x => x.Notes).HasMaxLength(500).HasDefaultValue("");
             e.Property(x => x.NotesVersion).HasDefaultValue(1);
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.SeasonId).OnDelete(DeleteBehavior.Restrict);

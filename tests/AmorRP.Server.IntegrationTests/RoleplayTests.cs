@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Roleplay;
+using AmorRP.Contracts.Seasons;
+using AmorRP.Core.Combat;
 using Xunit;
 
 namespace AmorRP.Server.IntegrationTests;
@@ -111,6 +113,18 @@ public sealed partial class FoundationTests
         var season = await Create(host);
         var root = $"/api/v2/seasons/{season.Id}";
         var path = root + "/play-session";
+        var policyPath = root + "/combat/policy";
+        var combatPolicy = (await host.GetFromJsonAsync<CombatPolicy>(policyPath, ct))!;
+        Assert.Equal(CombatPolicy.DefaultBaseMovement, combatPolicy.BaseMovement);
+        await Command<CombatPolicy>(host, HttpMethod.Put, policyPath, combatPolicy with { BaseMovement = 7 });
+        var scout = new SeasonClass(Guid.NewGuid(), "Scout", "", [], MovementModifier: 2);
+        var armored = new SeasonClass(Guid.NewGuid(), "Armored", "", [], MovementModifier: -1);
+        var classes = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy",
+            new ClassPolicyEdit(1, new(2, 0, [scout, armored])));
+        await Command<ClassSelection>(guest, HttpMethod.Put, root + "/classes/selection",
+            new ClassSelectionEdit(classes.PolicyVersion, 1, [scout.Id, armored.Id], 0));
+        var guestSheet = await Command<CombatSheet>(host, HttpMethod.Put, root + $"/combat/health/{guestId}", new CombatHealthEdit(12));
+        Assert.Equal(8, guestSheet.Movement);
         async Task<PlaySessionState> Presence(HttpClient client)
         {
             using var response = await client.PostAsync(path + "/presence", null, ct);
@@ -121,6 +135,7 @@ public sealed partial class FoundationTests
         var id = await Edit(host, new("start", Title: "Table night"));
         await Edit(host, new("invite", id, guestId));
         Assert.Equal(id, Assert.Single((await Presence(guest)).Invites).Id);
+        Assert.Null(Assert.Single((await Presence(host)).Current!.Players, row => row.Id == guestId).Vitals);
         Assert.Null((await Presence(other)).Current);
         await Edit(guest, new("accept", id));
         using (var unauthorized = Request(HttpMethod.Post, path + "/commands", new PlaySessionEdit("cell", id, Cell: new(0, 5, "Gate"), BoardVersion: 1)))
@@ -130,14 +145,21 @@ public sealed partial class FoundationTests
         await Edit(host, new("cell", id, Cell: new(0, 5, "Gate"), BoardVersion: 1));
         var guestView = (await Presence(guest)).Current!;
         Assert.Equal(new PlaySessionCell(0, 5, "Gate"), Assert.Single(guestView.Cells));
+        Assert.All(guestView.Players, row => Assert.Null(row.Vitals));
         await Command<CombatRoll>(guest, HttpMethod.Post, root + "/combat/checks", new CombatCheck("DEX"));
-        Assert.Equal("DEX check", Assert.Single((await Presence(host)).Current!.Rolls).Action);
+        var hostView = (await Presence(host)).Current!;
+        Assert.Equal("DEX check", Assert.Single(hostView.Rolls).Action);
+        Assert.Equal(new CharacterVitals(12, CombatRules.StartingHitPoints, 8),
+            Assert.Single(hostView.Players, row => row.Id == guestId).Vitals);
+        Assert.Equal(new CharacterVitals(CombatRules.StartingHitPoints, CombatRules.StartingHitPoints, 7),
+            Assert.Single(hostView.Players, row => row.Id == hostId).Vitals);
         Assert.Null((await Presence(other)).Current);
 
         clock.UtcNow = clock.UtcNow.AddSeconds(31);
         guestView = (await Presence(guest)).Current!;
         Assert.Equal(guestId, guestView.HostId);
         Assert.False(Assert.Single(guestView.Players, row => row.Id == hostId).Online);
+        Assert.All(guestView.Players, row => Assert.NotNull(row.Vitals));
         Assert.Equal("Gate", Assert.Single(guestView.Cells).Text);
         await Presence(host);
         await Edit(guest, new("host", id, hostId));
@@ -267,6 +289,31 @@ public sealed partial class FoundationTests
         await Edit(host, Move(scout, 4));
         await Edit(guest, new("label_figurine", room, Figurine: new(scout.Id, Label: "Wing", Version: scout.Version + 1)));
         Assert.Equal("Wing", Assert.Single((await View(host)).Figurines!, item => item.OwnerId == guestId).Label);
+        board = await View(host);
+        Assert.Equal((8, 40), (board.GridSize, board.CellSize));
+        await Edit(host, new("cell", room, Cell: new(46, 4, "Forest"), BoardVersion: board.BoardVersion));
+        board = await View(host);
+        var resize = new PlaySessionEdit("layout", room, BoardVersion: board.BoardVersion, Layout: new(12, 52));
+        await Reject(guest, resize, HttpStatusCode.Forbidden);
+        await Edit(host, resize);
+        var expanded = await View(guest);
+        Assert.Equal((12, 52), (expanded.GridSize, expanded.CellSize));
+        Assert.Contains(expanded.Cells, cell => cell.Index == 66 && cell.Text == "Forest");
+        lead = Assert.Single(expanded.Figurines!, pawn => pawn.OwnerId == hostId);
+        await Reject(host, Move(lead, 112) with { BoardVersion = board.BoardVersion }, HttpStatusCode.Conflict);
+        await Edit(host, Move(lead, 112) with { BoardVersion = expanded.BoardVersion });
+        var shrink = new PlaySessionEdit("layout", room, BoardVersion: expanded.BoardVersion, Layout: new(8, 36));
+        await Reject(host, shrink, HttpStatusCode.Conflict);
+        var current = await View(host);
+        lead = Assert.Single(current.Figurines!, pawn => pawn.OwnerId == hostId);
+        Assert.Equal(112, lead.Index);
+        await Edit(host, Move(lead, 14) with { BoardVersion = current.BoardVersion });
+        await Edit(host, shrink);
+        var restored = await View(guest);
+        Assert.Equal((8, 36), (restored.GridSize, restored.CellSize));
+        Assert.Contains(restored.Cells, cell => cell.Index == 46 && cell.Text == "Forest");
+        Assert.Contains(restored.Figurines!, pawn => pawn.OwnerId == hostId && pawn.Index == 10);
+
         await Edit(host, new("kick", room, guestId));
         Assert.DoesNotContain((await View(host)).Figurines!, item => item.OwnerId == guestId);
     }

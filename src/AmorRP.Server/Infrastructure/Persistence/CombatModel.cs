@@ -30,6 +30,7 @@ public sealed partial class AmorDbContext
         season.Property(x => x.SkillCatalog).HasDefaultValue("[]");
         season.Property(x => x.SkillLibraryVersion).HasDefaultValue(1);
         model.Entity<MembershipRow>().Property(x => x.BlockedGameplayGrants).HasDefaultValueSql("ARRAY[]::text[]");
+        season.Property(x => x.BaseMovement).HasDefaultValue(AmorRP.Contracts.Combat.CombatPolicy.DefaultBaseMovement).HasSentinel(-1);
         season.Property(x => x.StatPointAllowance).HasDefaultValue(CombatRules.DefaultStatPoints).HasSentinel(-1);
         season.Property(x => x.BlacksmithingPoints).HasDefaultValue(10).HasSentinel(-1);
         season.Property(x => x.CombatPolicyVersion).HasDefaultValue(1);

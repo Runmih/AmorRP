@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using AmorRP.Contracts.Auth;
 using AmorRP.Server.Features.Authentication;
-using AmorRP.Server.Features.Feasibility;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.WebUtilities;
 using Xunit;

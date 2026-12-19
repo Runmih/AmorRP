@@ -56,7 +56,7 @@ public sealed partial class SeasonsPanel
             Wrapped("The season owner can configure supply packages in Season Management → Gameplay → Supply packages.");
             return;
         }
-        var allowance = quotas?.Items.FirstOrDefault(x => x.Kind == "gathering_points");
+        var allowance = CurrentResource("gathering_points", DateTimeOffset.UtcNow);
         if (allowance == null) return;
         ImGui.InputInt("Quantity", ref gatherQuantity);
         foreach (var pack in gathering.Packages)

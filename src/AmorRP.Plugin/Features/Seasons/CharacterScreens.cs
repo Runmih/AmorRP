@@ -46,7 +46,10 @@ public sealed partial class SeasonsPanel
         ImGui.BeginGroup();
         ImGui.Indent(ImGui.GetFontSize() * .65f);
         ImGui.Spacing();
-        DrawSectionHeading(title);
+        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+        Wrapped(title);
+        ImGui.PopStyleColor();
+        ImGui.Separator();
     }
 
     private Vector2 contentCardStart;
@@ -81,7 +84,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterVitals()
     {
-        var height = ImGui.GetFrameHeightWithSpacing() * 4.7f;
+        var height = ImGui.GetFrameHeightWithSpacing() * 5.2f;
         if (!ImGui.BeginTable("CharacterVitals", 3, ImGuiTableFlags.SizingStretchSame)) return;
         ImGui.TableSetupColumn("Health", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("Combat", ImGuiTableColumnFlags.WidthStretch);
@@ -121,6 +124,7 @@ public sealed partial class SeasonsPanel
             : $"{attack.Weapon} · d20 {Signed(attack.Accuracy)} against the target’s AC.\n{attack.Ability} {Signed(attack.AbilityModifier)}, proficiency {Signed(attack.Proficiency)}, effects {Signed(attack.StatusModifier)}.");
         DrawCombatRating("Damage", attack == null ? "—" : AttackDamageLabel(attack), attack == null ? null
             : $"{attack.Weapon} · Damage on a hit. Minimum 0.\nCritical hits double any damage dice.");
+        DrawCombatRating("Movement", sheet == null ? "—" : sheet.Movement.ToString(), "Movement per turn. Class modifiers apply to the season's base value.");
         ImGui.EndTable();
     }
 
@@ -181,7 +185,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterResources()
     {
-        DrawSectionHeading("Crafting and writing");
+        var now = DateTimeOffset.UtcNow;
         (string Kind, string Label, FontAwesomeIcon Icon, bool Enabled)[] options =
         [
             ("potion_points", "Alchemy", FontAwesomeIcon.Flask, CanCraftPotions),
@@ -193,6 +197,7 @@ public sealed partial class SeasonsPanel
         var resources = (from option in options
                          where option.Enabled
                          join quota in quotas?.Items ?? [] on option.Kind equals quota.Kind
+                         where quota.ResetAt > now && ResourceMaximum(quota) > 0
                          select (option.Label, option.Icon, Quota: quota)).ToArray();
         if (resources.Length == 0)
         {
@@ -200,6 +205,7 @@ public sealed partial class SeasonsPanel
             return;
         }
 
+        DrawSectionHeading("Crafting and writing");
         var height = ImGui.GetFrameHeightWithSpacing() * 2.9f;
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
         if (ImGui.BeginTable("CharacterResources", 3, ImGuiTableFlags.SizingStretchSame))
@@ -222,12 +228,18 @@ public sealed partial class SeasonsPanel
         UiIcons.Draw(icon);
         ImGui.SameLine();
         Wrapped(label);
-        DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {quota.Limit:N0}");
+        DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {ResourceMaximum(quota):N0}");
     }
+
+    private Quota? CurrentResource(string kind, DateTimeOffset now) =>
+        quotas?.Items.FirstOrDefault(quota => quota.Kind == kind && quota.ResetAt > now && ResourceMaximum(quota) > 0);
+
+    private static long ResourceMaximum(Quota quota) => (long)quota.Limit + quota.Bonus;
 
     private static void DrawPointMeter(Quota quota, float width, float height, string label)
     {
-        var fraction = quota.Limit > 0 ? Math.Clamp((float)quota.Remaining / quota.Limit, 0, 1) : quota.Remaining > 0 ? 1 : 0;
+        var maximum = ResourceMaximum(quota);
+        var fraction = maximum > 0 ? Math.Clamp((float)quota.Remaining / maximum, 0, 1) : 0;
         ImGui.ProgressBar(fraction, new(width, height), label);
     }
 }

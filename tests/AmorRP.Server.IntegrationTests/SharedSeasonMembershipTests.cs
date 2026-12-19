@@ -18,6 +18,7 @@ public sealed partial class FoundationTests
     [Theory]
     [InlineData("dormant")]
     [InlineData("blocked")]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Shared_membership_migration_restores_all_seasons_without_resetting_balances_or_reviving_grants(string previousStatus)
     {
         var ct = TestContext.Current.CancellationToken;

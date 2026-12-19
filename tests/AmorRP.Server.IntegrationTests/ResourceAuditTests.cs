@@ -74,6 +74,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Creator_budget_upgrade_recovers_original_creator_and_preserves_legacy_records()
     {
         using var factory = Factory(); await using var scope = factory.Services.CreateAsyncScope();

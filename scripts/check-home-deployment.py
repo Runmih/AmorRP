@@ -41,7 +41,6 @@ with tempfile.TemporaryDirectory(prefix="amorrp-home-check-") as directory:
     assert config["networks"]["web-proxy"]["external"] and config["networks"]["web-proxy"]["name"] == "web-proxy"
     assert "amorrp-api" in api["networks"]["web-proxy"]["aliases"]
     setting = api["environment"]
-    assert setting["ReverseProxy__UseRenderClientIp"] == "false"
     assert setting["ReverseProxy__KnownProxies__0"] == "172.30.0.3" and setting["ReverseProxy__ForwardLimit"] == "1"
     assert not any("KnownNetworks" in key for key in setting)
     assert setting["AMORRP_MIGRATE_ON_START"] == "true" and setting["XivAuth__DurableEnabled"] == "true"

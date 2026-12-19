@@ -17,19 +17,16 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
-    public async Task One_Render_network_cannot_fill_the_global_pending_login_capacity()
+    public async Task One_network_cannot_fill_the_global_pending_login_capacity()
     {
         using var factory = Factory().WithWebHostBuilder(b =>
         {
-            b.UseSetting("RENDER", "true");
             b.UseSetting("SessionPolicy:MaxPendingLogins", "4");
             b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "2");
         });
         await Migrate(factory);
-        using var attacker = factory.CreateClient();
-        attacker.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.10");
-        using var other = factory.CreateClient();
-        other.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.11");
+        using var attacker = NetworkClient(factory.Server, "203.0.113.10");
+        using var other = NetworkClient(factory.Server, "203.0.113.11");
         for (var i = 0; i < 2; i++)
         {
             using var started = await StartAdmissionLogin(attacker);
@@ -41,8 +38,7 @@ public sealed partial class FoundationTests
         Assert.Equal(HttpStatusCode.Created, legitimate.StatusCode);
         using var fourth = await StartAdmissionLogin(other);
         Assert.Equal(HttpStatusCode.Created, fourth.StatusCode);
-        using var third = factory.CreateClient();
-        third.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.12");
+        using var third = NetworkClient(factory.Server, "203.0.113.12");
         using var globallyFull = await StartAdmissionLogin(third);
         Assert.Equal(HttpStatusCode.TooManyRequests, globallyFull.StatusCode);
     }
@@ -110,16 +106,16 @@ public sealed partial class FoundationTests
     {
         using var factory = Factory().WithWebHostBuilder(b =>
         {
-            b.UseSetting("RENDER", "true"); b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "1");
+            b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "1");
         });
-        await Migrate(factory); using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("CF-Connecting-IP", original);
-        using var started = await StartAdmissionLogin(client);
+        await Migrate(factory);
+        using var originalClient = NetworkClient(factory.Server, original);
+        using var aliasClient = NetworkClient(factory.Server, alias);
+        using var started = await StartAdmissionLogin(originalClient);
         Assert.Equal(HttpStatusCode.Created, started.StatusCode);
-        client.DefaultRequestHeaders.Remove("CF-Connecting-IP"); client.DefaultRequestHeaders.Add("CF-Connecting-IP", alias);
-        client.DefaultRequestHeaders.Add("X-Forwarded-For", "198.51.100.99");
-        client.DefaultRequestHeaders.Authorization = new("Bearer", SecretVault.NewSecret());
-        using var blocked = await StartAdmissionLogin(client);
+        aliasClient.DefaultRequestHeaders.Add("X-Forwarded-For", "198.51.100.99");
+        aliasClient.DefaultRequestHeaders.Authorization = new("Bearer", SecretVault.NewSecret());
+        using var blocked = await StartAdmissionLogin(aliasClient);
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
     }
 
@@ -128,22 +124,22 @@ public sealed partial class FoundationTests
     {
         using var first = Factory().WithWebHostBuilder(b =>
         {
-            b.UseSetting("RENDER", "true"); b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "2"); b.UseSetting("SessionPolicy:MaxPendingLogins", "3");
+            b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "2"); b.UseSetting("SessionPolicy:MaxPendingLogins", "3");
         });
         using var second = Factory().WithWebHostBuilder(b =>
         {
-            b.UseSetting("RENDER", "true"); b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "2"); b.UseSetting("SessionPolicy:MaxPendingLogins", "3");
+            b.UseSetting("SessionPolicy:MaxPendingLoginsPerNetwork", "2"); b.UseSetting("SessionPolicy:MaxPendingLogins", "3");
         });
-        await Migrate(first); using var a = first.CreateClient(); using var b = second.CreateClient();
-        a.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.10");
-        b.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.10");
+        await Migrate(first);
+        using var a = NetworkClient(first.Server, "203.0.113.10");
+        using var b = NetworkClient(second.Server, "203.0.113.10");
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => StartAdmissionLogin(i % 2 == 0 ? a : b)));
         Assert.Equal(2, results.Count(x => x.StatusCode == HttpStatusCode.Created));
         Assert.Equal(6, results.Count(x => x.StatusCode == HttpStatusCode.TooManyRequests));
         foreach (var response in results) response.Dispose();
-        a.DefaultRequestHeaders.Remove("CF-Connecting-IP"); a.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.11");
-        b.DefaultRequestHeaders.Remove("CF-Connecting-IP"); b.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.12");
-        var global = await Task.WhenAll(StartAdmissionLogin(a), StartAdmissionLogin(b));
+        using var otherA = NetworkClient(first.Server, "203.0.113.11");
+        using var otherB = NetworkClient(second.Server, "203.0.113.12");
+        var global = await Task.WhenAll(StartAdmissionLogin(otherA), StartAdmissionLogin(otherB));
         Assert.Single(global, x => x.StatusCode == HttpStatusCode.Created);
         Assert.Single(global, x => x.StatusCode == HttpStatusCode.TooManyRequests);
         foreach (var response in global) response.Dispose();
@@ -176,6 +172,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Login_admission_upgrade_retires_unattributed_handoffs_and_preserves_saved_sessions()
     {
         using var factory = Factory(); await using var scope = factory.Services.CreateAsyncScope();
@@ -197,6 +194,10 @@ public sealed partial class FoundationTests
         Assert.All(attempts, row => { Assert.Equal("cancelled", row.Status); Assert.Null(row.OriginHash); Assert.Empty(row.ProtectedVerifier); Assert.Null(row.ProtectedProviderRefresh); Assert.Null(row.PairingCodeHash); });
         Assert.False(db.Database.HasPendingModelChanges());
     }
+
+    private static HttpClient NetworkClient(Microsoft.AspNetCore.TestHost.TestServer server, string address) =>
+        new(server.CreateHandler(context => context.Connection.RemoteIpAddress = IPAddress.Parse(address)))
+        { BaseAddress = server.BaseAddress };
 
     private async Task<HttpResponseMessage> StartAdmissionLogin(HttpClient client, Guid? key = null, string? credential = null)
     {

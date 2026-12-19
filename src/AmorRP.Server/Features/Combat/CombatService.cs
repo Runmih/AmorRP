@@ -3,6 +3,7 @@ using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
+using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
@@ -111,6 +112,10 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     private static int MaximumHp(CombatSheetRow sheet) =>
         CombatRules.HitPointMaximum(CombatRules.BaseScore + sheet.Allocated[CombatRules.ConstitutionIndex]);
 
+    internal static CharacterVitals Vitals(CommunityRow season, IEnumerable<SeasonClass> selected, CombatSheetRow? sheet) =>
+        new(sheet?.HitPoints ?? CombatRules.StartingHitPoints, sheet == null ? CombatRules.StartingHitPoints : MaximumHp(sheet),
+            Math.Max(0, season.BaseMovement + selected.Sum(c => c.MovementModifier)));
+
     private static void ApplyMaximumHpChange(CombatSheetRow sheet, int oldMaximum)
     {
         if (sheet.HitPoints == 0) return;
@@ -159,10 +164,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var armor = await GearAsync(sheet, sheet.ArmorId, "armor", ct);
         var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
         var library = Library(season);
+        var vitals = Vitals(season, SeasonClassService.Selected(season, member), sheet);
         return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
-            sheet.HitPoints, MaximumHp(sheet), await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
+            vitals.HitPoints, vitals.MaxHitPoints, await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
             library.Version, GrantedSkills(season, member, library), shield,
-            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct));
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct), vitals.Movement);
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -173,7 +179,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private static CombatPolicy ViewPolicy(CommunityRow season) => new(season.CombatPolicyVersion,
-        season.StatPointAllowance, MoodleService.DownedEffect(season.DownedEffectJson));
+        season.StatPointAllowance, MoodleService.DownedEffect(season.DownedEffectJson), season.BaseMovement);
 
     private async Task<IResult> PolicyAsync(HttpContext h, Guid id, CancellationToken ct)
     {
@@ -190,6 +196,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             ApiFault.Require(body.Version == season.CombatPolicyVersion, 409, "combat_policy_changed", "Refresh the combat settings.");
             ApiFault.Require(body.StatPoints is >= 0 and <= 60,
                 422, "invalid_combat_policy", "Choose a stat allowance up to 60.");
+            ApiFault.Require(body.BaseMovement is null or (>= 0 and <= CombatPolicy.MaximumBaseMovement),
+                422, "invalid_base_movement", $"Choose base movement from 0 to {CombatPolicy.MaximumBaseMovement}.");
+            season.BaseMovement = body.BaseMovement ?? season.BaseMovement;
             season.StatPointAllowance = body.StatPoints;
             season.DownedEffectJson = MoodleService.Encode(body.DownedEffect ?? MoodleService.DownedEffect(null), ownership: true);
             season.CombatPolicyVersion++;

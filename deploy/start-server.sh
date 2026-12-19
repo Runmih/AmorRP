@@ -1,8 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Free Render services cannot run a separate pre-deploy migration command.
-# Keep this opt-in; paid deployments can retain their separate migration step.
+# The home stack opts into migrations at startup. Other installations may run them separately.
 case "${AMORRP_MIGRATE_ON_START:-false}" in
     true)
         rp_migration_only=false

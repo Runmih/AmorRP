@@ -13,8 +13,14 @@ public sealed record CombatAttackProfile(string Weapon, string Ability, int Abil
 }
 public sealed record CombatSheet(int Version, int[] Scores, int AvailablePoints, int BonusPoints, int HitPoints, int MaxHitPoints,
     int ArmorClass, EquippedItem? Weapon, EquippedItem? Armor, bool CanAttack, int ResetPotions, int SkillLibraryVersion = 0, CombatSkill[]? Skills = null,
-    EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null);
-public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect);
+    EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null, int Movement = CombatPolicy.DefaultBaseMovement);
+public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? BaseMovement = null)
+{
+    public const int DefaultBaseMovement = 6;
+    public const int MaximumBaseMovement = 24;
+}
+public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Movement);
 public sealed record CombatAllocation(int Version, int[] Points);
 public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 {

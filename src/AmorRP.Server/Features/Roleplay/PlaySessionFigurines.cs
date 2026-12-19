@@ -24,6 +24,8 @@ public sealed partial class PlaySessionService
     private static void ChangeFigurine(PlaySessionRow room, Guid actor, PlaySessionEdit edit)
     {
         var change = edit.Figurine ?? throw new ApiFault(422, "invalid_figurine", "Choose a figurine.");
+        if (edit.BoardVersion.HasValue && edit.Action is ("place_figurine" or "move_figurine"))
+            ApiFault.Require(edit.BoardVersion == room.BoardVersion, 409, "session_board_changed", "The board changed. Try moving the pawn again.");
         var figures = ReadFigurines(room).ToList();
         var host = room.HostId == actor;
         if (edit.Action == "place_figurine")
@@ -32,8 +34,8 @@ public sealed partial class PlaySessionService
             Guid? owner = change.Enemy ? null : actor;
             ApiFault.Require(!owner.HasValue || figures.All(figure => figure.OwnerId != owner),
                 409, "figurine_already_placed", "Your figurine is already on the board.");
-            var index = RequireOpenSquare(figures, change.Index);
-            var label = RequireLabel(figures, change.Label, change.Enemy);
+            var index = RequireOpenSquare(room.GridSize, figures, change.Index);
+            var label = RequireLabel(room.GridSize, figures, change.Label, change.Enemy);
             figures.Add(new(Guid.CreateVersion7(), index, owner, label));
         }
         else
@@ -46,24 +48,24 @@ public sealed partial class PlaySessionService
 
             if (edit.Action == "remove_figurine") figures.RemoveAt(index);
             else if (edit.Action == "move_figurine")
-                figures[index] = figure with { Index = RequireOpenSquare(figures, change.Index, figure.Id), Version = figure.Version + 1 };
+                figures[index] = figure with { Index = RequireOpenSquare(room.GridSize, figures, change.Index, figure.Id), Version = figure.Version + 1 };
             else
-                figures[index] = figure with { Label = RequireLabel(figures, change.Label, figure.OwnerId == null, figure.Id), Version = figure.Version + 1 };
+                figures[index] = figure with { Label = RequireLabel(room.GridSize, figures, change.Label, figure.OwnerId == null, figure.Id), Version = figure.Version + 1 };
         }
 
         room.Figurines = JsonSerializer.Serialize(figures);
     }
 
-    private static int RequireOpenSquare(List<PlaySessionFigurine> figures, int? index, Guid? moving = null)
+    private static int RequireOpenSquare(int gridSize, List<PlaySessionFigurine> figures, int? index, Guid? moving = null)
     {
-        ApiFault.Require(index is >= 0 and < PlaySessionEdit.BoardSide * PlaySessionEdit.BoardSide,
+        ApiFault.Require(index is >= 0 && index < gridSize * gridSize,
             422, "invalid_board_cell", "Choose a square on the board.");
         ApiFault.Require(figures.All(figure => figure.Index != index || figure.Id == moving),
             409, "figurine_square_occupied", "That square already has a figurine.");
         return index!.Value;
     }
 
-    private static string RequireLabel(List<PlaySessionFigurine> figures, string? label, bool enemy, Guid? editing = null)
+    private static string RequireLabel(int gridSize, List<PlaySessionFigurine> figures, string? label, bool enemy, Guid? editing = null)
     {
         var candidates = figures.Where(figure => figure.Id != editing && (figure.OwnerId == null) == enemy)
             .Select(figure => figure.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -73,7 +75,7 @@ public sealed partial class PlaySessionService
         if (label.Length == 0)
         {
             var prefix = enemy ? "E" : "P";
-            return Enumerable.Range(1, PlaySessionEdit.BoardSide * PlaySessionEdit.BoardSide)
+            return Enumerable.Range(1, gridSize * gridSize)
                 .Select(number => prefix + number).First(label => !candidates.Contains(label));
         }
         ApiFault.Require(!candidates.Contains(label), 409, "figurine_label_in_use", "Choose a different label for this figurine.");

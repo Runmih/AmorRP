@@ -11,6 +11,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Upgrade_preserves_group_profiles_assigns_legacy_ownership_and_keeps_custom_categories_unchanged()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -48,6 +49,7 @@ public sealed partial class FoundationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Downgrade_refuses_to_discard_individual_ownership_or_joining_privacy(bool password)
     {
         var ct = TestContext.Current.CancellationToken;

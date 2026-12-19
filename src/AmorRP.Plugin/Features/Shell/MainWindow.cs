@@ -45,8 +45,6 @@ public sealed class MainWindow : Window, IDisposable
     public void RefreshData() => communities.RefreshData();
     public int PendingTradeRequests => communities.PendingTradeRequests;
     public bool HasOutgoingTradeRequest => communities.HasOutgoingTradeRequest;
-    internal Action<System.Numerics.Vector2, System.Numerics.Vector2>? ToggleSessionList { set => communities.ToggleSessionList = value; }
-    internal void DrawSessionList() => communities.DrawSessionList();
     public bool HasPlaySessionInvites => communities.HasPlaySessionInvites;
     public int UnreadAnnouncements => communities.UnreadAnnouncements;
     public bool GroupsSelected => communities.GroupsSelected;

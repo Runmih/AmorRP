@@ -29,6 +29,7 @@ in the [milestone plan](../planning/README.md).
 | 0.21.0.4 | Compact recipe cards and crafting points beside the main navigation, with a guided onboarding preview | Plugin update. Server 0.21.0.2 supports this release. |
 | 0.21.0.5 | HUD sizing, cumulative onboarding preview, and Session board tools, shared notes, and switching | Update the server and apply its migration before installing the plugin. |
 | 0.22.0.0 | Public onboarding, fixed crafting tabs, three-column Character cards, dispels, chained ability effects, and class weapon proficiencies | Deploy server 0.22.0.0 to migrate existing skills before updating the plugin. |
+| 0.22.0.1 | Ability tiers, current-week resource cards, movement in squares, resizable Session boards and an integrated session list. Retired the login probe and Render deployment code. | Update the server first to apply the movement and board migrations. |
 
 ## Boundaries retained from earlier decisions
 

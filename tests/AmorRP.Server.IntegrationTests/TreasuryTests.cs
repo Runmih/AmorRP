@@ -172,6 +172,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Treasury_migration_keeps_profiles_character_balances_and_feature_approval_unchanged()
     {
         var ct = TestContext.Current.CancellationToken;

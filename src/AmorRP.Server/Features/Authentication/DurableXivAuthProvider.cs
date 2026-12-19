@@ -6,7 +6,6 @@ using AmorRP.Contracts.Seasons;
 using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.History;
 using AmorRP.Contracts.Common;
-using AmorRP.Server.Features.Feasibility;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 
@@ -22,7 +21,9 @@ public interface IDurableIdentityProvider
 }
 public sealed class DurableXivAuthProvider(HttpClient client, IOptions<XivAuthOptions> options) : IDurableIdentityProvider
 {
-    public string AuthorizationUrl(string state, string challenge) => QueryHelpers.AddQueryString(XivAuthProvider.Origin + "oauth/authorize",
+    private const string Origin = "https://xivauth.net/";
+
+    public string AuthorizationUrl(string state, string challenge) => QueryHelpers.AddQueryString(Origin + "oauth/authorize",
         new Dictionary<string, string?> {
             ["client_id"] = options.Value.ClientId, ["redirect_uri"] = options.Value.DurableCallbackUrl,
             ["response_type"] = "code", ["scope"] = "character refresh", ["state"] = state,
@@ -38,7 +39,7 @@ public sealed class DurableXivAuthProvider(HttpClient client, IOptions<XivAuthOp
         fields["client_id"] = options.Value.ClientId;
         fields["client_secret"] = options.Value.ClientSecret;
         using var form = new FormUrlEncodedContent(fields);
-        using var tokens = await client.PostAsync(XivAuthProvider.Origin + "oauth/token", form, ct);
+        using var tokens = await client.PostAsync(Origin + "oauth/token", form, ct);
         if (tokens.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return null;
         tokens.EnsureSuccessStatusCode();
         using var tokenJson = JsonDocument.Parse(await tokens.Content.ReadAsStringAsync(ct));
@@ -49,9 +50,9 @@ public sealed class DurableXivAuthProvider(HttpClient client, IOptions<XivAuthOp
             || !token.TryGetProperty("refresh_token", out var refresh) || string.IsNullOrWhiteSpace(refresh.GetString())) return null;
         // XIVAuth owns this v1 API; it does not follow Amor RP API version changes.
         var url = id == null
-            ? QueryHelpers.AddQueryString(XivAuthProvider.Origin + "api/v1/characters", new Dictionary<string, string?> {
+            ? QueryHelpers.AddQueryString(Origin + "api/v1/characters", new Dictionary<string, string?> {
                 ["name"] = selected!.DisplayName, ["home_world"] = selected.HomeWorldName })
-            : XivAuthProvider.Origin + "api/v1/characters/" + Uri.EscapeDataString(id);
+            : Origin + "api/v1/characters/" + Uri.EscapeDataString(id);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("access_token").GetString());
         using var response = await client.SendAsync(request, ct);

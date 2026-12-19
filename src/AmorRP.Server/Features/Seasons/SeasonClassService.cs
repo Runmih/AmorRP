@@ -104,9 +104,10 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
                     && c.WeaponProficiencies.All(CombatRules.WeaponTypes.Contains)))
                 && c.DownedBehavior is "normal" or "stay_standing"
                 && c.PotionSlots is >= 0 and <= CombatEquip.MaximumPotionSlots
+                && c.MovementModifier is >= -SeasonClass.MovementModifierLimit and <= SeasonClass.MovementModifierLimit
                 && (c.Crafting is not { } bonus || (ValidBonus(bonus.Alchemy, c, 0) && ValidBonus(bonus.Cooking, c, 1)
                     && ValidBonus(bonus.Gathering, c, 2) && ValidBonus(bonus.Blacksmithing, c, 3))),
-                422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, weapon proficiencies and up to five abilities.");
+                422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, movement modifiers, weapon proficiencies and up to five abilities.");
 
         season.ClassSlots = policy.Slots;
         season.GroupRecipeLimit = policy.GroupRecipeLimit;

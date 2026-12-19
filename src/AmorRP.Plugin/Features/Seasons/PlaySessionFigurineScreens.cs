@@ -11,7 +11,7 @@ public sealed partial class SeasonsPanel
 {
     private const string BoardDragType = "AmorRP_SessionBoard";
     private enum BoardTool { MovePawn, PlayerPawn, EnemyPawn, Terrain }
-    private readonly record struct BoardDrag(Guid Room, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
+    private readonly record struct BoardDrag(Guid Room, int GridSize, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
     private PlaySessionFigurine? boardFigurineDraft;
     private string figurineLabel = "";
 
@@ -54,14 +54,14 @@ public sealed partial class SeasonsPanel
         DrawSectionHeading("Pawns");
         ImGui.BeginDisabled(!CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
         RowAction(FontAwesomeIcon.User, "PlayerPawn", active: true, tooltip: "Drag your pawn onto the board");
-        SendBoardTool(new(room.Id, BoardTool.PlayerPawn), "Your pawn");
+        SendBoardTool(new(room.Id, room.GridSize, BoardTool.PlayerPawn), "Your pawn");
         ImGui.EndDisabled();
         if (!host) return;
 
         ImGui.SameLine();
         ImGui.BeginDisabled(!CanEditBoard);
         RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
-        SendBoardTool(new(room.Id, BoardTool.EnemyPawn), "Enemy pawn");
+        SendBoardTool(new(room.Id, room.GridSize, BoardTool.EnemyPawn), "Enemy pawn");
 
         DrawSectionHeading("Terrain");
         var size = ImGui.GetFrameHeight();
@@ -78,7 +78,7 @@ public sealed partial class SeasonsPanel
             ImGui.PopStyleColor(3);
             var name = color == 0 ? "Clear terrain color" : BoardColorNames[color];
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
-            SendBoardTool(new(room.Id, BoardTool.Terrain, Color: color), name);
+            SendBoardTool(new(room.Id, room.GridSize, BoardTool.Terrain, Color: color), name);
             ImGui.PopID();
         }
         ImGui.EndDisabled();
@@ -98,7 +98,7 @@ public sealed partial class SeasonsPanel
     private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine figure, bool host)
     {
         if (!CanEditBoard || !CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
-        SetBoardPayload(new(room.Id, BoardTool.MovePawn, figure.Id, figure.Version));
+        SetBoardPayload(new(room.Id, room.GridSize, BoardTool.MovePawn, figure.Id, figure.Version));
         var previewSize = ImGui.GetFrameHeight() * 1.8f;
         ImGui.Dummy(new Vector2(previewSize));
         DrawFigurine(figure, previewSize);
@@ -112,17 +112,17 @@ public sealed partial class SeasonsPanel
         if (!payload.IsNull && payload.IsDelivery() && payload.DataSize == sizeof(BoardDrag))
         {
             var drop = *(BoardDrag*)payload.Data;
-            if (drop.Room == room.Id)
+            if (drop.Room == room.Id && drop.GridSize == room.GridSize)
             {
                 switch (drop.Tool)
                 {
                     case BoardTool.MovePawn when figure == null:
-                        ChangePlaySession(new("move_figurine", room.Id, Figurine: new(drop.Id, index, Version: drop.Version)), "Move pawn");
+                        ChangePlaySession(new("move_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(drop.Id, index, Version: drop.Version)), "Move pawn");
                         break;
                     case BoardTool.PlayerPawn when figure == null:
                     case BoardTool.EnemyPawn when figure == null && host:
                         var enemy = drop.Tool == BoardTool.EnemyPawn;
-                        ChangePlaySession(new("place_figurine", room.Id, Figurine: new(Index: index, Enemy: enemy)),
+                        ChangePlaySession(new("place_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(Index: index, Enemy: enemy)),
                             enemy ? "Place enemy pawn" : "Place your pawn");
                         break;
                     case BoardTool.Terrain when host && drop.Color != (cell?.Color ?? 0):

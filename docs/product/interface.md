@@ -48,11 +48,14 @@ Season Management → Testing → Test onboarding to try it without saving.
 
 ## Sessions
 
-Open Sessions from the Session window to switch between Hosted and Joined
+Expand Sessions under the Session board to switch between Hosted and Joined
 sessions or respond to invitations. A character can host or join up to five
 active sessions in total. Actions rolls appear in the selected session. Drag
 pawns onto the board from the toolbar below it. The host can also place enemies,
-paint terrain, and share temporary notes with joined players.
+paint terrain, and share temporary notes with joined players. Board settings let
+the host change the square grid size and how large cells appear. Clear occupied
+squares outside the new edge before shrinking. The host sees health and movement
+on each joined player’s roster card.
 
 ## Shared season context
 
@@ -148,6 +151,9 @@ Class cards show potion slots, abilities, and weapon proficiencies. A class can
 assign up to five abilities. An equipped weapon adds +2 to accuracy when a
 selected class grants proficiency in its type. Proficiency is shared across
 selected classes and does not stack. Unarmed attacks are always proficient.
+The season sets base movement. Selected class modifiers add together, with a
+minimum of zero squares per turn. The Character page shows movement and score
+tiers, and the tier tooltip explains the full scale.
 Existing weapons without a category use Other.
 
 The Skills & Spells editor uses a visual icon picker and an effect card for each

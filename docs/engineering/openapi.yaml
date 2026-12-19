@@ -5164,283 +5164,6 @@ paths:
           pattern: ^[0-9]+$
       description: HTTP description of WebSocket upgrade. Message protocol is in api.md; ordinary GET without upgrade
         returns 426.
-  /api/v2/feasibility/login-attempts:
-    post:
-      operationId: startIdentityProbe
-      tags:
-      - Feasibility
-      summary: Start temporary XIVAuth feasibility login
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security:
-      - LoginBootstrap: []
-      responses:
-        '201':
-          description: Start temporary XIVAuth feasibility login
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginAttemptCreated'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: LoginBootstrap
-      x-implementation-status: implemented
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-        description: Fresh UUIDv7 (at most ten minutes old). Same key and secret retry credential bind probe replay.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IdentityProbeStart'
-  /api/v2/feasibility/login-attempts/{attemptId}:
-    get:
-      operationId: pollIdentityProbe
-      tags:
-      - Feasibility
-      summary: Poll temporary login without session secrets
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security:
-      - LoginAttempt: []
-      responses:
-        '200':
-          description: Poll temporary login without session secrets
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginAttemptStatus'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: LoginAttempt
-      x-implementation-status: implemented
-      parameters:
-      - name: attemptId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-  /auth/xivauth/feasibility-callback:
-    get:
-      operationId: identityProbeCallback
-      tags:
-      - Feasibility
-      summary: One-use PKCE feasibility callback
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security: []
-      responses:
-        '200':
-          description: One-use PKCE feasibility callback
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-          content:
-            text/html:
-              schema:
-                type: string
-        '400':
-          description: Invalid state or failed/expired login. No secrets returned.
-          content:
-            text/html:
-              schema:
-                type: string
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Exact HTTPS callback, one-use state and S256 PKCE
-      x-implementation-status: implemented
-      parameters:
-      - name: state
-        in: query
-        required: true
-        schema:
-          type: string
-      - name: code
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: error
-        in: query
-        required: false
-        schema:
-          type: string
-  /api/v2/feasibility/login-attempts/{attemptId}/exchange:
-    post:
-      operationId: exchangeIdentityProbe
-      tags:
-      - Feasibility
-      summary: Exchange temporary attempt for five-minute probe session
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security:
-      - LoginAttempt: []
-      responses:
-        '200':
-          description: Exchange temporary attempt for five-minute probe session
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IdentityProbeSession'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: LoginAttempt
-      x-implementation-status: implemented
-      parameters:
-      - name: attemptId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-        description: Fresh UUIDv7 (at most ten minutes old). Same key and secret retry credential bind probe replay.
-  /api/v2/feasibility/identity:
-    get:
-      operationId: readProbeIdentity
-      tags:
-      - Feasibility
-      summary: Check temporary authenticated reconnect
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security:
-      - Session: []
-      responses:
-        '200':
-          description: Check temporary authenticated reconnect
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VerifiedProbeCharacter'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Session
-      x-implementation-status: implemented
-  /api/v2/feasibility/session:
-    delete:
-      operationId: logoutIdentityProbe
-      tags:
-      - Feasibility
-      summary: Revoke temporary probe session
-      description: M1 isolated, single-instance probe. State is memory-only and bounded; restart requires re-login.
-        Not the durable authentication contract. Disabled until XIVAuth is configured.
-      security:
-      - Session: []
-      responses:
-        '204':
-          description: Revoke temporary probe session
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '413':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Session
-      x-implementation-status: implemented
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-        description: Fresh UUIDv7 (at most ten minutes old). Same key and secret retry credential bind probe replay.
   /api/v2/seasons/{seasonId}/members/{characterId}:
     get:
       operationId: getMember
@@ -11837,7 +11560,7 @@ components:
         index:
           type: integer
           minimum: 0
-          maximum: 63
+          maximum: 255
         color:
           type: integer
           minimum: 0
@@ -11865,6 +11588,7 @@ components:
           - cell
           - select
           - notes
+          - layout
           - place_figurine
           - move_figurine
           - label_figurine
@@ -11900,8 +11624,28 @@ components:
           type: integer
           minimum: 1
           nullable: true
+        layout:
+          allOf:
+          - $ref: '#/components/schemas/PlaySessionBoardLayout'
+          nullable: true
       required:
       - action
+    PlaySessionBoardLayout:
+      type: object
+      properties:
+        gridSize:
+          type: integer
+          minimum: 4
+          maximum: 16
+          default: 8
+        cellSize:
+          type: integer
+          minimum: 20
+          maximum: 80
+          default: 40
+      required:
+      - gridSize
+      - cellSize
     PlaySessionFigurineEdit:
       type: object
       properties:
@@ -11912,7 +11656,7 @@ components:
         index:
           type: integer
           minimum: 0
-          maximum: 63
+          maximum: 255
           nullable: true
         label:
           type: string
@@ -11936,7 +11680,7 @@ components:
         index:
           type: integer
           minimum: 0
-          maximum: 63
+          maximum: 255
         ownerId:
           type: string
           format: uuid
@@ -11978,6 +11722,9 @@ components:
           type: boolean
         invited:
           type: boolean
+        vitals:
+          $ref: '#/components/schemas/CharacterVitals'
+          description: Included for joined players when the viewer hosts the session.
       required:
       - id
       - name
@@ -12035,7 +11782,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PlaySessionCell'
-          maxItems: 64
+          maxItems: 256
         rolls:
           type: array
           items:
@@ -12043,7 +11790,7 @@ components:
           maxItems: 100
         figurines:
           type: array
-          maxItems: 64
+          maxItems: 256
           items:
             $ref: '#/components/schemas/PlaySessionFigurine'
         notes:
@@ -12052,7 +11799,17 @@ components:
         notesVersion:
           type: integer
           minimum: 1
+        gridSize:
+          type: integer
+          minimum: 4
+          maximum: 16
+        cellSize:
+          type: integer
+          minimum: 20
+          maximum: 80
       required:
+      - gridSize
+      - cellSize
       - notes
       - notesVersion
       - id
@@ -12529,7 +12286,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CombatSkill'
+        movement:
+          type: integer
+          minimum: 0
+          description: Movement in board squares per turn.
       required:
+      - movement
       - version
       - scores
       - availablePoints
@@ -12542,6 +12304,22 @@ components:
       - armor
       - canAttack
       - resetPotions
+    CharacterVitals:
+      type: object
+      properties:
+        hitPoints:
+          type: integer
+          minimum: 0
+        maxHitPoints:
+          type: integer
+          minimum: 1
+        movement:
+          type: integer
+          minimum: 0
+      required:
+      - hitPoints
+      - maxHitPoints
+      - movement
     CombatPolicy:
       type: object
       properties:
@@ -12556,6 +12334,13 @@ components:
           allOf:
           - $ref: '#/components/schemas/MoodleEffect'
           nullable: true
+        baseMovement:
+          type: integer
+          minimum: 0
+          maximum: 24
+          default: 6
+          nullable: true
+          description: Default movement in board squares per turn for the season.
       required:
       - version
       - statPoints
@@ -13239,6 +13024,12 @@ components:
           items:
             type: string
             enum: [Sword, Axe, Dagger, Blunt, Polearm, Bow, Staff, Other]
+        movementModifier:
+          type: integer
+          minimum: -12
+          maximum: 12
+          default: 0
+          description: Squares added to the season's base movement.
       required:
       - id
       - name
@@ -14316,7 +14107,7 @@ components:
           minimum: 1
         pairingRequired:
           type: boolean
-          description: Always true for durable login from server 0.0.6.2. False or absent is legacy/feasibility
+          description: Indicates durable character login
             only; new durable clients reject it.
       required:
       - attemptId
@@ -16016,55 +15807,6 @@ components:
       required:
       - operationId
       - result
-      additionalProperties: true
-    IdentityProbeStart:
-      type: object
-      properties:
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 80
-        homeWorld:
-          type: string
-          minLength: 1
-          maxLength: 80
-      required:
-      - displayName
-      - homeWorld
-      additionalProperties: false
-    VerifiedProbeCharacter:
-      type: object
-      properties:
-        persistentKey:
-          type: string
-          description: Provider-verified ownership binding. Not an account or game ContentId.
-        lodestoneId:
-          type: string
-        displayName:
-          type: string
-        homeWorld:
-          type: string
-      required:
-      - persistentKey
-      - lodestoneId
-      - displayName
-      - homeWorld
-      additionalProperties: true
-    IdentityProbeSession:
-      type: object
-      properties:
-        accessToken:
-          type: string
-          description: Five-minute, memory-only probe credential; no production API access.
-        expiresAt:
-          type: string
-          format: date-time
-        character:
-          $ref: '#/components/schemas/VerifiedProbeCharacter'
-      required:
-      - accessToken
-      - expiresAt
-      - character
       additionalProperties: true
     TradeItem:
       type: object

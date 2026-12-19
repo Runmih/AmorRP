@@ -17,7 +17,6 @@ using AmorRP.Server.Infrastructure.Security;
 using System.Text.Json.Serialization;
 using AmorRP.Server.Features.Capabilities;
 using AmorRP.Server.Features.Health;
-using AmorRP.Server.Features.Feasibility;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Options;
 using Microsoft.EntityFrameworkCore;
@@ -105,16 +104,9 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize =
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 builder.Services.AddOptions<XivAuthOptions>().BindConfiguration("XivAuth")
-    .Validate(options => options.IsValid(), "Enabled XIVAuth requires client credentials and the exact HTTPS feasibility callback.")
     .Validate(options => options.DurableIsValid(), "Durable XIVAuth requires client credentials and the exact HTTPS callback.")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IdentityProbeStore>();
-builder.Services.AddHttpClient<ICharacterIdentityProvider, XivAuthProvider>(client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(15);
-    client.MaxResponseContentBufferSize = 65536;
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddClientRateLimiting(builder.Configuration);
 
 var app = builder.Build();
@@ -139,11 +131,9 @@ app.Use(async (context, next) => {
 });
 app.UseStatusCodePages();
 app.UseForwardedHeaders();
-app.UseMiddleware<RenderClientIpMiddleware>();
 app.UseRateLimiter();
 app.MapHealthEndpoints();
 app.MapCapabilitiesEndpoints();
-app.MapFeasibilityEndpoints();
 app.MapAuthenticationEndpoints();
 app.MapSeasonResourceEndpoints();
 app.MapSeasonEndpoints();

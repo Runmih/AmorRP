@@ -90,6 +90,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Point_buy_migration_preserves_purchased_scores_wounds_and_weapon_revisions()
     {
         var ct = TestContext.Current.CancellationToken;

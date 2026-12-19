@@ -6,7 +6,7 @@ public static class ClientNetwork
 {
     public static string Key(HttpContext context)
     {
-        var address = RenderClientIpMiddleware.GetClientIp(context);
+        var address = context.Connection.RemoteIpAddress;
         if (address == null) return "unknown-network";
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) return address.ToString();

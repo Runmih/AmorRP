@@ -145,6 +145,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
     public async Task Permission_migration_preserves_existing_groups_and_enables_their_existing_owner_features()
     {
         var ct = TestContext.Current.CancellationToken;
