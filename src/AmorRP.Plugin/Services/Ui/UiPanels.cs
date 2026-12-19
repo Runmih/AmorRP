@@ -55,6 +55,18 @@ internal static class UiPanels
         if (FitsOnLine(nextWidth)) ImGui.SameLine();
     }
 
+    public static bool BeginDismissiblePopup(string id, float widthInFonts, float maxHeightInFonts)
+    {
+        if (!ImGui.IsPopupOpen(id)) return false;
+        var viewport = ImGui.GetMainViewport();
+        var font = ImGui.GetFontSize();
+        var width = Math.Min(font * widthInFonts, viewport.WorkSize.X * .9f);
+        var maxHeight = Math.Min(font * maxHeightInFonts, viewport.WorkSize.Y * .8f);
+        ImGui.SetNextWindowSizeConstraints(new(width, 0), new(width, maxHeight));
+        ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * .5f, ImGuiCond.Appearing, new(.5f));
+        return ImGui.BeginPopup(id);
+    }
+
     public static bool TintedButton(string id, Vector2 size, Vector4 color)
     {
         ImGui.PushStyleColor(ImGuiCol.Button, color);

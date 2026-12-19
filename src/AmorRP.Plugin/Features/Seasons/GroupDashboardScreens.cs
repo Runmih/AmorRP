@@ -12,6 +12,7 @@ public sealed partial class SeasonsPanel
     private GroupDetail groupDetail;
     private GroupDetail? requestedGroupDetail;
     private bool confirmMemberRemoval;
+    private bool discardProfileDraftOnDismiss;
 
     private void DrawGroupDashboard(Group group)
     {
@@ -240,16 +241,28 @@ public sealed partial class SeasonsPanel
     private void DrawGroupDetail(Group group, bool canViewBills)
     {
         const string popupId = "###GroupDetail";
+        if (discardProfileDraftOnDismiss && !ImGui.IsPopupOpen(popupId))
+        {
+            groupDraft.Load(group);
+            discardProfileDraftOnDismiss = false;
+        }
         if (requestedGroupDetail is { } requested)
         {
             requestedGroupDetail = null;
             groupDetail = requested;
-            if (requested is GroupDetail.Description or GroupDetail.Password or GroupDetail.Settings) groupDraft.Load(group);
+            discardProfileDraftOnDismiss = requested is GroupDetail.Description or GroupDetail.Password or GroupDetail.Settings;
+            if (discardProfileDraftOnDismiss) groupDraft.Load(group);
             confirmMemberRemoval = false;
             ImGui.OpenPopup(popupId);
         }
 
-        if (!ImGui.IsPopupOpen(popupId)) return;
+        var (width, maxHeight) = groupDetail switch
+        {
+            GroupDetail.Schedule => (29f, 18f),
+            GroupDetail.Treasury or GroupDetail.Billing or GroupDetail.Storage => (34f, 25f),
+            _ => (29f, 25f),
+        };
+        if (!UiPanels.BeginDismissiblePopup(popupId, width, maxHeight)) return;
         var member = groupPrivate?.Members.FirstOrDefault(item => item.CharacterId == groupStaffSelection);
         var title = groupDetail switch
         {
@@ -267,21 +280,32 @@ public sealed partial class SeasonsPanel
             GroupDetail.Storage => "Group storage",
             _ => "Discord",
         };
-        var popupWidth = Math.Min(ImGui.GetMainViewport().WorkSize.X * .9f, ImGui.GetFontSize() * 37);
-        ImGui.SetNextWindowSize(new(popupWidth, 0), ImGuiCond.Appearing);
-        if (!ImGui.BeginPopupModal(title + popupId, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        if (UiPanels.HeadingButton(title, "Close", "CloseGroupDetail"))
+        {
+            ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+            return;
+        }
         ImGui.PushItemWidth(-1);
 
         switch (groupDetail)
         {
             case GroupDetail.Description when CanGroupAction(group, GroupCapabilities.Profile):
                 DrawGroupDescriptionInput();
-                if (SaveGroupProfile(group, "Save description")) ImGui.CloseCurrentPopup();
+                if (SaveGroupProfile(group, "Save description"))
+                {
+                    discardProfileDraftOnDismiss = false;
+                    ImGui.CloseCurrentPopup();
+                }
                 break;
             case GroupDetail.Password when CanGroupAction(group, GroupCapabilities.Profile) && group.JoinMode == "password":
                 FieldLabel("New password");
                 ImGui.InputText("##GroupPassword", ref groupDraft.Password, 65, ImGuiInputTextFlags.Password);
-                if (SaveGroupProfile(group, "Save password", passwordRequired: true)) ImGui.CloseCurrentPopup();
+                if (SaveGroupProfile(group, "Save password", passwordRequired: true))
+                {
+                    discardProfileDraftOnDismiss = false;
+                    ImGui.CloseCurrentPopup();
+                }
                 break;
             case GroupDetail.Settings when OwnSelectedGroup:
                 DrawGroupSettings(group);
@@ -346,12 +370,6 @@ public sealed partial class SeasonsPanel
                 break;
         }
 
-        ImGui.Separator();
-        if (ImGui.Button("Close"))
-        {
-            if (groupDetail is GroupDetail.Description or GroupDetail.Password or GroupDetail.Settings) groupDraft.Load(group);
-            ImGui.CloseCurrentPopup();
-        }
         ImGui.PopItemWidth();
         ImGui.EndPopup();
     }

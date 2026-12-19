@@ -5,6 +5,7 @@ using AmorRP.Contracts.Groups;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Media;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using GroupProfile = AmorRP.Contracts.Groups.Group;
 
@@ -53,6 +54,8 @@ public sealed partial class SeasonsPanel
     }
     private void SelectGroup(GroupProfile row)
     {
+        discardProfileDraftOnDismiss = false;
+        groupJoinPassword = "";
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling();
         ClearGroupPrivate(); selectedGroupId = row.Id; creatingGroup = false; noticeDraftFor = null; NewGroupEvent(); groupAnnouncementTitle = groupAnnouncementMessage = ""; groupDraft.Load(row);
         groupLogos.Clear(); requestedGroupLogo = "";
@@ -60,6 +63,7 @@ public sealed partial class SeasonsPanel
     private void ClearNestedGroups()
     {
         ClearGroupCardLogos();
+        discardProfileDraftOnDismiss = false;
         pendingGroupSelection = requestedDirectoryGroup = null; pendingGroupCreation = false;
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling();
         ClearGroupPrivate(); hub = new([], []); groupJoinPassword = ""; noticeDraftFor = null;
@@ -238,6 +242,8 @@ public sealed partial class SeasonsPanel
     private void ApplyGroupChange(GroupProfile? group)
     {
         if (group != null) { SelectGroup(group); return; }
+        discardProfileDraftOnDismiss = false;
+        groupJoinPassword = "";
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling(); groupDraft.Clear();
         ClearGroupPrivate(); creatingGroup = true; selectedGroupId = null;
         groupLogos.Clear(); requestedGroupLogo = ""; noticeDraftFor = null; NewGroupEvent();
@@ -245,7 +251,15 @@ public sealed partial class SeasonsPanel
     }
     private void DrawGroupSwitchDialog()
     {
-        if (!ImGui.BeginPopupModal("Switch group and discard drafts?", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        const string popupId = "Switch group and discard drafts?";
+        if (!ImGui.IsPopupOpen(popupId))
+        {
+            pendingGroupSelection = null;
+            pendingGroupCreation = false;
+            return;
+        }
+        if (!UiPanels.BeginDismissiblePopup(popupId, 29, 14)) return;
+        DrawSectionHeading(popupId);
         Wrapped("You have unfinished group changes. Switching groups will discard those drafts.");
         if (ImGui.Button("Discard drafts and switch"))
         {
@@ -253,7 +267,8 @@ public sealed partial class SeasonsPanel
             if (pendingGroupCreation || target != null) ApplyGroupChange(target);
             pendingGroupSelection = null; pendingGroupCreation = false; ImGui.CloseCurrentPopup();
         }
-        ImGui.SameLine(); if (ImGui.Button("Keep editing"))
+        ContinueGroupButtons("Keep editing");
+        if (ImGui.Button("Keep editing"))
         { pendingGroupSelection = null; pendingGroupCreation = false; ImGui.CloseCurrentPopup(); }
         ImGui.EndPopup();
     }

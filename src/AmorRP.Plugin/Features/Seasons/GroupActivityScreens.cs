@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Announcements;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -15,6 +16,7 @@ public sealed partial class SeasonsPanel
     private int groupPrivateReadVersion;
     private string? requestedRosterCursor;
     private int eventEditVersion;
+    private bool groupEventEditorOpen;
     private string groupJoinPassword = "";
     private string noticeTitle = "", noticeMessage = "", noticeReward = "";
     private Guid? noticeDraftFor;
@@ -110,8 +112,11 @@ public sealed partial class SeasonsPanel
             else Mutate("POST", GroupPath(group) + "/join", new GroupJoin());
         }
         ImGui.EndDisabled();
-        if (!ImGui.BeginPopupModal("Group password", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        if (!ImGui.IsPopupOpen("Group password")) { groupJoinPassword = ""; return; }
+        if (!UiPanels.BeginDismissiblePopup("Group password", 24, 14)) return;
+        DrawSectionHeading("Group password");
         Wrapped("Password for " + group.Name);
+        ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##JoinGroupPassword", ref groupJoinPassword, 65, ImGuiInputTextFlags.Password);
         ImGui.BeginDisabled(groupJoinPassword.Length == 0);
         if (ActionButton("Join"))
@@ -150,11 +155,24 @@ public sealed partial class SeasonsPanel
     }
     private static bool EventTime(string text, out DateTimeOffset value) => DateTimeOffset.TryParseExact(text, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out value);
     private void NewGroupEvent()
-    { eventEditId = null; eventEditVersion = 0; eventTitle = eventDescription = eventLocation = ""; eventStart = DateTimeOffset.UtcNow.AddHours(1).ToString("yyyy-MM-dd HH:mm"); eventEnd = DateTimeOffset.UtcNow.AddHours(2).ToString("yyyy-MM-dd HH:mm"); }
-    private void DrawGroupEvents(AmorRP.Contracts.Groups.Group group, bool management = true)
+    {
+        groupEventEditorOpen = false;
+        eventEditId = null;
+        eventEditVersion = 0;
+        eventTitle = eventDescription = eventLocation = "";
+        eventStart = DateTimeOffset.UtcNow.AddHours(1).ToString("yyyy-MM-dd HH:mm");
+        eventEnd = DateTimeOffset.UtcNow.AddHours(2).ToString("yyyy-MM-dd HH:mm");
+    }
+    private void DrawGroupEvents(Group group)
     {
         DrawRefreshState(hubRefresh, "Group events");
-        var canManage = management && CanGroupAction(group, GroupCapabilities.Events);
+        var canManage = CanGroupAction(group, GroupCapabilities.Events);
+        var revealEditor = canManage && ImGui.Button("New event");
+        if (revealEditor)
+        {
+            NewGroupEvent();
+            groupEventEditorOpen = true;
+        }
         if (ImGui.BeginTable("GroupEventRows", canManage ? 2 : 1, ListRows))
         {
             ImGui.TableSetupColumn("Event", ImGuiTableColumnFlags.WidthStretch);
@@ -170,6 +188,8 @@ public sealed partial class SeasonsPanel
                     ImGui.TableNextColumn();
                     if (RowAction(FontAwesomeIcon.Edit, "Edit event", mutation: false))
                     {
+                        groupEventEditorOpen = true;
+                        revealEditor = true;
                         eventEditId = item.Id; eventEditVersion = item.Version;
                         eventTitle = item.Title; eventDescription = item.Description; eventLocation = item.Location;
                         eventStart = item.StartsAt.ToString("yyyy-MM-dd HH:mm"); eventEnd = item.EndsAt.ToString("yyyy-MM-dd HH:mm");
@@ -182,10 +202,10 @@ public sealed partial class SeasonsPanel
             }
             ImGui.EndTable();
         }
-        if (!management || !CanGroupAction(group, GroupCapabilities.Events)) return;
-        if (ImGui.Button("New event")) NewGroupEvent();
-        if (eventStart.Length == 0) NewGroupEvent();
-        ImGui.Separator(); FieldLabel("Event title"); LimitedInput("##EventTitle", ref eventTitle, 40);
+        if (!canManage || !groupEventEditorOpen) return;
+        DrawSectionHeading(eventEditId == null ? "New event" : "Edit event");
+        if (revealEditor) ImGui.SetScrollHereY(0);
+        FieldLabel("Event title"); LimitedInput("##EventTitle", ref eventTitle, 40);
         FieldLabel("Description"); WrappedInput("##EventDescription", ref eventDescription, 8192, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3), maximumCharacters: 100);
         FieldLabel("Location"); LimitedInput("##EventLocation", ref eventLocation, 100);
         FieldLabel("Starts · Server Time / UTC · YYYY-MM-DD HH:MM"); LimitedInput("##EventStart", ref eventStart, 16);
@@ -197,6 +217,8 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(!valid || string.IsNullOrWhiteSpace(eventTitle) || string.IsNullOrWhiteSpace(eventDescription) || string.IsNullOrWhiteSpace(eventLocation));
         if (ActionButton(eventEditId == null ? "Schedule event" : "Save event")) Mutate(eventEditId == null ? "POST" : "PUT", GroupPath(group) + "/events" + (eventEditId == null ? "" : "/" + eventEditId), new EventWrite(eventTitle, eventDescription, eventLocation, start, finish), eventEditId.HasValue ? ETag("group-event", eventEditId.Value, eventEditVersion) : null);
         ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel##GroupEventEditor")) NewGroupEvent();
     }
     private static void DrawEvent(GroupEvent item)
     {

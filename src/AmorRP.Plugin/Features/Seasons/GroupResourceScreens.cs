@@ -18,6 +18,7 @@ public sealed partial class SeasonsPanel
     private Guid? resourceGroup, stockSelection, depositSelection, shiftAssignee;
     private GroupStock[] groupStock = [];
     private GroupShift[] groupShifts = [];
+    private bool groupShiftEditorOpen;
     private int depositAmount = 1, withdrawAmount = 1;
     private string shiftStart = "", shiftEnd = "";
 
@@ -32,6 +33,7 @@ public sealed partial class SeasonsPanel
         groupShiftsRefresh.Reset();
         groupStock = [];
         groupShifts = [];
+        groupShiftEditorOpen = false;
         depositSelection = stockSelection = shiftAssignee = null;
         depositAmount = withdrawAmount = 1;
         shiftStart = DateTimeOffset.UtcNow.AddHours(1).ToString("yyyy-MM-dd HH:mm");
@@ -130,6 +132,8 @@ public sealed partial class SeasonsPanel
             ct => client.GetAsync<GroupShifts>(uri, path, token, ct));
         DrawRefreshState(groupShiftsRefresh, "Staff schedule");
         var owner = group.OwnerCharacterId == session.Character.Id;
+        var revealEditor = owner && ImGui.Button("New shift");
+        if (revealEditor) groupShiftEditorOpen = true;
         if (ImGui.BeginTable("ShiftRows", owner ? 2 : 1, ListRows))
         {
             ImGui.TableSetupColumn("Shift", ImGuiTableColumnFlags.WidthStretch);
@@ -152,11 +156,14 @@ public sealed partial class SeasonsPanel
             ImGui.EndTable();
         }
         if (groupShiftsRefresh.HasLoaded && !groupShifts.Any(x => x.End > now)) ImGui.TextDisabled("No upcoming shifts.");
-        if (!owner) return;
+        if (!owner || !groupShiftEditorOpen) return;
+        DrawSectionHeading("New shift");
+        if (revealEditor) ImGui.SetScrollHereY(0);
         LoadGroupPrivate(group);
         var staff = groupPrivate?.Members.Where(x => x.IsOwner || x.Capabilities?.Contains(GroupCapabilities.Billing) == true).ToArray() ?? [];
         var assignee = staff.FirstOrDefault(x => x.CharacterId == shiftAssignee);
-        if (ImGui.BeginCombo("Staff member", assignee?.Name ?? "Choose a staff member"))
+        FieldLabel("Staff member");
+        if (ImGui.BeginCombo("###Staff member", assignee?.Name ?? "Choose a staff member"))
         {
             foreach (var member in staff)
                 if (ImGui.Selectable(member.Name + "###shift" + member.CharacterId, member.CharacterId == shiftAssignee))
@@ -164,13 +171,17 @@ public sealed partial class SeasonsPanel
             ImGui.EndCombo();
         }
         if (groupPrivate?.NextCursor != null && ActionButton("More staff", mutation: false)) LoadGroupPrivate(group, more: true);
-        ImGui.InputText("Start (UTC, YYYY-MM-DD HH:MM)", ref shiftStart, 32);
-        ImGui.InputText("End (UTC, YYYY-MM-DD HH:MM)", ref shiftEnd, 32);
+        FieldLabel("Start (UTC, YYYY-MM-DD HH:MM)");
+        ImGui.InputText("###Start (UTC, YYYY-MM-DD HH:MM)", ref shiftStart, 32);
+        FieldLabel("End (UTC, YYYY-MM-DD HH:MM)");
+        ImGui.InputText("###End (UTC, YYYY-MM-DD HH:MM)", ref shiftEnd, 32);
         var hasStart = EventTime(shiftStart, out var start);
         var hasEnd = EventTime(shiftEnd, out var end);
         ImGui.BeginDisabled(assignee == null || !hasStart || !hasEnd || end <= start);
         if (ActionButton("Schedule shift") && assignee != null)
             Mutate("POST", path, new GroupShiftCreate(assignee.CharacterId, start, end));
         ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel##GroupShiftEditor")) groupShiftEditorOpen = false;
     }
 }
