@@ -92,7 +92,16 @@ public sealed partial class FoundationTests
         Assert.Single(secondPage.Members); Assert.Null(secondPage.NextCursor);
         Assert.NotEqual(firstPage.Members[0].CharacterId, secondPage.Members[0].CharacterId);
         for (var i = 0; i < 5; i++) await GroupAction(creator, HttpMethod.Post, path + "/announcements", new AnnouncementWrite("Update " + i, "Private message " + i));
-        Assert.Equal(5, (await peer.GetFromJsonAsync<GroupPrivate>(path + "/private", ct))!.Announcements.Length);
+        var recent = (await peer.GetFromJsonAsync<GroupPrivate>(path + "/private", ct))!;
+        Assert.Equal(5, recent.Announcements.Length);
+        Assert.True(recent.HasOlderAnnouncements);
+        var archivePath = path + "/announcements?before=" + recent.Announcements.Last().Id;
+        var archive = (await peer.GetFromJsonAsync<GroupAnnouncementPage>(archivePath, ct))!;
+        var older = Assert.Single(archive.Items);
+        Assert.DoesNotContain(recent.Announcements, post => post.Id == older.Id);
+        Assert.False(archive.HasMore);
+        using var archiveDenied = await owner.GetAsync(archivePath, ct);
+        Assert.Equal(HttpStatusCode.Forbidden, archiveDenied.StatusCode);
 
         await GroupAction(creator, HttpMethod.Put, path + "/notice", new NoticeWrite("Help wanted", "Escort requested", "10 coins"));
         var hub = (await owner.GetFromJsonAsync<GroupHub>($"/api/v2/seasons/{c.Id}/group-hub", ct))!;

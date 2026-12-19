@@ -17,6 +17,8 @@ public sealed partial class SeasonsPanel
 
     private static string GroupActionLabel(string action) => action switch
     {
+        GroupCapabilities.Profile => "Edit description and password",
+        GroupCapabilities.RemoveMembers => "Remove group members",
         GroupCapabilities.Announcements => "Group announcements",
         GroupCapabilities.Notice => "Noticeboard post",
         GroupCapabilities.Events => "Group events",
@@ -56,8 +58,6 @@ public sealed partial class SeasonsPanel
     private void DrawGroupMemberPermissions(GroupProfile group, GroupMember selectedMember)
     {
         if (selectedMember.Etag == null) return;
-        ImGui.Separator();
-        FieldLabel(selectedMember.Name);
         if (selectedMember.ClockedInAt is { } clockedIn)
         {
             Wrapped($"Clocked in since {clockedIn.LocalDateTime:g}");
@@ -82,11 +82,11 @@ public sealed partial class SeasonsPanel
         }
         var stale = groupStaffDraft.ETag != selectedMember.Etag
             || groupStaffDraft.Actions.Any(x => !GroupCapabilities.Enabled(group.EnabledFeatures ?? [], x));
-        if (stale) Wrapped("Staff permissions changed. Reload before saving.");
+        if (stale) Wrapped("Member permissions changed. Reload before saving.");
         ImGui.BeginDisabled(stale || (!groupStaffDraft.IsDirty && staffCommission == selectedMember.CommissionPercent));
-        if (ActionButton("Save staff permissions")) Mutate("PUT", GroupPath(group) + "/members/" + selectedMember.CharacterId + "/capabilities", new GroupStaffEdit(groupStaffDraft.Actions.Order().ToArray(), staffCommission, true), groupStaffDraft.ETag);
+        if (ActionButton("Save permissions")) Mutate("PUT", GroupPath(group) + "/members/" + selectedMember.CharacterId + "/capabilities", new GroupStaffEdit(groupStaffDraft.Actions.Order().ToArray(), staffCommission, true), groupStaffDraft.ETag);
         ImGui.EndDisabled(); ImGui.SameLine();
-        if (ImGui.Button("Reload staff permissions"))
+        if (ImGui.Button("Reload permissions"))
         {
             groupStaffDraft.Load(key, selectedMember.Etag, selectedMember.Capabilities ?? []);
             staffCommission = selectedMember.CommissionPercent;

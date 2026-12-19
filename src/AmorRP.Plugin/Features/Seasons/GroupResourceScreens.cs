@@ -163,7 +163,7 @@ public sealed partial class SeasonsPanel
                     shiftAssignee = member.CharacterId;
             ImGui.EndCombo();
         }
-        if (groupPrivate?.NextCursor != null && ActionButton("More staff", mutation: false)) LoadGroupPrivate(group, true, true);
+        if (groupPrivate?.NextCursor != null && ActionButton("More staff", mutation: false)) LoadGroupPrivate(group, more: true);
         ImGui.InputText("Start (UTC, YYYY-MM-DD HH:MM)", ref shiftStart, 32);
         ImGui.InputText("End (UTC, YYYY-MM-DD HH:MM)", ref shiftEnd, 32);
         var hasStart = EventTime(shiftStart, out var start);

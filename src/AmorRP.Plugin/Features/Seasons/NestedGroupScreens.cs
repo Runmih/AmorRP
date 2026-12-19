@@ -37,15 +37,24 @@ public sealed partial class SeasonsPanel
     }
     private void AcceptCommunityGroups(GroupProfile[] rows)
     {
+        var previous = SelectedGroup;
         communityGroups = rows;
         if (!creatingGroup && SelectedGroup == null && rows.FirstOrDefault() is { } first) SelectGroup(first);
         else if (!creatingGroup && SelectedGroup is { } current)
+        {
+            if (previous != null && (previous.IsMember != current.IsMember || previous.OwnerCharacterId != current.OwnerCharacterId
+                || !(previous.MyCapabilities ?? []).SequenceEqual(current.MyCapabilities ?? [])
+                || !(previous.EnabledFeatures ?? []).SequenceEqual(current.EnabledFeatures ?? [])))
+            {
+                ClearGroupPrivate(); ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling();
+            }
             groupDraft.Refresh(current);
+        }
     }
     private void SelectGroup(GroupProfile row)
     {
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling();
-        groupPrivate = null; privateRequestedFor = null; selectedGroupId = row.Id; creatingGroup = false; noticeDraftFor = null; NewGroupEvent(); groupAnnouncementTitle = groupAnnouncementMessage = ""; groupDraft.Load(row);
+        ClearGroupPrivate(); selectedGroupId = row.Id; creatingGroup = false; noticeDraftFor = null; NewGroupEvent(); groupAnnouncementTitle = groupAnnouncementMessage = ""; groupDraft.Load(row);
         groupLogos.Clear(); requestedGroupLogo = "";
     }
     private void ClearNestedGroups()
@@ -53,7 +62,7 @@ public sealed partial class SeasonsPanel
         ClearGroupCardLogos();
         pendingGroupSelection = requestedDirectoryGroup = null; pendingGroupCreation = false;
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling();
-        groupPrivate = null; privateRequestedFor = null; hub = new([], []); groupJoinPassword = ""; noticeDraftFor = null;
+        ClearGroupPrivate(); hub = new([], []); groupJoinPassword = ""; noticeDraftFor = null;
         SetResourceGroup(null);
         communityGroups = []; selectedGroupId = null; creatingGroup = false;
         groupSearch = ""; favoriteGroupsOnly = false;
@@ -66,7 +75,7 @@ public sealed partial class SeasonsPanel
         groupLogos.Draw();
         var canCreateHere = !administration && CanCreateGroups;
         var createRequested = canCreateHere && ImGui.Button("New group");
-        var narrow = ImGui.GetContentRegionAvail().X < ImGui.GetFontSize() * 38;
+        var narrow = ImGui.GetContentRegionAvail().X < ImGui.GetFontSize() * 31;
         if (!ImGui.BeginTable("CommunityGroupsLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Groups", ImGuiTableColumnFlags.WidthStretch, .32f);
         if (!narrow) ImGui.TableSetupColumn("Profile", ImGuiTableColumnFlags.WidthStretch, .68f);
@@ -94,52 +103,51 @@ public sealed partial class SeasonsPanel
         var current = SelectedGroup;
         if (!administration && current != null && !MatchesGroupFilter(current)) current = null;
         if (creatingGroup && canCreateHere)
-            DrawGroupSections(null);
+            DrawGroupSettings(null);
         else if (current == null)
             Wrapped(canCreateHere ? "Select a group, or choose New group to create one." : "Select a group to read its profile.");
         else if (administration)
         {
-            DrawGroupProfile(current, editable: false);
+            DrawNestedGroupLogo(current, editable: false);
+            Wrapped(current.Name);
+            Wrapped(current.Description);
             ImGui.Separator();
             if (Owner) DrawGroupFeatures(current);
             if (CanManageGroups) DrawGroupDelete(current);
         }
-        else DrawGroupSections(current);
+        else DrawGroupDashboard(current);
         ImGui.PopItemWidth(); ImGui.EndChild(); ImGui.EndTable();
     }
 
-    private void DrawGroupMain(GroupProfile? group)
+    private void DrawGroupSettings(GroupProfile? group)
     {
-        DrawGroupProfile(group, editable: group == null || OwnSelectedGroup);
-        if (group == null) return;
-
-        ImGui.Separator();
-        DrawTrust(group);
-        if (OwnSelectedGroup) DrawGroupDelete(group);
-    }
-
-    private void DrawGroupProfile(GroupProfile? group, bool editable)
-    {
-        if (group != null) DrawNestedGroupLogo(group, editable);
-        if (!editable)
-        {
-            if (group != null)
-            {
-                Wrapped(group.Name);
-                Wrapped(group.Description.Length == 0 ? "No group description yet." : group.Description);
-            }
-            return;
-        }
-
         FieldLabel("Group name"); LimitedInput("##NestedGroupName", ref groupDraft.Name, 80, countCodeUnits: true);
-        FieldLabel("Description"); WrappedInput("##NestedGroupDescription", ref groupDraft.Description, 8192, new(-1, ImGui.GetTextLineHeightWithSpacing() * 5), maximumCharacters: 300);
-        ImGui.TextDisabled($"{PlainText.Characters(groupDraft.Description)}/300");
-        FieldLabel("Joining"); ImGui.Combo("##GroupJoinMode", ref groupDraft.JoinMode, ["Open", "Closed", "Password protected"], 3);
-        if (groupDraft.JoinMode == 2)
+        if (group == null) DrawGroupDescriptionInput();
+        FieldLabel("Joining");
+        if (ImGui.Combo("##GroupJoinMode", ref groupDraft.JoinMode, ["Open", "Closed", "Password protected"], 3) && groupDraft.JoinMode != 2)
+            groupDraft.Password = "";
+        if (groupDraft.JoinMode == 2 && group?.JoinMode != "password")
         {
-            FieldLabel(group?.JoinMode == "password" ? "New password (leave blank to keep current)" : "Password");
+            FieldLabel("Password");
             ImGui.InputText("##GroupPassword", ref groupDraft.Password, 65, ImGuiInputTextFlags.Password);
         }
+        SaveGroupProfile(group, group == null ? "Create group" : "Save group", passwordRequired: groupDraft.JoinMode == 2 && group?.JoinMode != "password");
+        if (group == null && ImGui.Button("Cancel"))
+        {
+            creatingGroup = false;
+            if (communityGroups.FirstOrDefault() is { } first) SelectGroup(first);
+        }
+    }
+
+    private void DrawGroupDescriptionInput()
+    {
+        FieldLabel("Description");
+        WrappedInput("##NestedGroupDescription", ref groupDraft.Description, 8192, new(-1, ImGui.GetTextLineHeightWithSpacing() * 5), maximumCharacters: 300);
+        ImGui.TextDisabled($"{PlainText.Characters(groupDraft.Description)}/300");
+    }
+
+    private bool SaveGroupProfile(GroupProfile? group, string label, bool passwordRequired = false)
+    {
         var error = PlainText.Error(groupDraft.Name, 80, required: true) ?? PlainText.Error(groupDraft.Description, 300, multiline: true, required: false);
         var conflict = group != null && groupDraft.ETag != group.Etag;
         if (error != null) Wrapped(error);
@@ -148,18 +156,15 @@ public sealed partial class SeasonsPanel
             Wrapped("This group changed elsewhere. Reload its profile before saving.");
             if (ImGui.Button("Reload group")) groupDraft.Load(group!);
         }
-        ImGui.BeginDisabled(error != null || conflict || group != null && !groupDraft.IsDirty);
-        if (ActionButton(group == null ? "Create group" : "Save group"))
+        ImGui.BeginDisabled(error != null || conflict || group != null && !groupDraft.IsDirty || passwordRequired && groupDraft.Password.Length == 0);
+        var saveRequested = ActionButton(label);
+        if (saveRequested)
         {
             var path = group == null ? $"api/v2/seasons/{community!.Id}/groups" : GroupPath(group);
             Mutate(group == null ? "POST" : "PATCH", path, groupDraft.Request(), groupDraft.ETag);
         }
         ImGui.EndDisabled();
-        if (group == null && ImGui.Button("Cancel"))
-        {
-            creatingGroup = false;
-            if (communityGroups.FirstOrDefault() is { } first) SelectGroup(first);
-        }
+        return saveRequested;
     }
 
     private void DrawGroupDelete(GroupProfile group)
@@ -168,7 +173,7 @@ public sealed partial class SeasonsPanel
         if (ShiftMemberButton("Delete group")) Mutate("DELETE", GroupPath(group), null, group.Etag);
     }
 
-    private void DrawNestedGroupLogo(GroupProfile current, bool editable)
+    private void DrawNestedGroupLogo(GroupProfile current, bool editable, float sizeInFonts = 7)
     {
         var communityId = community!.Id; var imageKey = $"{origin}|{session!.Character.Id}|{communityId}|{current.Id}|{current.LogoAssetId}|{current.LogoVersion}";
         if (requestedGroupLogo != imageKey && connectionError.Length == 0)
@@ -184,11 +189,13 @@ public sealed partial class SeasonsPanel
                 }, "Loading group logo…");
             }
         }
-        var size = new Vector2(ImGui.GetFontSize() * 7); var position = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetFontSize() * sizeInFonts); var position = ImGui.GetCursorScreenPos();
         ImGui.BeginDisabled(!editable || !OwnSelectedGroup || WriteBlocked);
-        var clicked = groupLogos.HasImage ? ImGui.InvisibleButton("##NestedGroupLogo", size) : ImGui.Button(editable && OwnSelectedGroup ? "Add logo" : "Group logo", size);
+        var clicked = groupLogos.HasImage ? ImGui.InvisibleButton("##NestedGroupLogo", size) : ImGui.Button("Logo###NestedGroupLogo", size);
         if (groupLogos.HasImage) groupLogos.DrawInBox(position, size);
         ImGui.EndDisabled();
+        if (editable && OwnSelectedGroup && ImGui.IsItemHovered())
+            ImGui.SetTooltip(groupLogos.HasImage ? "Change group logo" : "Add group logo");
         if (editable && OwnSelectedGroup && ImGui.BeginPopupContextItem("NestedGroupLogoActions"))
         {
             ImGui.BeginDisabled(WriteBlocked || current.LogoAssetId == null);
@@ -212,7 +219,7 @@ public sealed partial class SeasonsPanel
     private bool HasGroupDrafts()
     {
         var notice = hub.Notices.FirstOrDefault(x => x.GroupId == selectedGroupId);
-        return ((creatingGroup || OwnSelectedGroup) && groupDraft.IsDirty) || groupStaffDraft.IsDirty || groupFeaturesDraft.IsDirty
+        return ((creatingGroup || SelectedGroup is { } group && CanGroupAction(group, GroupCapabilities.Profile)) && groupDraft.IsDirty) || groupStaffDraft.IsDirty || groupFeaturesDraft.IsDirty
             || (groupBillingSettings != null && GroupBillingDirty)
             || groupAnnouncementTitle.Length > 0 || groupAnnouncementMessage.Length > 0 || billingAmount.Length > 0 || billingService.Length > 0
             || treasuryAmount.Length > 0 || treasuryNote.Length > 0 || eventEditId.HasValue || eventTitle.Length > 0 || eventDescription.Length > 0 || eventLocation.Length > 0
@@ -232,7 +239,7 @@ public sealed partial class SeasonsPanel
     {
         if (group != null) { SelectGroup(group); return; }
         ClearGroupPermissions(); ClearTreasury(); ClearGroupBilling(); groupDraft.Clear();
-        groupPrivate = null; privateRequestedFor = null; creatingGroup = true; selectedGroupId = null;
+        ClearGroupPrivate(); creatingGroup = true; selectedGroupId = null;
         groupLogos.Clear(); requestedGroupLogo = ""; noticeDraftFor = null; NewGroupEvent();
         groupAnnouncementTitle = groupAnnouncementMessage = "";
     }
@@ -252,8 +259,14 @@ public sealed partial class SeasonsPanel
     }
     private void ApplyGroupActivitySuccess(CommandRequest request)
     {
-        if (request.Operation.Kind == CommandKind.EditGroupStaff) groupStaffDraft.Clear();
-        groupPrivate = null; privateRequestedFor = null; groupJoinPassword = "";
+        if (request.Operation.Kind is CommandKind.EditGroupStaff or CommandKind.RemoveGroupMember) groupStaffDraft.Clear();
+        ClearGroupPrivate(); groupJoinPassword = "";
+        var joining = request.Operation.Kind == CommandKind.JoinGroup;
+        if (request.Operation.Kind is CommandKind.JoinGroup or CommandKind.LeaveGroup
+            && request.TargetGroupId() is { } groupId)
+            communityGroups = communityGroups.Select(group => group.Id == groupId
+                ? group with { IsMember = joining, MyCapabilities = [] }
+                : group).ToArray();
         switch (request.Operation.Kind)
         {
             case CommandKind.SaveGroupNotice:
@@ -272,14 +285,14 @@ public sealed partial class SeasonsPanel
             communityGroups = communityGroups.Select(x => x.Id == row.Id ? row : x).ToArray();
             if (request.Operation.Kind == CommandKind.EditGroupFeatures) groupFeaturesDraft.Load(row.Id.ToString(), row.Etag, row.EnabledFeatures ?? []);
             else groupFeaturesDraft.Refresh(row.Id.ToString(), row.Etag, row.EnabledFeatures ?? []);
-            groupPrivate = null; privateRequestedFor = null; return;
+            ClearGroupPrivate(); return;
         }
         var deleted = request.Operation.Kind == CommandKind.DeleteGroup;
         communityGroups = communityGroups.Where(x => x.Id != row.Id).Concat(deleted ? [] : new[] { row }).ToArray();
         if (deleted) { selectedGroupId = null; if (communityGroups.FirstOrDefault() is { } next) SelectGroup(next); }
         else
         {
-            groupPrivate = null; privateRequestedFor = null; selectedGroupId = row.Id; creatingGroup = false;
+            ClearGroupPrivate(); selectedGroupId = row.Id; creatingGroup = false;
             if (request.Operation.Kind is CommandKind.SetGroupLogo or CommandKind.RemoveGroupLogo) groupDraft.AcceptLogoVersion(row.Etag);
             else groupDraft.Load(row);
         }

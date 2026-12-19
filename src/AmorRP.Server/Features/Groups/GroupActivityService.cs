@@ -49,7 +49,8 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
     public async Task<IResult> PrivateAsync(HttpContext h, Guid communityId, Guid groupId, CancellationToken ct)
     {
         var (actor, group) = await RequireAsync(h, communityId, groupId, ct);
-        ApiFault.Require(await db.GroupMemberships.AnyAsync(x => x.CommunityId == communityId && x.GroupId == groupId && x.CharacterId == actor, ct), 403, "group_membership_required", "Join this group to view its members and announcements.");
+        var viewer = await GroupAuthorization.MemberAsync(db, group, actor, ct);
+        var canRemove = GroupAuthorization.Effective(group, actor, viewer).Contains(GroupCapabilities.RemoveMembers);
         var scope = $"group-members:{communityId}:{groupId}:{actor}"; var (limit, after) = pages.Read(h, scope);
         var rows = await (from gm in db.GroupMemberships.AsNoTracking()
             join m in db.Memberships on new { gm.CommunityId, gm.CharacterId } equals new { m.CommunityId, m.CharacterId }
@@ -59,13 +60,39 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
         var members = rows.Select(x => new GroupMember(x.Membership.CharacterId, x.DisplayName, x.HomeWorldName,
             x.Membership.CharacterId == group.OwnerCharacterId,
             actor == group.OwnerCharacterId ? x.Membership.Capabilities : null,
-            actor == group.OwnerCharacterId ? GroupAuthorization.ETag(x.Membership) : null,
+            canRemove ? GroupAuthorization.ETag(x.Membership) : null,
             actor == group.OwnerCharacterId || actor == x.Membership.CharacterId ? x.Membership.ClockedInAt : null,
             actor == group.OwnerCharacterId || actor == x.Membership.CharacterId ? x.Membership.CommissionPercent : null)).ToArray();
-        var posts = await db.GroupAnnouncements.AsNoTracking().Where(x => x.CommunityId == communityId && x.GroupId == groupId).OrderByDescending(x => x.PublishedAt).ThenByDescending(x => x.Id).Take(5)
-            .Select(x => new GroupAnnouncement(x.Id, x.Title, x.Message, x.PublishedAt)).ToArrayAsync(ct);
+        const int previewCount = 5;
+        var posts = await ReadAnnouncementsAsync(communityId, groupId, null, previewCount, ct);
         h.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new GroupPrivate(members.Take(limit).ToArray(), posts, members.Length > limit ? pages.Write(members[limit - 1].CharacterId, scope) : null));
+        return Results.Json(new GroupPrivate(members.Take(limit).ToArray(), posts.Items,
+            members.Length > limit ? pages.Write(members[limit - 1].CharacterId, scope) : null, posts.HasMore));
+    }
+
+    public async Task<IResult> OlderAnnouncementsAsync(HttpContext h, Guid communityId, Guid groupId, Guid before, CancellationToken ct)
+    {
+        var (actor, group) = await RequireAsync(h, communityId, groupId, ct);
+        await GroupAuthorization.MemberAsync(db, group, actor, ct);
+        var anchor = await db.GroupAnnouncements.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.CommunityId == communityId && x.GroupId == groupId && x.Id == before, ct);
+        ApiFault.Require(anchor != null, 404, "not_found", "That announcement could not be found in this group.");
+        h.Response.Headers.CacheControl = "no-store";
+        return Results.Json(await ReadAnnouncementsAsync(communityId, groupId, anchor, 20, ct));
+    }
+
+    private async Task<GroupAnnouncementPage> ReadAnnouncementsAsync(Guid communityId, Guid groupId, GroupAnnouncementRow? before, int limit, CancellationToken ct)
+    {
+        var query = db.GroupAnnouncements.AsNoTracking().Where(row => row.CommunityId == communityId && row.GroupId == groupId);
+        if (before != null)
+        {
+            var publishedAt = before.PublishedAt;
+            var id = before.Id;
+            query = query.Where(row => row.PublishedAt < publishedAt || row.PublishedAt == publishedAt && row.Id.CompareTo(id) < 0);
+        }
+        var items = await query.OrderByDescending(row => row.PublishedAt).ThenByDescending(row => row.Id).Take(limit + 1)
+            .Select(row => new GroupAnnouncement(row.Id, row.Title, row.Message, row.PublishedAt)).ToArrayAsync(ct);
+        return new(items.Take(limit).ToArray(), items.Length > limit);
     }
     public Task<IResult> JoinAsync(HttpContext h, Guid communityId, Guid groupId, GroupJoin body, CancellationToken ct) =>
         ExecuteAsync(h, communityId, groupId, "join", body, null, async (actor, group) =>
@@ -94,6 +121,17 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
             if (!enabled) { if (current != null) db.GroupFavorites.Remove(current); }
             else if (current == null) db.GroupFavorites.Add(new() { CommunityId = communityId, GroupId = groupId, CharacterId = actor });
         }, ct);
+
+    public Task<IResult> RemoveMemberAsync(HttpContext h, Guid communityId, Guid groupId, Guid characterId, CancellationToken ct) =>
+        ExecuteAsync(h, communityId, groupId, "member.remove", null, GroupCapabilities.RemoveMembers, async (actor, group) =>
+        {
+            ApiFault.Require(characterId != group.OwnerCharacterId && characterId != actor, 409, "group_member_protected", "You cannot remove yourself or the group owner.");
+            var target = await db.GroupMemberships.SingleOrDefaultAsync(x => x.CommunityId == communityId
+                && x.GroupId == groupId && x.CharacterId == characterId, ct);
+            ApiFault.Require(target != null, 404, "not_found", "This character is no longer in the group.");
+            CommandStore.Match(h, GroupAuthorization.ETag(target!));
+            db.GroupMemberships.Remove(target!);
+        }, ct, subject: characterId);
 
     public Task<IResult> NoticeAsync(HttpContext h, Guid communityId, Guid groupId, NoticeWrite? body, CancellationToken ct) =>
         ExecuteAsync(h, communityId, groupId, "notice", body, GroupCapabilities.Notice, async (actor, group) =>
@@ -136,7 +174,7 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
     // The envelope owns authorization, locking and durable receipts. Each
     // public handler supplies a typed action; the body is only hashed/stored here.
     private async Task<IResult> ExecuteAsync(HttpContext h, Guid communityId, Guid groupId, string kind,
-        object? body, string? capability, Func<Guid, GroupRow, Task> change, CancellationToken ct)
+        object? body, string? capability, Func<Guid, GroupRow, Task> change, CancellationToken ct, Guid? subject = null)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -148,7 +186,8 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
         if (replay != null) return commands.Replay(replay);
         await change(actor, group);
         var op = commands.New(h, scope, body, actor, communityId, "group." + kind);
-        op.Summary = "Group " + kind + " updated.";
+        op.SubjectCharacterId = subject;
+        op.Summary = subject.HasValue ? "Group member removed." : "Group " + kind + " updated.";
         var result = await commands.SaveAsync(h, op, new Receipt(op.Id), ct);
         await tx.CommitAsync(ct); return result;
     }

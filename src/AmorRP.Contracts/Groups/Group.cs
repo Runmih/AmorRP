@@ -12,6 +12,7 @@ public sealed record GroupAnnouncement(Guid Id, string Title, string Message, Da
 public sealed record AnnouncementWrite(string Title, string Message);
 public sealed record GroupMember(Guid CharacterId, string Name, string World, bool IsOwner, string[]? Capabilities = null, string? Etag = null,
     DateTimeOffset? ClockedInAt = null, int? CommissionPercent = null);
-public sealed record GroupPrivate(GroupMember[] Members, GroupAnnouncement[] Announcements, string? NextCursor = null);
+public sealed record GroupPrivate(GroupMember[] Members, GroupAnnouncement[] Announcements, string? NextCursor = null, bool HasOlderAnnouncements = false);
+public sealed record GroupAnnouncementPage(GroupAnnouncement[] Items, bool HasMore);
 public sealed record GroupHub(GroupNotice[] Notices, GroupEvent[] Events);
 public sealed record FavoriteEvents(GroupEvent[] Items);

@@ -75,8 +75,16 @@ public sealed partial class GroupService(AmorDbContext db, SessionAccess session
         }
         else {
             row = await RequireAsync(communityId, groupId.Value, ct);
-            if (body == null && row.OwnerCharacterId != actor) SeasonAccess.Action(community, member, "groups.manage");
-            else GroupActivityService.Owner(row, actor);
+            if (row.OwnerCharacterId != actor)
+            {
+                if (body == null) SeasonAccess.Action(community, member, "groups.manage");
+                else
+                {
+                    await GroupAuthorization.ActionAsync(db, row, actor, GroupCapabilities.Profile, ct);
+                    ApiFault.Require(body.Name == row.Name && body.JoinMode == row.JoinMode && (body.Password == null || row.JoinMode == "password"),
+                        403, "group_owner_required", "Only the group owner can change the name or joining mode.");
+                }
+            }
             CommandStore.Match(h, View(row).Etag);
         }
         var deleting = body == null;

@@ -85,7 +85,7 @@ public sealed partial class SeasonsPanel
         nextTradePoll = nextInboxPoll = default;
         billingGroupRequested = treasuryRequestedFor = balanceRequestedFor = memberInventoryRequestedFor = null;
         billPayments.Clear();
-        if (community != null && SelectedGroup is { IsMember: true } group) LoadGroupPrivate(group, true);
+        ClearGroupPrivate();
     }
 
     private void TickFeatureRefreshes()

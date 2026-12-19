@@ -36,7 +36,7 @@ public sealed partial class FoundationTests
         var group = await Command<GroupProfile>(owner, HttpMethod.Post, $"/api/v2/seasons/{community.Id}/groups", new GroupWrite("Delegated", ""));
         var path = $"/api/v2/seasons/{community.Id}/groups/{group.Id}";
         Assert.Equal(GroupCapabilities.DefaultFeatures.Order(), group.EnabledFeatures!.Order());
-        Assert.Equal(GroupCapabilities.DefaultFeatures.Order(), group.MyCapabilities!.Order());
+        Assert.Equal(GroupCapabilities.DefaultFeatures.Concat(GroupCapabilities.MembershipPermissions).Order(), group.MyCapabilities!.Order());
         using var staff = factory.CreateClient(); var staffId = (await Login(staff, "1102")).Character.Id; await Enroll(staff, invitation);
         await GroupAction(staff, HttpMethod.Post, path + "/join", new GroupJoin());
         await GrantStaff(owner, path, staffId, GroupCapabilities.DefaultFeatures.ToArray());
@@ -142,6 +142,58 @@ public sealed partial class FoundationTests
         using var old = Request(HttpMethod.Put, endpoint, new GroupStaffEdit([GroupCapabilities.Notice]), etag: before.Etag);
         using var rejected = await owner.SendAsync(old, ct); Assert.Equal(HttpStatusCode.PreconditionFailed, rejected.StatusCode);
         Assert.Equal(new[] { GroupCapabilities.Events }, (await StaffRow(owner, path, id)).Capabilities!);
+    }
+
+    [Fact]
+    public async Task Group_permission_grants_separately_control_profile_edits_and_member_removal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory(); await Migrate(factory);
+        using var owner = factory.CreateClient(); var ownerId = (await Login(owner, "1160")).Character.Id; var season = await Create(owner);
+        using var editor = factory.CreateClient(); var editorId = (await Login(editor, "1161")).Character.Id; await Enroll(editor, season);
+        using var member = factory.CreateClient(); var memberId = (await Login(member, "1162")).Character.Id; await Enroll(member, season);
+        var root = $"/api/v2/seasons/{season.Id}/groups";
+        var group = await Command<GroupProfile>(owner, HttpMethod.Post, root, new GroupWrite("Café", "", "password", "first-password"));
+        var path = root + "/" + group.Id;
+        await GroupAction(editor, HttpMethod.Post, path + "/join", new GroupJoin("first-password"));
+        await GroupAction(member, HttpMethod.Post, path + "/join", new GroupJoin("first-password"));
+        var original = await GrantStaff(owner, path, memberId, GroupCapabilities.Notice);
+        var removal = path + "/members/" + memberId;
+        using (var request = Request(HttpMethod.Delete, removal, etag: original.Etag))
+        using (var denied = await editor.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        await GrantStaff(owner, path, editorId, GroupCapabilities.Profile);
+        group = await Command<GroupProfile>(editor, HttpMethod.Patch, path, new GroupWrite("Café", "Tea room", "password", "second-password"), group.Etag);
+        Assert.Equal("Tea room", group.Description);
+        using (var request = Request(HttpMethod.Patch, path, new GroupWrite("Café", "Tea room"), etag: group.Etag))
+        using (var denied = await editor.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Null((await StaffRow(editor, path, memberId)).Etag);
+
+        await GrantStaff(owner, path, editorId, GroupCapabilities.Profile, GroupCapabilities.RemoveMembers);
+        var target = await StaffRow(editor, path, memberId);
+        Assert.Equal(original.Etag, target.Etag);
+        Assert.Null(target.Capabilities);
+        var ownerRow = await StaffRow(editor, path, ownerId);
+        using (var request = Request(HttpMethod.Delete, path + "/members/" + ownerId, etag: ownerRow.Etag))
+        using (var denied = await editor.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        using (var request = Request(HttpMethod.Put, path + "/members/" + memberId + "/capabilities", new GroupStaffEdit([]), etag: target.Etag))
+        using (var denied = await editor.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        var key = Guid.CreateVersion7();
+        for (var i = 0; i < 2; i++)
+        {
+            using var request = Request(HttpMethod.Delete, removal, key: key, etag: target.Etag);
+            using var response = await editor.SendAsync(request, ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(i == 1, response.Headers.Contains("Idempotency-Replayed"));
+        }
+        using (var denied = await member.GetAsync(path + "/private", ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var request = Request(HttpMethod.Post, path + "/join", new GroupJoin("first-password")))
+        using (var denied = await member.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await GroupAction(member, HttpMethod.Post, path + "/join", new GroupJoin("second-password"));
+        Assert.Empty((await StaffRow(owner, path, memberId)).Capabilities!);
+        using (var request = Request(HttpMethod.Delete, removal, etag: target.Etag))
+        using (var stale = await editor.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
     }
 
     [Fact]
