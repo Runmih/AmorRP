@@ -150,7 +150,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/seasons/{seasonId}/groups` | listCommunityGroups | Active season member |
 | POST | `/api/v2/seasons/{seasonId}/groups` | createGroup | Season owner or groups.create |
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}` | readGroup | Active season member |
-| PATCH | `/api/v2/seasons/{seasonId}/groups/{groupId}` | editGroup | Group owner only |
+| PATCH | `/api/v2/seasons/{seasonId}/groups/{groupId}` | editGroup | Group owner or member with profile.edit for description and existing password |
 | DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}` | deleteGroup | Group owner or season Manage Groups (deletion only) |
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/logo` | readGroupLogo | Active season member |
 | PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/logo` | replaceGroupLogo | Group owner only |
@@ -160,6 +160,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/private` | readPrivateGroup | Active season and group member; no moderator bypass |
 | POST | `/api/v2/seasons/{seasonId}/groups/{groupId}/join` | joinGroup | Active season member; open group or correct password |
 | DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}/membership` | leaveGroup | Current group member; group owner cannot leave |
+| DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}/members/{characterId}` | removeGroupMember | Group owner or member with members.remove; owner and self are protected |
 | PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/favorite` | favoriteGroup | Active season member |
 | DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}/favorite` | unfavoriteGroup | Active season member |
 | PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/notice` | saveGroupNotice | Active group member with enabled feature and its owner or staff grant |
@@ -167,9 +168,10 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/groups/{groupId}/events` | createGroupEvent | Active group member with enabled feature and its owner or staff grant |
 | PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/events/{eventId}` | editGroupEvent | Active group member with enabled feature and its owner or staff grant |
 | DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}/events/{eventId}` | cancelGroupEvent | Active group member with enabled feature and its owner or staff grant |
+| GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/announcements` | readOlderGroupAnnouncements | Active season and group member |
 | POST | `/api/v2/seasons/{seasonId}/groups/{groupId}/announcements` | postGroupAnnouncement | Active group member with enabled feature and its owner or staff grant |
 | PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/features` | Save group features | Active season owner only; group membership not required; no private content access |
-| PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/members/{characterId}/capabilities` | Save group staff permissions | Active group owner only; active group/season target member; enabled features only |
+| PUT | `/api/v2/seasons/{seasonId}/groups/{groupId}/members/{characterId}/capabilities` | Save group member permissions | Active group owner only; active group/season target member; built-in permissions and enabled features |
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/treasury` | Read group treasury balance | Active season and group member; treasury enabled |
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/treasury/records` | List group treasury receipts | Active group member with treasury.records and enabled treasury; or former owner of deleted group |
 | POST | `/api/v2/seasons/{seasonId}/groups/{groupId}/treasury/deposits` | Deposit own coins into group treasury | Active season and group member; treasury enabled; own available coins only |

@@ -5982,7 +5982,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Group owner only
+      x-authorization-policy: Group owner or group member with profile.edit for description and existing password
       x-implementation-status: implemented
       requestBody:
         required: true
@@ -6917,6 +6917,44 @@ paths:
       x-authorization-policy: Active group member with enabled feature and its owner or staff grant
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/groups/{groupId}/announcements:
+    get:
+      operationId: readOlderGroupAnnouncements
+      tags:
+      - Season Groups
+      summary: Read past group announcements
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: *id007
+      - name: groupId
+        in: path
+        required: true
+        schema: *id007
+      - name: before
+        in: query
+        required: true
+        description: Return announcements older than this announcement in the same group.
+        schema: *id007
+      responses:
+        '200':
+          description: Older group announcements, newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupAnnouncementPage'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Active season and group member
+      x-implementation-status: implemented
     post:
       operationId: postGroupAnnouncement
       tags:
@@ -7049,12 +7087,65 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GroupFeaturesEdit'
+  /api/v2/seasons/{seasonId}/groups/{groupId}/members/{characterId}:
+    delete:
+      operationId: removeGroupMember
+      tags:
+      - Season Groups
+      summary: Remove a group member
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: *id007
+      - name: groupId
+        in: path
+        required: true
+        schema: *id007
+      - name: characterId
+        in: path
+        required: true
+        schema: *id007
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id007
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Group member removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Active group owner or member with members.remove; owner and self are protected
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/groups/{groupId}/members/{characterId}/capabilities:
     put:
       operationId: editGroupStaff
       tags:
       - Season Groups
-      summary: Save group staff permissions
+      summary: Save group member permissions
       security:
       - Session: []
       parameters:
@@ -7118,7 +7209,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Active group owner only; active group/season target member; enabled features only
+      x-authorization-policy: Active group owner only; active group/season target member; built-in permissions and enabled features
       x-implementation-status: implemented
       requestBody:
         required: true
@@ -16043,11 +16134,13 @@ components:
           default: false
         capabilities:
           type: array
-          maxItems: 8
+          maxItems: 10
           uniqueItems: true
           items:
             type: string
             enum:
+            - profile.edit
+            - members.remove
             - announcements.manage
             - notice.manage
             - events.manage
@@ -16093,11 +16186,13 @@ components:
             - discord.bot
         myCapabilities:
           type: array
-          maxItems: 8
+          maxItems: 10
           uniqueItems: true
           items:
             type: string
             enum:
+            - profile.edit
+            - members.remove
             - announcements.manage
             - notice.manage
             - events.manage
@@ -16343,11 +16438,13 @@ components:
           nullable: true
         capabilities:
           type: array
-          maxItems: 8
+          maxItems: 10
           uniqueItems: true
           items:
             type: string
             enum:
+            - profile.edit
+            - members.remove
             - announcements.manage
             - notice.manage
             - events.manage
@@ -16386,6 +16483,20 @@ components:
         nextCursor:
           type: string
           nullable: true
+        hasOlderAnnouncements:
+          type: boolean
+    GroupAnnouncementPage:
+      type: object
+      required:
+      - items
+      - hasMore
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupAnnouncement'
+        hasMore:
+          type: boolean
     GroupHub:
       type: object
       required:
