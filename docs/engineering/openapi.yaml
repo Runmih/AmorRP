@@ -6960,6 +6960,7 @@ paths:
       tags:
       - Season Groups
       summary: postGroupAnnouncement
+      description: Publish an announcement and retain the newest 50 announcements for the group.
       security:
       - Session: []
       parameters:

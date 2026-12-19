@@ -11,6 +11,8 @@ namespace AmorRP.Server.Features.Groups;
 
 public sealed class GroupActivityService(AmorDbContext db, SessionAccess sessions, SeasonAccess communities, CommandStore commands, TimeProvider time, PageCursor pages)
 {
+    private const int GroupAnnouncementRetention = 50;
+
     public static void Owner(GroupRow row, Guid actor) => ApiFault.Require(row.OwnerCharacterId == actor, 403, "group_owner_required", "Only this group's owner may perform this action.");
     private async Task<(Guid Actor, GroupRow Group)> RequireAsync(HttpContext h, Guid communityId, Guid groupId, CancellationToken ct)
     {
@@ -167,7 +169,8 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
         {
             var a = body; Text(a.Title, AmorRP.Contracts.Announcements.AnnouncementCreate.MaximumTitleCharacters); Text(a.Message, AmorRP.Contracts.Announcements.AnnouncementCreate.MaximumBodyCharacters);
             db.GroupAnnouncements.Add(new() { CommunityId = communityId, GroupId = groupId, Title = a.Title.Trim(), Message = a.Message, PublishedAt = time.GetUtcNow() });
-            var remove = await db.GroupAnnouncements.Where(x => x.CommunityId == communityId && x.GroupId == groupId).OrderByDescending(x => x.PublishedAt).ThenByDescending(x => x.Id).Skip(4).ToArrayAsync(ct);
+            var remove = await db.GroupAnnouncements.Where(x => x.CommunityId == communityId && x.GroupId == groupId)
+                .OrderByDescending(x => x.PublishedAt).ThenByDescending(x => x.Id).Skip(GroupAnnouncementRetention - 1).ToArrayAsync(ct);
             db.GroupAnnouncements.RemoveRange(remove);
         }, ct);
 
