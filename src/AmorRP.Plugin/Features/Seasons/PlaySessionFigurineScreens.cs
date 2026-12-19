@@ -18,14 +18,19 @@ public sealed partial class SeasonsPanel
     private bool CanControlFigurine(PlaySessionFigurine figure, bool host) =>
         session != null && (host || figure.OwnerId == session.Character.Id);
 
-    private static void DrawFigurine(PlaySessionFigurine figure, float cellSize)
+    private static void DrawFigurine(PlaySessionFigurine figure, float cellSize, bool selected = false)
     {
         var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
         var radius = cellSize * .42f;
         var draw = ImGui.GetWindowDrawList();
         var enemy = figure.OwnerId == null;
         var fill = ImGui.GetColorU32(enemy ? new Vector4(.48f, .15f, .18f, 1) : new Vector4(.15f, .32f, .52f, 1));
-        var rim = ImGui.GetColorU32(enemy ? new Vector4(.96f, .57f, .60f, 1) : new Vector4(.53f, .76f, .98f, 1));
+        var rim = ImGui.GetColorU32(enemy ? SessionEnemyOutline : SessionPlayerOutline);
+        if (selected)
+        {
+            var edge = new Vector2(cellSize / 2 - 1);
+            draw.AddRect(center - edge, center + edge, ImGui.GetColorU32(InventoryGold), 3, ImDrawFlags.None, 2);
+        }
 
         if (enemy)
         {
@@ -136,7 +141,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawFigurineOptions(PlaySessionView room, PlaySessionFigurine? figure, bool host)
     {
-        if (figure != boardFigurineDraft)
+        if (figure?.Id != boardFigurineDraft?.Id || figure?.Version != boardFigurineDraft?.Version)
         {
             ImGui.TextDisabled("The pawn changed. Reopen this square.");
             return;
@@ -144,6 +149,11 @@ public sealed partial class SeasonsPanel
         if (figure is not { } item || !CanControlFigurine(item, host)) return;
 
         ImGui.TextUnformatted(item.OwnerId == null ? "Enemy pawn" : "Player pawn");
+        if (host && item.Enemy != null && ImGui.Button("Control enemy"))
+        {
+            OpenEnemyControls(item);
+            ImGui.CloseCurrentPopup();
+        }
         ImGui.InputTextWithHint("##FigurineLabel", "Short label (optional)", ref figurineLabel, 21);
         ImGui.BeginDisabled(item.Label == figurineLabel.Trim()
             || PlainText.Error(figurineLabel.Trim(), PlaySessionEdit.MaximumFigurineLabel, required: false) != null);

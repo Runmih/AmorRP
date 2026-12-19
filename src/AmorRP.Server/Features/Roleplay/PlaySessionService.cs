@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Roleplay;
 
-public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time)
+public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time, CombatService combat)
 {
     private const int PlayerLimit = 24;
     private const int RollLimit = 100;
@@ -43,7 +43,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
     private async Task<IResult> Presence(HttpContext h, Guid seasonId, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
         if (season.SeasonState != "active") return Results.Json(new PlaySessionState(null, [], []));
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, ["season:" + seasonId], ct);
@@ -69,7 +69,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             var roster = rosters[seat.SessionId].ToArray();
             ElectHost(room, roster, now);
             listings.Add(new(room.Id, room.Title, room.HostId == actor));
-            if (seat == active) view = await View(season, room, roster, actor, now, ct);
+            if (seat == active) view = await View(season, room, roster, member, now, ct);
         }
         var invites = await Invites(seasonId, actor, ct);
         await db.SaveChangesAsync(ct);
@@ -87,21 +87,27 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
          select new PlaySessionInvite(room.Id, room.Title, host == null ? "" : host.DisplayName)).Take(24).ToArrayAsync(ct);
 
     private async Task<PlaySessionView> View(CommunityRow season, PlaySessionRow room, PlaySessionPlayerRow[] roster,
-        Guid viewer, DateTimeOffset now, CancellationToken ct)
+        MembershipRow member, DateTimeOffset now, CancellationToken ct)
     {
         var playerIds = roster.Select(row => row.CharacterId).ToArray();
         var characters = await db.Characters.Where(row => playerIds.Contains(row.Id))
             .Select(row => new { row.Id, row.DisplayName, row.HomeWorldId }).ToDictionaryAsync(row => row.Id, ct);
-        var vitals = room.HostId == viewer ? await RosterVitals(season, roster, ct) : [];
+        var host = room.HostId == member.CharacterId;
+        var vitals = host ? await RosterVitals(season, roster, ct) : [];
         var players = roster.OrderBy(row => row.JoinedAt ?? row.AddedAt).ThenBy(row => row.CharacterId)
             .Select(row => new PlaySessionPlayer(row.CharacterId, characters[row.CharacterId].DisplayName,
                 characters[row.CharacterId].HomeWorldId, Online(row, now), !row.JoinedAt.HasValue, vitals.GetValueOrDefault(row.CharacterId)))
             .ToArray();
         var rolls = await db.PlaySessionRolls.Where(row => row.SeasonId == room.SeasonId && row.SessionId == room.Id)
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
+        var (libraryVersion, skills, attack, canAct) = await combat.SessionActionsAsync(season, member, ct);
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
-            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(), ReadFigurines(room), room.Notes, room.NotesVersion, room.GridSize, room.CellSize);
+            rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(),
+            ReadFigurines(room).Select(figure => figure with { Effects = null }).ToArray(),
+            room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
+            host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
+            libraryVersion, skills, attack, canAct);
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -128,7 +134,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "layout",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "enemy_stats" or "enemy_attack",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -151,9 +157,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             var roster = await Players(seasonId, id).ToArrayAsync(ct);
             var player = roster.FirstOrDefault(row => row.CharacterId == actor);
             ApiFault.Require(player != null, 404, "not_found", "Session not found.");
-            await ApplyEdit(room, player!, roster, edit, now, ct);
+            await ApplyEdit(season, room, player!, roster, edit, receipt, now, ct);
         }
-        receipt.Summary = "Updated the roleplay session.";
+        if (edit.Action != "enemy_attack") receipt.Summary = "Updated the roleplay session.";
         var result = await commands.SaveAsync(h, receipt, new CommandResult<Guid>(receipt.Id, id), ct);
         await tx.CommitAsync(ct);
         return result;
@@ -167,8 +173,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         await Memberships(seasonId, actor).Where(row => row.Selected).ExecuteUpdateAsync(
             rows => rows.SetProperty(row => row.Selected, false), ct);
 
-    private async Task ApplyEdit(PlaySessionRow room, PlaySessionPlayerRow player, PlaySessionPlayerRow[] roster,
-        PlaySessionEdit edit, DateTimeOffset now, CancellationToken ct)
+    private async Task ApplyEdit(CommunityRow season, PlaySessionRow room, PlaySessionPlayerRow player, PlaySessionPlayerRow[] roster,
+        PlaySessionEdit edit, OperationRow receipt, DateTimeOffset now, CancellationToken ct)
     {
         if (edit.Action is "accept" or "decline")
         {
@@ -244,16 +250,38 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 ChangeLayout(room, edit);
                 break;
             case "notes":
-                ApiFault.Require(edit.Notes is { Length: <= PlaySessionEdit.MaximumNotes }
-                    && PlainText.Error(edit.Notes, PlaySessionEdit.MaximumNotes, multiline: true, required: false) == null,
-                    422, "invalid_session_notes", "Enter up to 500 characters of session notes.");
-                ApiFault.Require(edit.NotesVersion == room.NotesVersion, 409, "session_notes_changed", "The notes changed. Review the latest notes before editing.");
-                room.Notes = edit.Notes!.Trim();
-                room.NotesVersion++;
+                var shared = ChangeNotes(edit, new(room.Notes, room.NotesVersion));
+                room.Notes = shared.Text;
+                room.NotesVersion = shared.Version;
+                break;
+            case "host_notes":
+                var notes = ReadHostNotes(room);
+                notes[player.CharacterId] = ChangeNotes(edit, notes.GetValueOrDefault(player.CharacterId) ?? new(""));
+                room.HostNotes = JsonSerializer.Serialize(notes);
+                break;
+            case "enemy_stats":
+                ChangeEnemy(room, edit.Figurine);
+                break;
+            case "enemy_attack":
+                var (hit, attack) = await combat.EnemyAttackAsync(season, room, roster, edit.EnemyAttack, receipt, ct);
+                await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, hit.Attacker, $"Attack → {hit.Target}", hit.Roll,
+                    $"{attack.ToHit} vs AC {hit.ArmorClass} · " + (hit.Hit ? $"{hit.Damage} damage ({attack.Damage})" : "Miss"), receipt.OccurredAt), ct);
                 break;
             default:
                 throw new ApiFault(422, "invalid_session_action", "Choose a supported session action.");
         }
+    }
+
+    private static Dictionary<Guid, PlaySessionNotes> ReadHostNotes(PlaySessionRow room) =>
+        JsonSerializer.Deserialize<Dictionary<Guid, PlaySessionNotes>>(room.HostNotes) ?? [];
+
+    private static PlaySessionNotes ChangeNotes(PlaySessionEdit edit, PlaySessionNotes previous)
+    {
+        ApiFault.Require(edit.Notes is { Length: <= PlaySessionEdit.MaximumNotes }
+            && PlainText.Error(edit.Notes, PlaySessionEdit.MaximumNotes, multiline: true, required: false) == null,
+            422, "invalid_session_notes", "Enter up to 500 characters of session notes.");
+        ApiFault.Require(edit.NotesVersion == previous.Version, 409, "session_notes_changed", "The notes changed. Review the latest notes before editing.");
+        return new(edit.Notes!.Trim(), previous.Version + 1);
     }
 
     private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit)
@@ -299,7 +327,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         room.BoardVersion++;
     }
 
-    internal static async Task RecordRoll(AmorDbContext db, OperationRow operation, object? result, CancellationToken ct)
+    internal static async Task RecordRoll(AmorDbContext db, OperationRow operation, object? result, Guid? sessionId, CancellationToken ct)
     {
         var (action, roll, detail) = result switch
         {
@@ -312,17 +340,21 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             _ => ("", null, "")
         };
         if (action.Length == 0 || operation.CommunityId is not { } season || operation.ActorCharacterId is not { } actor) return;
-        var room = await db.PlaySessionPlayers.Where(row => row.SeasonId == season && row.CharacterId == actor && row.JoinedAt.HasValue)
+        var room = sessionId ?? await db.PlaySessionPlayers.Where(row => row.SeasonId == season && row.CharacterId == actor && row.JoinedAt.HasValue)
             .OrderByDescending(row => row.Selected).ThenByDescending(row => row.JoinedAt).ThenBy(row => row.SessionId)
             .Select(row => (Guid?)row.SessionId).FirstOrDefaultAsync(ct);
         if (!room.HasValue) return;
         var name = await db.Characters.Where(row => row.Id == actor).Select(row => row.DisplayName).SingleAsync(ct);
-        var entry = new PlaySessionRoll(operation.Id, name, action, roll, detail, operation.OccurredAt);
-        var previous = db.PlaySessionRolls.Where(row => row.SeasonId == season && row.SessionId == room.Value);
+        await AppendRoll(db, season, room.Value, new(operation.Id, name, action, roll, detail, operation.OccurredAt), ct);
+    }
+
+    private static async Task AppendRoll(AmorDbContext db, Guid season, Guid room, PlaySessionRoll entry, CancellationToken ct)
+    {
+        var previous = db.PlaySessionRolls.Where(row => row.SeasonId == season && row.SessionId == room);
         var expired = await previous.OrderByDescending(row => row.At).ThenByDescending(row => row.Id)
             .Skip(RollLimit - 1).Select(row => row.Id).ToArrayAsync(ct);
         if (expired.Length > 0) await previous.Where(row => expired.Contains(row.Id)).ExecuteDeleteAsync(ct);
-        db.PlaySessionRolls.Add(new PlaySessionRollRow { SeasonId = season, SessionId = room.Value, Id = entry.Id, At = entry.At,
+        db.PlaySessionRolls.Add(new PlaySessionRollRow { SeasonId = season, SessionId = room, Id = entry.Id, At = entry.At,
             Result = JsonSerializer.Serialize(entry) });
     }
 }

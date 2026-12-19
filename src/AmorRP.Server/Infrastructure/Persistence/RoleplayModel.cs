@@ -39,6 +39,7 @@ public sealed class PlaySessionRow
     public string Figurines { get; set; } = "[]";
     public string Notes { get; set; } = "";
     public int NotesVersion { get; set; } = 1;
+    public string HostNotes { get; set; } = "{}";
 }
 
 public sealed class PlaySessionPlayerRow
@@ -102,6 +103,7 @@ public sealed partial class AmorDbContext
             e.Property(x => x.CellSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize);
             e.Property(x => x.Notes).HasMaxLength(500).HasDefaultValue("");
             e.Property(x => x.NotesVersion).HasDefaultValue(1);
+            e.Property(x => x.HostNotes).HasDefaultValue("{}");
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.SeasonId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CharacterRow>().WithMany().HasForeignKey(x => x.HostId).OnDelete(DeleteBehavior.Restrict);
         });

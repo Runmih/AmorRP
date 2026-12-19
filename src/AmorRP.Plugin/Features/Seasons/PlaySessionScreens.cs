@@ -22,9 +22,9 @@ public sealed partial class SeasonsPanel
     private readonly BackgroundRefresh<PlaySessionState> playSessionRefresh = new(TimeSpan.FromSeconds(5));
     private PlaySessionState playSession = new(null, [], []);
     private Guid? playSessionSeason;
-    private string playSessionTitle = "", boardText = "", sessionNotes = "";
-    private int boardIndex, boardDraftVersion, sessionNotesVersion;
-    private Guid? boardDraftRoom, sessionNotesRoom;
+    private string playSessionTitle = "", boardText = "";
+    private int boardIndex, boardDraftVersion;
+    private Guid? boardDraftRoom;
     private string playSessionError = "";
     private Guid? layoutDraftRoom;
     private PlaySessionBoardLayout? layoutSaved, layoutDraft;
@@ -37,11 +37,12 @@ public sealed partial class SeasonsPanel
         playSessionRefresh.Reset();
         playSession = new(null, [], []);
         playSessionSeason = null;
-        playSessionTitle = boardText = sessionNotes = playSessionError = "";
-        boardIndex = boardDraftVersion = sessionNotesVersion = 0;
-        boardDraftRoom = sessionNotesRoom = layoutDraftRoom = null;
+        playSessionTitle = boardText = playSessionError = "";
+        boardIndex = boardDraftVersion = 0;
+        boardDraftRoom = layoutDraftRoom = null;
         layoutSaved = layoutDraft = null;
         boardFigurineDraft = null; figurineLabel = "";
+        ResetSessionPanels();
     }
 
     private void TickPlaySession()
@@ -50,7 +51,12 @@ public sealed partial class SeasonsPanel
         if (active != playSessionSeason) { ResetPlaySession(); playSessionSeason = active; }
         var now = DateTimeOffset.UtcNow;
         if (!active.HasValue || session is not { } actor || actor.AccessExpiresAt <= now || origin is not { } uri || !serviceCompatible) return;
-        if (playSessionRefresh.TryCollect(now, dataGeneration, out var result)) playSession = result;
+        if (playSessionRefresh.TryCollect(now, dataGeneration, out var result))
+        {
+            playSession = result;
+            CollectSessionNotes();
+        }
+        SaveSessionNotes(now);
         var endpoint = PlaySessionPath + "/presence";
         playSessionRefresh.Start(now, dataGeneration, requests.Token, ct => client.PostPresenceAsync<PlaySessionState>(uri, endpoint, actor.AccessToken, ct));
     }
@@ -71,6 +77,16 @@ public sealed partial class SeasonsPanel
         {
             ImGui.SameLine();
             if (ActionButton("Leave session")) ChangePlaySession(new("leave", room.Id), "Leave session");
+            var label = playSession.Invites.Length > 0 ? $"Sessions ({playSession.Invites.Length} new)" : "Sessions";
+            var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+            var buttonLeft = right - ImGui.CalcTextSize(label).X - ImGui.GetStyle().FramePadding.X * 2;
+            if (buttonLeft > ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetStyle().ItemSpacing.X)
+                ImGui.SameLine(buttonLeft);
+            if (ImGui.Button(label + "###SessionDrawer"))
+            {
+                sessionDrawerOpen = !sessionDrawerOpen;
+                if (sessionDrawerOpen) controlledEnemyId = null;
+            }
         }
         if (!playSessionSeason.HasValue) { Wrapped("An active season is required."); return; }
         DrawRefreshState(playSessionRefresh, "Session");
@@ -82,6 +98,8 @@ public sealed partial class SeasonsPanel
             DrawSessionList();
             return;
         }
+
+        PrepareSessionPanels(room);
 
         ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
         Wrapped(room.Title);
@@ -97,15 +115,14 @@ public sealed partial class SeasonsPanel
         ImGui.PushID(room.Id.ToString());
         DrawPlayBoard(room, host);
         ImGui.PopID();
-        ImGui.Spacing();
-        var invitations = playSession.Invites.Length;
-        var drawerLabel = invitations > 0 ? $"Sessions ({invitations} new)" : "Sessions";
-        if (ImGui.CollapsingHeader(drawerLabel + "###SessionDrawer")) DrawSessionList();
         ImGui.TableNextColumn();
         DrawSessionPlayers(room, host);
         ImGui.Spacing();
+        DrawSessionEnemies(room, host);
+        ImGui.Spacing();
         DrawSessionNotes(room, host);
         ImGui.EndTable();
+        DrawSessionSideWindows(room, host);
     }
 
     private void DrawSessionList()
@@ -122,17 +139,17 @@ public sealed partial class SeasonsPanel
         DrawSessionInvites();
     }
 
-    private void DrawSessionStart()
+    private void DrawSessionStart(bool stacked = false)
     {
         if (playSession.Sessions.Length >= PlaySessionEdit.ActiveSessionLimit)
         {
             ImGui.TextDisabled("You’re in the maximum of five sessions.");
             return;
         }
-        ImGui.SetNextItemWidth(Math.Max(ImGui.GetFontSize() * 4,
+        ImGui.SetNextItemWidth(stacked ? -1 : Math.Max(ImGui.GetFontSize() * 4,
             Math.Min(ImGui.GetFontSize() * 19, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("Start session").X - ImGui.GetStyle().ItemSpacing.X * 3)));
         ImGui.InputTextWithHint("##PlaySessionTitle", "Session name", ref playSessionTitle, 321);
-        ImGui.SameLine();
+        if (!stacked) ImGui.SameLine();
         ImGui.BeginDisabled(playSessionTitle.Length > 80 || PlainText.Error(playSessionTitle, 80) != null);
         if (ActionButton("Start session")) ChangePlaySession(new("start", Title: playSessionTitle), "Start session");
         ImGui.EndDisabled();
@@ -183,22 +200,10 @@ public sealed partial class SeasonsPanel
             return;
         }
 
-        if (sessionNotesRoom != room.Id || sessionNotesVersion != room.NotesVersion && !ImGui.IsAnyItemActive())
-        {
-            sessionNotesRoom = room.Id;
-            sessionNotesVersion = room.NotesVersion;
-            sessionNotes = room.Notes;
-        }
-        ImGui.PushID(room.Id.ToString());
-        ImGui.InputTextMultiline("##SharedSessionNotes", ref sessionNotes, PlaySessionEdit.MaximumNotes * 4 + 1,
-            new(-1, ImGui.GetTextLineHeightWithSpacing() * 4));
-        ImGui.BeginDisabled(sessionNotes.Trim() == room.Notes || sessionNotesVersion != room.NotesVersion
-            || sessionNotes.Length > PlaySessionEdit.MaximumNotes
-            || PlainText.Error(sessionNotes, PlaySessionEdit.MaximumNotes, multiline: true, required: false) != null);
-        if (ActionButton("Share notes"))
-            ChangePlaySession(new("notes", room.Id, Notes: sessionNotes, NotesVersion: sessionNotesVersion), "Share session notes");
-        ImGui.EndDisabled();
-        ImGui.PopID();
+        DrawSessionNoteInput(room.Id, false, "##SharedSessionNotes");
+        ImGui.Spacing();
+        DrawSectionHeading("Private Host Notes");
+        DrawSessionNoteInput(room.Id, true, "##PrivateSessionNotes");
     }
 
     private void DrawSessionPlayers(PlaySessionView room, bool host)
@@ -227,7 +232,9 @@ public sealed partial class SeasonsPanel
                 DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
                 ImGui.TextUnformatted($"Movement {vitals.Movement}");
             }
-            EndContentCard();
+            if (!person.Invited && (person.Id != session?.Character.Id || host && controlledEnemyId != null))
+                DrawSessionTargetButton(new(person.Id, null));
+            EndContentCard(SessionPlayerOutline);
             ImGui.PopID();
         }
     }
@@ -313,6 +320,7 @@ public sealed partial class SeasonsPanel
         }
         ImGui.EndChild();
         if (openCell) ImGui.OpenPopup("Session cell");
+        DrawSessionActions(room);
         DrawBoardTools(room, host);
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (side != boardDraftGridSize)
@@ -346,7 +354,13 @@ public sealed partial class SeasonsPanel
     }
     private void DrawBoardLayout(PlaySessionView room)
     {
-        if (!ImGui.CollapsingHeader("Board settings")) return;
+        if (ImGui.Button("Board settings")) boardSettingsOpen = !boardSettingsOpen;
+        var progress = SlideProgress(ref boardSettingsProgress, boardSettingsOpen, .16f);
+        if (progress <= 0) return;
+        var style = ImGui.GetStyle();
+        var height = ImGui.GetFrameHeight() * 3 + ImGui.GetTextLineHeight() + style.ItemSpacing.Y * 4;
+        ImGui.BeginChild("SessionBoardSettingsSlide", new(0, Math.Max(1, height * progress)), false,
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         var saved = new PlaySessionBoardLayout(room.GridSize, room.CellSize);
         if (layoutDraftRoom != room.Id || layoutSaved != saved)
         {
@@ -355,7 +369,7 @@ public sealed partial class SeasonsPanel
         }
         var side = layoutDraft!.GridSize;
         var size = layoutDraft.CellSize;
-        ImGui.BeginDisabled(!CanEditBoard);
+        ImGui.BeginDisabled(!CanEditBoard || !boardSettingsOpen);
         ImGui.SliderInt("Grid size", ref side, PlaySessionEdit.MinimumGridSize, PlaySessionEdit.MaximumGridSize);
         ImGui.TextDisabled($"{side} × {side} squares");
         ImGui.SliderInt("Cell size", ref size, PlaySessionEdit.MinimumCellSize, PlaySessionEdit.MaximumCellSize);
@@ -365,6 +379,7 @@ public sealed partial class SeasonsPanel
             ChangePlaySession(new("layout", room.Id, BoardVersion: room.BoardVersion, Layout: layoutDraft), "Resize session board");
         ImGui.EndDisabled();
         ImGui.EndDisabled();
+        ImGui.EndChild();
     }
 
     private bool DrawBoardCells(PlaySessionView room, bool host, float cellSize, float boardLeft,
@@ -386,14 +401,21 @@ public sealed partial class SeasonsPanel
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = ImGui.Button(label + "###BoardCell", new Vector2(cellSize));
             ImGui.PopStyleColor(3);
-            if (figure != null) DrawFigurine(figure, cellSize);
+            if (figure != null)
+            {
+                var target = FigurineTarget(figure);
+                DrawFigurine(figure, cellSize, sessionTarget == target);
+                if (selected) sessionTarget = sessionTarget == target ? null : target;
+            }
+            var edit = ImGui.IsItemClicked(ImGuiMouseButton.Right);
             if (ImGui.IsItemHovered() && (figure != null || cell?.Text.Length > 0))
             {
                 ImGui.BeginTooltip();
                 if (figure != null)
                 {
                     var owner = room.Players.FirstOrDefault(player => player.Id == figure.OwnerId)?.Name;
-                    ImGui.TextUnformatted(owner == null ? $"Enemy · {figure.Label}" : $"{figure.Label} · {owner}");
+                    ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
+                    if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
                 }
                 if (cell?.Text.Length > 0) Wrapped(cell.Text);
                 ImGui.EndTooltip();
@@ -401,7 +423,7 @@ public sealed partial class SeasonsPanel
             if (figure != null) DrawFigurineDrag(room, figure, host);
             AcceptBoardDrop(room, index, cell, figure, host);
             ImGui.PopID();
-            if (!selected || !host && (figure == null || !CanControlFigurine(figure, host))) continue;
+            if (!(edit || selected && figure == null && host) || !host && (figure == null || !CanControlFigurine(figure, host))) continue;
             boardIndex = index;
             boardDraftRoom = room.Id;
             boardDraftGridSize = side;

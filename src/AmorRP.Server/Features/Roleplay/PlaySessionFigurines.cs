@@ -12,7 +12,9 @@ public sealed partial class PlaySessionService
         action is "place_figurine" or "move_figurine" or "label_figurine" or "remove_figurine";
 
     private static PlaySessionFigurine[] ReadFigurines(PlaySessionRow room) =>
-        JsonSerializer.Deserialize<PlaySessionFigurine[]>(room.Figurines) ?? [];
+        (JsonSerializer.Deserialize<PlaySessionFigurine[]>(room.Figurines) ?? [])
+            .Select(figure => figure.OwnerId == null && figure.Enemy == null
+                ? figure with { Enemy = new(figure.Label) } : figure).ToArray();
 
     private static void RemoveOwnedFigurine(PlaySessionRow room, Guid owner)
     {
@@ -36,7 +38,7 @@ public sealed partial class PlaySessionService
                 409, "figurine_already_placed", "Your figurine is already on the board.");
             var index = RequireOpenSquare(room.GridSize, figures, change.Index);
             var label = RequireLabel(room.GridSize, figures, change.Label, change.Enemy);
-            figures.Add(new(Guid.CreateVersion7(), index, owner, label));
+            figures.Add(new(Guid.CreateVersion7(), index, owner, label, Enemy: change.Enemy ? new(label) : null));
         }
         else
         {
@@ -54,6 +56,31 @@ public sealed partial class PlaySessionService
         }
 
         room.Figurines = JsonSerializer.Serialize(figures);
+    }
+
+    internal static PlaySessionFigurine RequireEnemy(PlaySessionRow room, Guid id) =>
+        ReadFigurines(room).FirstOrDefault(figure => figure.Id == id && figure.Enemy != null)
+        ?? throw new ApiFault(404, "session_enemy_not_found", "That enemy is no longer on the board.");
+
+    internal static void UpdateEnemy(PlaySessionRow room, PlaySessionFigurine figure) =>
+        room.Figurines = JsonSerializer.Serialize(ReadFigurines(room).Select(existing => existing.Id == figure.Id
+            ? figure with { Version = figure.Version + 1 } : existing).ToArray());
+
+    private static void ChangeEnemy(PlaySessionRow room, PlaySessionFigurineEdit? change)
+    {
+        var stats = change?.Stats;
+        ApiFault.Require(change?.Id != null && stats is
+            {
+                Name.Length: <= PlaySessionEdit.MaximumEnemyName,
+                MaxHitPoints: >= 1 and <= PlaySessionEdit.MaximumEnemyHitPoints,
+                HitPoints: >= 0,
+                ArmorClass: >= 0 and <= PlaySessionEdit.MaximumEnemyArmorClass,
+                Movement: >= 0 and <= PlaySessionEdit.MaximumEnemyMovement
+            } && stats.HitPoints <= stats.MaxHitPoints && PlainText.Error(stats.Name, PlaySessionEdit.MaximumEnemyName) == null,
+            422, "invalid_enemy_stats", "Enter an enemy name, valid HP, movement and AC.");
+        var enemy = RequireEnemy(room, change!.Id!.Value);
+        ApiFault.Require(change.Version == enemy.Version, 409, "figurine_changed", "The enemy changed. Review its current stats before saving.");
+        UpdateEnemy(room, enemy with { Enemy = stats! with { Name = stats!.Name.Trim() } });
     }
 
     private static int RequireOpenSquare(int gridSize, List<PlaySessionFigurine> figures, int? index, Guid? moving = null)

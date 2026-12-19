@@ -1,0 +1,134 @@
+using System.Security.Cryptography;
+using AmorRP.Contracts.Combat;
+using AmorRP.Contracts.Inventory;
+using AmorRP.Contracts.Roleplay;
+using AmorRP.Core.Combat;
+using AmorRP.Server.Features.Roleplay;
+using AmorRP.Server.Infrastructure.Persistence;
+using AmorRP.Server.Infrastructure.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace AmorRP.Server.Features.Combat;
+
+public sealed partial class CombatService
+{
+    internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct)> SessionActionsAsync(
+        CommunityRow season, MembershipRow member, CancellationToken ct)
+    {
+        var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
+        var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
+        var library = Library(season);
+        return (library.Version, GrantedSkills(season, member, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
+            !member.CombatRestricted && sheet.HitPoints > 0);
+    }
+
+    private async Task<SessionEnemy?> GetSessionTargetAsync(CommunityRow season, Guid actor, Guid? roomId, Guid? playerId, Guid? enemyId, CancellationToken ct)
+    {
+        ApiFault.Require(!enemyId.HasValue || roomId.HasValue && !playerId.HasValue,
+            422, "invalid_target", "Choose one target in the session.");
+        if (roomId is not { } id) return null;
+        ApiFault.Require(season.SeasonState == "active", 409, "season_inactive", "An active season is required.");
+        var joined = db.PlaySessionPlayers.Where(row => row.SeasonId == season.Id && row.SessionId == id && row.JoinedAt.HasValue);
+        ApiFault.Require(await joined.AnyAsync(row => row.CharacterId == actor, ct), 403, "session_membership_required", "Join this session first.");
+        if (playerId is { } player)
+            ApiFault.Require(await joined.AnyAsync(row => row.CharacterId == player, ct), 422, "invalid_target", "Choose a player in this session.");
+        if (enemyId is not { } enemy) return null;
+        var room = await db.PlaySessions.FindAsync([season.Id, id], ct);
+        return new(room!, PlaySessionService.RequireEnemy(room!, enemy), time.GetUtcNow());
+    }
+
+    internal async Task<(CombatHit Hit, PlaySessionEnemyAttack Attack)> EnemyAttackAsync(CommunityRow season, PlaySessionRow room,
+        PlaySessionPlayerRow[] roster, PlaySessionEnemyAttack? action, OperationRow operation, CancellationToken ct)
+    {
+        if (action is not { ToHit.IsValid: true, Damage.IsValid: true } attack || attack.PlayerId.HasValue == attack.EnemyId.HasValue)
+            throw new ApiFault(422, "invalid_enemy_attack", "Choose a target and enter valid hit and damage dice.");
+        var attacker = new SessionEnemy(room, PlaySessionService.RequireEnemy(room, attack.AttackerId), operation.OccurredAt);
+        ApiFault.Require(attacker.Stats.HitPoints > 0, 409, "attacker_downed", "A Downed enemy cannot attack.");
+        ApiFault.Require(attack.AttackerId != attack.EnemyId, 422, "invalid_target", "Choose a different target.");
+
+        SessionEnemy? enemy = null;
+        MembershipRow? member = null;
+        CombatSheetRow? player = null;
+        string targetName;
+        int armorClass;
+        if (attack.EnemyId is { } enemyId)
+        {
+            enemy = new(room, PlaySessionService.RequireEnemy(room, enemyId), operation.OccurredAt);
+            armorClass = enemy.ArmorClass;
+            targetName = enemy.Stats.Name;
+        }
+        else
+        {
+            var playerId = attack.PlayerId!.Value;
+            ApiFault.Require(roster.Any(row => row.CharacterId == playerId && row.JoinedAt.HasValue),
+                422, "invalid_target", "Choose a player in this session.");
+            member = await seasons.TargetAsync(season.Id, playerId, true, ct);
+            player = await SheetAsync(season.Id, playerId, false, ct);
+            armorClass = await TargetArmorClassAsync(player, ct);
+            targetName = await db.Characters.Where(row => row.Id == playerId).Select(row => row.DisplayName).SingleAsync(ct);
+            operation.SubjectCharacterId = playerId;
+        }
+        ApiFault.Require((enemy?.Stats.HitPoints ?? player!.HitPoints) > 0, 409, "target_downed", "That unit is already Downed.");
+
+        var die = RollDice(attack.ToHit.Count, attack.ToHit.Sides);
+        var modifier = attacker.Modifier("attack");
+        var roll = new CombatRoll("Attack", die, attack.ToHit.Bonus, 0, die + attack.ToHit.Bonus + modifier, modifier);
+        var hit = attack.ToHit.IsD20 ? CombatRules.Hits(die, roll.Total, armorClass) : roll.Total >= armorClass;
+        var critical = attack.ToHit.IsD20 && die == 20;
+        var dice = hit ? CombatRules.DamageDiceCount(attack.Damage.Count, critical) : 0;
+        var rolledDamage = RollDice(dice, attack.Damage.Sides);
+        var damage = hit ? CombatRules.Damage(rolledDamage, attack.Damage.Bonus) : 0;
+        var stayedStanding = false;
+        if (damage > 0)
+        {
+            if (enemy != null) enemy.AdjustHealth(-damage);
+            else stayedStanding = ApplyDamage(season, member!, player!, damage);
+        }
+        enemy?.Save();
+        var hp = enemy?.Stats.HitPoints ?? player!.HitPoints;
+        operation.Summary = hit ? $"{attacker.Stats.Name} hit {targetName} for {damage} damage." : $"{attacker.Stats.Name} missed {targetName}.";
+        return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding), attack);
+    }
+
+    private sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
+    {
+        private readonly List<PlaySessionEnemyEffect> active = (figure.Effects ?? []).Where(effect => effect.ExpiresAt > now).ToList();
+        private bool effectsChanged;
+        public PlaySessionEnemyStats Stats { get; private set; } = figure.Enemy!;
+        public int ArmorClass => Stats.ArmorClass + Modifier("ac");
+
+        public int Modifier(string category)
+        {
+            var amounts = active.Where(effect => effect.Definition.Modifier == category).Select(effect => effect.Definition.Amount).Append(0);
+            return amounts.Max() + amounts.Min();
+        }
+
+        public void AdjustHealth(int delta) => Stats = Stats with { HitPoints = Math.Clamp(Stats.HitPoints + delta, 0, Stats.MaxHitPoints) };
+
+        public (bool Applied, string? Message) Apply(StatusEffect effect)
+        {
+            if (effect.Dispel is { } dispel)
+            {
+                var removed = active.Where(item => MatchesDispel(item.Definition, dispel)).ToArray();
+                effectsChanged |= removed.Length > 0;
+                foreach (var item in removed) active.Remove(item);
+                return (true, removed.Length == 0 ? "No matching effects to dispel" : "Dispelled " + string.Join(", ", removed.Select(item => item.Definition.Name).Order(StringComparer.OrdinalIgnoreCase)));
+            }
+            if (active.Any(item => item.Definition.Id == effect.Id && item.Definition.Revision != effect.Revision)) return (false, null);
+            active.RemoveAll(item => item.Definition.Id == effect.Id);
+            active.Add(new(effect, now.AddSeconds(effect.DurationSeconds)));
+            effectsChanged = true;
+            return (true, null);
+        }
+
+        private static bool MatchesDispel(StatusEffect effect, StatusDispel dispel) => dispel.Kind == "specific"
+            ? effect.Id == dispel.EffectId
+            : (effect.Amount < 0 || effect.Amount == 0 && effect.Moodle?.Debuff == true) == (dispel.Kind == "debuffs");
+
+        public void Save()
+        {
+            if (effectsChanged || Stats != figure.Enemy)
+                PlaySessionService.UpdateEnemy(room, figure with { Enemy = Stats, Effects = active.ToArray() });
+        }
+    }
+}

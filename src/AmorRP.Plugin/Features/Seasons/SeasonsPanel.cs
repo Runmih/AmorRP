@@ -339,7 +339,11 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 var failedRequest = currentCommand.Read();
                 NoteBadgeSaveFailure(failedRequest, failure);
                 if (failedRequest.Operation.Kind == CommandKind.EditPlaySession)
+                {
                     playSessionError = status;
+                    NoteSessionSaveFailure(failedRequest, status);
+                    playSessionRefresh.Invalidate();
+                }
                 actionResult = $"{UserFeedback.Action(failedRequest)} failed. {status}";
                 if (feedback.Latest("action") is { } entry) entry.IsError = true;
                 switch (currentCommand.Read().Operation.Handler)
@@ -396,6 +400,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 feedback.Clear("action");
                 ApplyCommandSuccess(request, response, recovering);
                 AcceptBadgeSave(request, response);
+                AcceptSessionNoteSave(request);
                 if (feedback.Latest("action") == null) actionResult = $"{UserFeedback.Action(request)} · {status}";
                 actionDiagnostic = "Operation key: " + pending.Key;
                 if (signOut || request.Operation.Handler == CommandHandler.SignOut) { ForgetCurrent(); status = "This device session was revoked. Sign in to reconnect."; }

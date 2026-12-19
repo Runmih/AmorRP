@@ -80,11 +80,14 @@ public sealed partial class CombatService
             ApiFault.Require(skill != null, 403, "skill_not_granted", "Your selected classes do not grant this ability.");
             var actor = await SheetAsync(id, member.CharacterId, false, ct);
             ApiFault.Require(actor.HitPoints > 0, 409, "attacker_downed", "A Downed character cannot use combat actions.");
-            ApiFault.Require(skill!.Target == "self" ? body.TargetId == null : body.TargetId != null && body.TargetId != member.CharacterId,
+            ApiFault.Require(skill!.Target == "self" ? body.TargetId == null && body.EnemyId == null
+                    : (body.TargetId != null || body.EnemyId != null) && body.TargetId != member.CharacterId,
                 422, "invalid_target", "Choose the target supported by this ability.");
-            var targetMember = body.TargetId is { } other ? await seasons.TargetAsync(id, other, true, ct) : member;
-            var target = targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, false, ct);
-            ApiFault.Require(target.HitPoints > 0 || skill.Effects.Any(effect => effect.Kind != "damage"), 409, "target_downed", "That character is already Downed.");
+            var enemy = await GetSessionTargetAsync(season, member.CharacterId, body.SessionId, body.TargetId, body.EnemyId, ct);
+            var targetMember = body.TargetId is { } other ? await seasons.TargetAsync(id, other, true, ct) : enemy == null ? member : null;
+            var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, false, ct);
+            int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
+            ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind != "damage"), 409, "target_downed", "That unit is already Downed.");
 
             CombatRoll? roll = null;
             int? difficulty = null;
@@ -94,13 +97,18 @@ public sealed partial class CombatService
             {
                 var status = await effects.ModifierAsync(id, member.CharacterId, "attack", ct);
                 roll = Roll(actor, skill.RollAbility, CombatRules.WeaponProficiency, status);
-                difficulty = await TargetArmorClassAsync(target, ct);
+                difficulty = enemy?.ArmorClass ?? await TargetArmorClassAsync(target!, ct);
                 applied = CombatRules.Hits(roll.Die, roll.Total, difficulty.Value);
                 critical = roll.Die == 20;
             }
             if (skill.Resolution == "save")
             {
-                roll = Roll(target, skill.RollAbility);
+                if (enemy == null) roll = Roll(target!, skill.RollAbility);
+                else
+                {
+                    var die = RandomNumberGenerator.GetInt32(1, 21);
+                    roll = new(skill.RollAbility, die, 0, 0, die);
+                }
                 difficulty = skill.SaveDc;
                 applied = roll.Total < difficulty.Value;
             }
@@ -121,14 +129,14 @@ public sealed partial class CombatService
                     if (effect.Kind == "status")
                     {
                         var status = (await effects.FindAsync(id, effect.Status, ct))!;
-                        var outcome = await effects.ApplyAsync(id, targetMember.CharacterId, status, ct);
+                        var outcome = enemy != null ? enemy.Apply(status) : await effects.ApplyAsync(id, targetMember!.CharacterId, status, ct);
                         if (!outcome.Applied) failures.Add($"A different revision of {status.Name} is already active.");
                         else if (outcome.Message != null) outcomes.Add(outcome.Message);
                         else
                         {
                             appliedStatuses.Add(status.Name);
                             outcomes.Add(status.Name + " applied");
-                            hasMoodle |= status.Moodle != null;
+                            hasMoodle |= enemy == null && status.Moodle != null;
                         }
                         continue;
                     }
@@ -137,29 +145,33 @@ public sealed partial class CombatService
                     var points = CombatRules.Damage(dice, adjustment);
                     rolled += dice;
                     modifier += adjustment;
-                    var before = target.HitPoints;
+                    var before = TargetHp();
+                    if (enemy != null) enemy.AdjustHealth(effect.Kind == "damage" ? -points : points);
                     if (effect.Kind == "damage")
                     {
-                        if (points > 0) stayedStanding |= ApplyDamage(season, targetMember, target, points);
-                        damage += before - target.HitPoints;
+                        if (points > 0 && target != null) stayedStanding |= ApplyDamage(season, targetMember!, target, points);
+                        damage += before - TargetHp();
                     }
                     else
                     {
-                        SetHitPoints(target, Math.Min(MaximumHp(target), target.HitPoints + points));
-                        healing += target.HitPoints - before;
+                        if (target != null) SetHitPoints(target, Math.Min(MaximumHp(target), target.HitPoints + points));
+                        healing += TargetHp() - before;
                     }
                 }
             }
             if (damage > 0) outcomes.Insert(0, $"{damage} damage");
             if (healing > 0) outcomes.Insert(damage > 0 ? 1 : 0, $"{healing} healing");
-            var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == targetMember.CharacterId)
+            enemy?.Save();
+            var targetId = targetMember?.CharacterId;
+            var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == targetId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
-            operation.SubjectCharacterId = targetMember.CharacterId;
+            var targetName = enemy?.Stats.Name ?? names[targetId!.Value];
+            operation.SubjectCharacterId = targetId;
             var summary = outcomes.Count == 0 ? "no effect" : string.Join(", ", outcomes);
             var direct = skill.Effects.FirstOrDefault(effect => effect.Kind != "status")?.Kind ?? "status";
-            operation.Summary = $"Used {skill.Name} on {names[targetMember.CharacterId]}: {summary}.";
-            return new SkillResult(skill.Name, names[member.CharacterId], names[targetMember.CharacterId], direct,
-                applied, roll, difficulty, rolled, modifier, damage + healing, target.HitPoints, stayedStanding,
+            operation.Summary = $"Used {skill.Name} on {targetName}: {summary}.";
+            return new SkillResult(skill.Name, names[member.CharacterId], targetName, direct,
+                applied, roll, difficulty, rolled, modifier, damage + healing, TargetHp(), stayedStanding,
                 appliedStatuses.Count == 0 ? null : string.Join(", ", appliedStatuses),
                 failures.Count == 0 ? null : string.Join(" ", failures), hasMoodle, summary);
         }, ct);

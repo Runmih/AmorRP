@@ -1931,6 +1931,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("HostId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("HostNotes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("{}");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

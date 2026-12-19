@@ -55,14 +55,14 @@ public sealed partial class SeasonsPanel
     private Vector2 contentCardStart;
     private float contentCardWidth;
 
-    private void EndContentCard()
+    private void EndContentCard(Vector4? outline = null)
     {
         ImGui.Spacing();
         ImGui.Unindent(ImGui.GetFontSize() * .65f);
         ImGui.EndGroup();
         var end = new Vector2(contentCardStart.X + contentCardWidth, ImGui.GetItemRectMax().Y + ImGui.GetStyle().ItemSpacing.Y / 2);
         ImGui.GetWindowDrawList().AddRect(contentCardStart, end,
-            ImGui.GetColorU32(new Vector4(.40f, .33f, .23f, .72f)), ImGui.GetFontSize() * .4f);
+            ImGui.GetColorU32(outline ?? new Vector4(.40f, .33f, .23f, .72f)), ImGui.GetFontSize() * .4f);
         ImGui.Spacing();
         ImGui.PopID();
     }

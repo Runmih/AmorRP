@@ -234,6 +234,89 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    public async Task Session_enemy_actions_use_armor_class_and_host_notes_stay_with_their_author()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        var hostId = (await Login(host, "65521")).Character.Id;
+        using var guest = factory.CreateClient();
+        var guestId = (await Login(guest, "65522")).Character.Id;
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var endpoint = root + "/play-session/commands";
+        var spell = new CombatSkill(Guid.NewGuid(), "Magic bolt", "", "spell", "magic", "selected", "attack", "INT", 12, [new("damage", 1, 1)]);
+        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell]));
+        var mage = new SeasonClass(Guid.NewGuid(), "Mage", "", [], [spell.Id]);
+        var classes = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [mage])));
+        await Command<ClassSelection>(guest, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(classes.PolicyVersion, 1, [mage.Id], 0));
+        Task<Guid> Edit(HttpClient client, PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, endpoint, edit);
+        async Task<PlaySessionView> View(HttpClient client)
+        {
+            using var response = await client.PostAsync(root + "/play-session/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        async Task Reject(HttpClient client, string path, object body, HttpStatusCode expected)
+        {
+            using var request = Request(HttpMethod.Post, path, body);
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        var room = await Edit(host, new("start", Title: "Encounter"));
+        await Edit(host, new("invite", room, guestId));
+        await Edit(guest, new("accept", room));
+        await Edit(host, new("notes", room, Notes: "The party enters.", NotesVersion: 1));
+        await Edit(host, new("host_notes", room, Notes: "Secret passage", NotesVersion: 1));
+        await Reject(guest, endpoint, new PlaySessionEdit("host_notes", room, Notes: "Overwrite", NotesVersion: 2), HttpStatusCode.Forbidden);
+        Assert.Null((await View(guest)).PrivateHostNotes);
+        Assert.Equal("The party enters.", (await View(guest)).Notes);
+
+        await Edit(host, new("place_figurine", room, Figurine: new(Index: 1, Label: "E1", Enemy: true)));
+        await Edit(host, new("place_figurine", room, Figurine: new(Index: 2, Label: "E2", Enemy: true)));
+        var view = await View(host);
+        var attacker = Assert.Single(view.Figurines!, figure => figure.Label == "E1");
+        var target = Assert.Single(view.Figurines!, figure => figure.Label == "E2");
+        var stats = new PlaySessionEdit("enemy_stats", room, Figurine: new(Id: target.Id, Version: target.Version, Stats: new("Sentinel", 10, 10, 5, 30)));
+        await Reject(guest, endpoint, stats, HttpStatusCode.Forbidden);
+        await Edit(host, stats);
+        await Reject(host, endpoint, stats, HttpStatusCode.Conflict);
+        var miss = new PlaySessionEdit("enemy_attack", room, EnemyAttack: new(attacker.Id, new(1, 1, 28), new(1, 1, 2), EnemyId: target.Id));
+        await Reject(guest, endpoint, miss, HttpStatusCode.Forbidden);
+        await Edit(host, miss);
+        view = await View(guest);
+        Assert.Equal(10, Assert.Single(view.Figurines!, figure => figure.Id == target.Id).Enemy!.HitPoints);
+        Assert.Contains("Miss", Assert.Single(view.Rolls).Detail);
+        await Edit(host, miss with { EnemyAttack = miss.EnemyAttack! with { ToHit = new(1, 1, 29) } });
+        view = await View(guest);
+        Assert.Equal(new PlaySessionEnemyStats("Sentinel", 7, 10, 5, 30), Assert.Single(view.Figurines!, figure => figure.Id == target.Id).Enemy);
+        Assert.Contains(view.Rolls, roll => roll.Roll?.Total == 30 && roll.Detail.Contains("3 damage", StringComparison.Ordinal));
+
+        var characterAttack = new CombatAttack(Guid.Empty, SessionId: room, EnemyId: target.Id);
+        var result = await Command<CombatHit>(guest, HttpMethod.Post, root + "/combat/attacks", characterAttack);
+        Assert.Equal(30, result.ArmorClass);
+        Assert.Equal(CombatRules.Hits(result.Roll.Die, result.Roll.Total, 30), result.Hit);
+        Assert.Equal(7 - result.Damage, Assert.Single((await View(host)).Figurines!, figure => figure.Id == target.Id).Enemy!.HitPoints);
+        await Reject(guest, root + "/combat/attacks", characterAttack with { SessionId = Guid.NewGuid() }, HttpStatusCode.Forbidden);
+
+        Assert.Equal(spell.Id, Assert.Single((await View(guest)).Skills!).Id);
+        Assert.Empty((await View(host)).Skills!);
+        var cast = await Command<SkillResult>(guest, HttpMethod.Post, root + "/combat/skill-uses",
+            new SkillUse(spell.Id, library.Version, null, SessionId: room, EnemyId: target.Id));
+        Assert.Equal(30, cast.Difficulty);
+        Assert.Equal(CombatRules.Hits(cast.Roll!.Die, cast.Roll.Total, 30), cast.Applied);
+        Assert.Equal(7 - result.Damage - cast.Amount, Assert.Single((await View(host)).Figurines!, figure => figure.Id == target.Id).Enemy!.HitPoints);
+
+        await Edit(host, new("host", room, guestId));
+        Assert.Null((await View(host)).PrivateHostNotes);
+        Assert.Equal(new PlaySessionNotes(""), (await View(guest)).PrivateHostNotes);
+        await Edit(guest, new("host", room, hostId));
+        Assert.Equal(new PlaySessionNotes("Secret passage", 2), (await View(host)).PrivateHostNotes);
+    }
+
+    [Fact]
     public async Task Figurines_have_distinct_ownership_enforce_square_occupancy_and_preserve_terrain()
     {
         var ct = TestContext.Current.CancellationToken;

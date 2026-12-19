@@ -274,6 +274,7 @@ public sealed partial class SeasonsPanel
             case CommandKind.AttackCharacter:
                 var hit = ReadCommand<CombatHit>(response.Json);
                 var attack = JsonSerializer.Deserialize<CombatAttack>(request.Json!, FoundationClient.Json)!;
+                if (attack.SessionId.HasValue) playSessionRefresh.Invalidate();
                 var result = hit.Hit ? $"{(hit.Critical ? "Critical hit" : "Hit")} for {hit.Damage} damage{(hit.Downed ? ", Downed" : "")}" : "Miss";
                 if (hit.StayedStanding) result += ", target stays standing at 1 HP";
                 if (hit.Hit && hit.DamageDiceCount > 0)
@@ -310,6 +311,7 @@ public sealed partial class SeasonsPanel
                         DateTimeOffset.UtcNow, skill.StatusHasMoodle == true
                             ? "Moodles display is checked on the target's client." : "This effect has no Moodle configured.");
                 var use = JsonSerializer.Deserialize<SkillUse>(request.Json!, FoundationClient.Json)!;
+                if (use.SessionId.HasValue) playSessionRefresh.Invalidate();
                 var outcome = skill.Effect == "status" ? (skill.AppliedStatus is { } applied ? applied + " applied" : "no effect")
                     : skill.Applied ? $"{skill.Amount} {skill.Effect}" : "no effect";
                 var rollDetails = skill.Roll is { } skillRoll ? $" ({skillRoll.Ability} {skillRoll.Total} vs {skill.Difficulty})" : "";

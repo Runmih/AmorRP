@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Inventory;
+using System.Text.Json.Serialization;
 
 namespace AmorRP.Contracts.Combat;
 
@@ -27,7 +28,9 @@ public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
     public const int MaximumPotionSlots = 3;
     public static string PotionSlot(int index) => "potion" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
-public sealed record CombatAttack(Guid TargetId, string Destination = "");
+public sealed record CombatAttack(Guid TargetId, string Destination = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SessionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EnemyId = null);
 public sealed record CombatCheck(string Ability, string Destination = "");
 public sealed record CombatRoll(string Ability, int Die, int Modifier, int Proficiency, int Total, int StatusModifier = 0);
 public sealed record CombatHit(string Attacker, string Target, string Weapon, CombatRoll Roll, int ArmorClass,

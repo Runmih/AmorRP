@@ -314,13 +314,16 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             ValidateDestination(body.Destination);
             ApiFault.Require(!member.CombatRestricted, 403, "combat_restricted", "You do not have permission to attack.");
             ApiFault.Require(member.CharacterId != body.TargetId, 422, "invalid_target", "Select another character.");
-            var targetMember = await seasons.TargetAsync(id, body.TargetId, true, ct);
+            var targetId = body.TargetId == Guid.Empty ? (Guid?)null : body.TargetId;
+            var enemy = await GetSessionTargetAsync(season, member.CharacterId, body.SessionId, targetId, body.EnemyId, ct);
+            ApiFault.Require(enemy != null || targetId.HasValue, 422, "invalid_target", "Choose a target to attack.");
+            var targetMember = targetId is { } other ? await seasons.TargetAsync(id, other, true, ct) : null;
             var attacker = await SheetAsync(id, member.CharacterId, false, ct);
             ApiFault.Require(attacker.HitPoints > 0, 409, "attacker_downed", "A Downed character cannot attack.");
             var weapon = await GearAsync(attacker, attacker.WeaponId, "weapon", ct);
-            var target = await SheetAsync(id, body.TargetId, false, ct);
-            ApiFault.Require(target.HitPoints > 0, 409, "target_downed", "That character is already Downed.");
-            var ac = await TargetArmorClassAsync(target, ct);
+            var target = targetMember != null ? await SheetAsync(id, targetMember.CharacterId, false, ct) : null;
+            ApiFault.Require((enemy?.Stats.HitPoints ?? target!.HitPoints) > 0, 409, "target_downed", "That unit is already Downed.");
+            var ac = enemy?.ArmorClass ?? await TargetArmorClassAsync(target!, ct);
             var attack = await AttackProfileAsync(season, member, attacker, weapon, ct);
             var die = RandomNumberGenerator.GetInt32(1, 21);
             var roll = new CombatRoll(attack.Ability, die, attack.AbilityModifier, attack.Proficiency, die + attack.Accuracy, attack.StatusModifier);
@@ -329,13 +332,16 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var diceCount = hit ? CombatRules.DamageDiceCount(attack.DamageDiceCount, critical) : 0;
             var rolledDamage = RollDice(diceCount, attack.DamageDiceSides);
             var damage = hit ? CombatRules.Damage(rolledDamage, attack.DamageBonus) : 0;
-            var stayedStanding = damage > 0 && ApplyDamage(season, targetMember, target, damage);
+            var stayedStanding = damage > 0 && target != null && ApplyDamage(season, targetMember!, target, damage);
+            if (enemy != null && damage > 0) { enemy.AdjustHealth(-damage); enemy.Save(); }
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == body.TargetId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
-            operation.SubjectCharacterId = body.TargetId;
-            operation.Summary = hit ? $"Hit {names[body.TargetId]} with {attack.Weapon} for {damage} damage." : $"Missed {names[body.TargetId]} with {attack.Weapon}.";
-            return new CombatHit(names[member.CharacterId], names[body.TargetId], attack.Weapon, roll, ac, hit, critical,
-                damage, target.HitPoints, target.HitPoints == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding);
+            var targetName = enemy?.Stats.Name ?? names[body.TargetId];
+            var hp = enemy?.Stats.HitPoints ?? target!.HitPoints;
+            operation.SubjectCharacterId = targetId;
+            operation.Summary = hit ? $"Hit {targetName} with {attack.Weapon} for {damage} damage." : $"Missed {targetName} with {attack.Weapon}.";
+            return new CombatHit(names[member.CharacterId], targetName, attack.Weapon, roll, ac, hit, critical,
+                damage, hp, hp == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding);
         }, ct);
 
     private Task<IResult> HealthAsync(HttpContext h, Guid id, Guid character, CombatHealthEdit body, CancellationToken ct) =>
@@ -427,7 +433,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var op = commands.New(h, scope, body, actor, seasonId, kind);
         op.SubjectCharacterId = actor;
         var value = await apply(season, member, op);
-        await AmorRP.Server.Features.Roleplay.PlaySessionService.RecordRoll(db, op, value, ct);
+        var sessionId = body switch { CombatAttack attack => attack.SessionId, SkillUse skill => skill.SessionId, _ => null };
+        await AmorRP.Server.Features.Roleplay.PlaySessionService.RecordRoll(db, op, value, sessionId, ct);
         var result = await commands.SaveAsync(h, op, new CommandResult<T>(op.Id, value), ct);
         await transaction.CommitAsync(ct);
         return result;
