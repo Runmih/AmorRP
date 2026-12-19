@@ -42,12 +42,6 @@ public sealed partial class SeasonsPanel
         if (ImGui.Button(create)) OpenCreateCommunity?.Invoke();
         ImGui.EndDisabled();
     }
-    private static void DrawSectionHeading(string title)
-    {
-        ImGui.TextColored(InventoryGold, title);
-        ImGui.Separator();
-    }
-
     private bool showSuccessfulActivity;
 
     public void DrawActivityLog()

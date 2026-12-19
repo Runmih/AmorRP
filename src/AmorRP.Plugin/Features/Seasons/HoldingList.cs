@@ -15,7 +15,7 @@ public sealed partial class SeasonsPanel
         "weapon" => FontAwesomeIcon.Khanda,
         "armor" => FontAwesomeIcon.Tshirt,
         "shield" => FontAwesomeIcon.ShieldAlt,
-        "book" => FontAwesomeIcon.Book,
+        "book" or "tome" => FontAwesomeIcon.Book,
         "letter" => FontAwesomeIcon.Envelope,
         _ => FontAwesomeIcon.StickyNote
     };

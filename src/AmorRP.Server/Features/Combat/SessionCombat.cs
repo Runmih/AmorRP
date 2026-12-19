@@ -12,14 +12,14 @@ namespace AmorRP.Server.Features.Combat;
 
 public sealed partial class CombatService
 {
-    internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct)> SessionActionsAsync(
+    internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct, int AbilityPoints)> SessionActionsAsync(
         CommunityRow season, MembershipRow member, CancellationToken ct)
     {
         var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
         var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
         var library = Library(season);
-        return (library.Version, GrantedSkills(season, member, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
-            !member.CombatRestricted && sheet.HitPoints > 0);
+        return (library.Version, GrantedSkills(season, member, sheet, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
+            !member.CombatRestricted && sheet.HitPoints > 0, sheet.AbilityPoints);
     }
 
     private async Task<SessionEnemy?> GetSessionTargetAsync(CommunityRow season, Guid actor, Guid? roomId, Guid? playerId, Guid? enemyId, CancellationToken ct)

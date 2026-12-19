@@ -38,12 +38,15 @@ public sealed partial class FoundationTests
         using (var response = await owner.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
 
         var category = (await Recipe(owner, season)).CategoryId;
-        var write = new DefinitionWrite("potion", "Stat Potion", category, "", true, new(1, "drinks a training potion."), StatPoints: 2);
+        var training = new StatusEffect(Guid.NewGuid(), 0, "Training", 0, "upgrade", 2, null, null, Resource: ProgressionRules.PointBuy);
+        var firstEffect = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + training.Id, training);
+        var write = new DefinitionWrite("potion", "Stat Potion", category, "", true, new(1, "drinks a training potion."), StatusEffect: firstEffect.Reference());
         var definition = await Command<Definition>(owner, HttpMethod.Post, root + "/item-definitions", write);
         var item = (await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions",
             new PotionCreate(definition.Id, definition.Revision, 1))).Holding;
+        var revisedEffect = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + training.Id, firstEffect with { Amount = 7 });
         await Command<Definition>(owner, HttpMethod.Patch, root + "/item-definitions/" + definition.Id,
-            write with { StatPoints = 7 }, $"\"definition:{definition.Id:N}:{definition.Revision}\"");
+            write with { StatusEffect = revisedEffect.Reference() }, $"\"definition:{definition.Id:N}:{definition.Revision}\"");
         await Command<ConsumptionResult>(owner, HttpMethod.Post, root + $"/inventory/{item.Id}/use", new ConsumptionRequest(item.Version, false, ""));
         var trained = (await owner.GetFromJsonAsync<CombatSheet>(combat, ct))!;
         Assert.Equal(2, trained.AvailablePoints);

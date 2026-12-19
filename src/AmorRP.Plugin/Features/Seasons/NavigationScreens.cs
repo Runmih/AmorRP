@@ -10,12 +10,14 @@ public sealed partial class SeasonsPanel
     private bool CanCraft(CraftingDiscipline discipline) => discipline switch
     {
         CraftingDiscipline.Cooking => CanCraftCooking,
+        CraftingDiscipline.Tomes => session != null,
         CraftingDiscipline.Blacksmithing => CanBlacksmith,
         _ => CanCraftPotions
     };
     private bool CanDefine(CraftingDiscipline discipline) => discipline switch
     {
         CraftingDiscipline.Cooking => CanDefineCooking,
+        CraftingDiscipline.Tomes => Owner,
         CraftingDiscipline.Blacksmithing => CanDefineBlacksmith,
         _ => CanDefinePotions
     };
@@ -31,7 +33,8 @@ public sealed partial class SeasonsPanel
             ("potion_points", "Alchemy", CanCraftPotions),
             ("cooking_points", "Cooking", CanCraftCooking),
             (CombatRules.BlacksmithingQuota, "Blacksmithing", CanBlacksmith),
-            ("gathering_points", "Gathering", CanGather)
+            ("gathering_points", "Gathering", CanGather),
+            ("letters", "Writing", session != null)
         ];
         var discipline = disciplines.FirstOrDefault(entry => entry.Allowed && entry.Kind == craftingQuotaKind);
         if (!discipline.Allowed) discipline = disciplines.FirstOrDefault(entry => entry.Allowed);
@@ -48,11 +51,6 @@ public sealed partial class SeasonsPanel
 
     private void DrawCraftingTabs()
     {
-        if (!CanCraftPotions && !CanCraftCooking && !CanBlacksmith && !CanGather)
-        {
-            Wrapped("Ask the season owner or an authorized moderator for Alchemy or Cooking access.");
-            return;
-        }
         DrawRefreshState(inventoryRefresh, "Crafting");
         if (!inventoryRefresh.HasLoaded && definitions.Length == 0) return;
         if (!ImGui.BeginTabBar("CraftingSubtabs")) return;
@@ -67,6 +65,7 @@ public sealed partial class SeasonsPanel
             ImGui.EndChild();
             ImGui.EndTabItem();
         }
+        DrawCraftingTab("Tomes", CanCraft(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes, "letters");
         ImGui.EndTabBar();
     }
 
@@ -109,6 +108,7 @@ public sealed partial class SeasonsPanel
         DrawRecipeEditorTab("Alchemy recipes", CanDefinePotions, CraftingDiscipline.Alchemy);
         DrawRecipeEditorTab("Cooking recipes", CanDefineCooking, CraftingDiscipline.Cooking);
         DrawRecipeEditorTab("Blacksmithing recipes", CanDefineBlacksmith, CraftingDiscipline.Blacksmithing);
+        DrawRecipeEditorTab("Tomes", CanDefine(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes);
         ImGui.EndTabBar();
     }
 }

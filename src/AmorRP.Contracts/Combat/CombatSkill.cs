@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace AmorRP.Contracts.Combat;
 
 public sealed record CombatSkill(Guid Id, string Name, string Description, string Kind, string Icon,
-    string Target, string Resolution, string RollAbility, int SaveDc, SkillEffect[] Effects);
+    string Target, string Resolution, string RollAbility, int SaveDc, SkillEffect[] Effects,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ApCost = 0);
 
 public sealed record SkillEffect(string Kind, int DiceCount = 0, int DiceSides = 0, string? Ability = null, StatusEffectReference? Status = null);
 public sealed record SkillLibrary(int Version, CombatSkill[] Skills);

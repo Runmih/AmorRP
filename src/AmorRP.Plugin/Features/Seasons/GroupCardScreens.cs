@@ -111,8 +111,7 @@ public sealed partial class SeasonsPanel
         if (reward.Length > 0) height += lines + ImGui.CalcTextSize(reward, false, width).Y + gap.Y * 2;
 
         ImGui.PushID(id.ToString());
-        PushCardStyle();
-        if (ImGui.BeginChild(childId, new Vector2(0, height), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        if (UiPanels.BeginSurface(childId, new Vector2(0, height), UiPanels.NoScroll))
         {
             ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
             Wrapped(title);

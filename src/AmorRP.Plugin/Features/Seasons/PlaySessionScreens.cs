@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Numerics;
+using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Game;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -28,7 +30,7 @@ public sealed partial class SeasonsPanel
     private string playSessionError = "";
     private Guid? layoutDraftRoom;
     private PlaySessionBoardLayout? layoutSaved, layoutDraft;
-    private int boardDraftGridSize;
+    private PlaySessionBoardLayout? boardDraftLayout;
     public bool HasPlaySessionInvites => playSession.Invites.Length > 0;
     private string PlaySessionPath => $"api/v2/seasons/{playSessionSeason}/play-session";
 
@@ -40,7 +42,7 @@ public sealed partial class SeasonsPanel
         playSessionTitle = boardText = playSessionError = "";
         boardIndex = boardDraftVersion = 0;
         boardDraftRoom = layoutDraftRoom = null;
-        layoutSaved = layoutDraft = null;
+        layoutSaved = layoutDraft = boardDraftLayout = null;
         boardFigurineDraft = null; figurineLabel = "";
         ResetSessionPanels();
     }
@@ -70,29 +72,12 @@ public sealed partial class SeasonsPanel
 
     private void DrawPlaySession()
     {
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(InventoryGold, "SESSION");
-        var room = playSession.Current;
-        if (room != null)
-        {
-            ImGui.SameLine();
-            if (ActionButton("Leave session")) ChangePlaySession(new("leave", room.Id), "Leave session");
-            var label = playSession.Invites.Length > 0 ? $"Sessions ({playSession.Invites.Length} new)" : "Sessions";
-            var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
-            var buttonLeft = right - ImGui.CalcTextSize(label).X - ImGui.GetStyle().FramePadding.X * 2;
-            if (buttonLeft > ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetStyle().ItemSpacing.X)
-                ImGui.SameLine(buttonLeft);
-            if (ImGui.Button(label + "###SessionDrawer"))
-            {
-                sessionDrawerOpen = !sessionDrawerOpen;
-                if (sessionDrawerOpen) controlledEnemyId = null;
-            }
-        }
+        ImGui.TextColored(InventoryGold, "Session");
         if (!playSessionSeason.HasValue) { Wrapped("An active season is required."); return; }
         DrawRefreshState(playSessionRefresh, "Session");
         if (playSessionError.Length > 0) Wrapped(playSessionError);
         if (!playSessionRefresh.HasLoaded) return;
-        if (room == null)
+        if (playSession.Current is not { } room)
         {
             DrawSectionHeading("Sessions");
             DrawSessionList();
@@ -100,35 +85,85 @@ public sealed partial class SeasonsPanel
         }
 
         PrepareSessionPanels(room);
-
-        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-        Wrapped(room.Title);
-        ImGui.PopStyleColor();
         var host = room.HostId == session?.Character.Id;
-        if (!ImGui.BeginTable("PlaySessionLayout", 3, ImGuiTableFlags.SizingStretchProp)) return;
-        ImGui.TableSetupColumn("Rolls", ImGuiTableColumnFlags.WidthStretch, .24f);
-        ImGui.TableSetupColumn("Board", ImGuiTableColumnFlags.WidthStretch, .52f);
-        ImGui.TableSetupColumn("Players", ImGuiTableColumnFlags.WidthStretch, .24f);
-        ImGui.TableNextColumn();
-        DrawSessionRolls(room);
-        ImGui.TableNextColumn();
-        ImGui.PushID(room.Id.ToString());
-        DrawPlayBoard(room, host);
-        ImGui.PopID();
-        ImGui.TableNextColumn();
-        DrawSessionPlayers(room, host);
-        ImGui.Spacing();
-        DrawSessionEnemies(room, host);
-        ImGui.Spacing();
-        DrawSessionNotes(room, host);
+        if (UiPanels.HeadingButton(room.Title, "Leave session", "Leave session", disabled: !CanEditBoard))
+            ChangePlaySession(new("leave", room.Id), "Leave session");
+        var inviteCount = playSession.Invites.Length;
+        var tooltip = inviteCount == 0 ? "Sessions" : $"Sessions · {inviteCount} new";
+        sessionDrawer.Draw("SessionDrawer", "Sessions", tooltip, inviteCount > 0,
+            () => DrawSessionWorkspace(room, host), DrawSessionDrawer);
+        DrawSessionEnemyWindow(room, host);
+    }
+
+    private void DrawSessionWorkspace(PlaySessionView room, bool host)
+    {
+        var available = ImGui.GetContentRegionAvail();
+        var height = Math.Max(ImGui.GetFrameHeight() * 6, available.Y - ImGui.GetStyle().ItemSpacing.Y);
+        if (available.X < ImGui.GetFontSize() * 33)
+        {
+            DrawSessionBoardPanel(room, host, height * .66f);
+            if (!BeginFormColumns("SessionCompactLayout", 19, 1, 1)) return;
+            ImGui.TableNextColumn();
+            DrawSessionRollPanel(room, height * .42f);
+            ImGui.TableNextColumn();
+            DrawSessionRosterPanel(room, host, height * .42f);
+        }
+        else
+        {
+            if (!BeginFormColumns("PlaySessionLayout", 0, .95f, 2.1f, 1.03f)) return;
+            ImGui.TableNextColumn();
+            DrawSessionRollPanel(room, height);
+            ImGui.TableNextColumn();
+            DrawSessionBoardPanel(room, host, height);
+            ImGui.TableNextColumn();
+            DrawSessionRosterPanel(room, host, height);
+        }
         ImGui.EndTable();
-        DrawSessionSideWindows(room, host);
+    }
+
+    private void DrawSessionRollPanel(PlaySessionView room, float height)
+    {
+        if (UiPanels.BeginSurface("SessionRollPanel", new(0, height))) DrawSessionRolls(room);
+        UiPanels.EndSurface();
+    }
+
+    private void DrawSessionBoardPanel(PlaySessionView room, bool host, float height)
+    {
+        if (UiPanels.BeginSurface("SessionBoardPanel", new(0, height)))
+        {
+            ImGui.PushID(room.Id.ToString());
+            DrawPlayBoard(room, host);
+            ImGui.PopID();
+        }
+        UiPanels.EndSurface();
+    }
+
+    private void DrawSessionRosterPanel(PlaySessionView room, bool host, float height)
+    {
+        if (UiPanels.BeginSurface("SessionRosterPanel", new(0, height)))
+        {
+            DrawSessionPlayers(room, host);
+            ImGui.Spacing();
+            DrawSessionEnemies(room, host);
+            ImGui.Spacing();
+            DrawSessionNotes(room, host);
+        }
+        UiPanels.EndSurface();
+    }
+
+    private void DrawSessionDrawer()
+    {
+        DrawSectionHeading("Sessions");
+        DrawSessionListings("Hosted", hosted: true);
+        DrawSessionListings("Joined", hosted: false);
+        DrawSessionInvites();
+        DrawSessionStart(stacked: true);
     }
 
     private void DrawSessionList()
     {
         DrawSessionStart();
-        if (BeginRecipeColumns("SessionDrawerLists", 24, 1, 1))
+        if (BeginFormColumns("SessionDrawerLists", 24, 1, 1))
         {
             ImGui.TableNextColumn();
             DrawSessionListings("Hosted", hosted: true);
@@ -208,8 +243,12 @@ public sealed partial class SeasonsPanel
 
     private void DrawSessionPlayers(PlaySessionView room, bool host)
     {
-        if (host) DrawSessionInvitesFromParty(room);
-        DrawSectionHeading("Players");
+        if (host)
+        {
+            if (UiPanels.HeadingButton("Players", "Invite from party", "Invite from party")) sessionInvitesOpen = !sessionInvitesOpen;
+            if (sessionInvitesOpen) DrawSessionInvitesFromParty(room);
+        }
+        else DrawSectionHeading("Players");
         foreach (var person in room.Players)
         {
             ImGui.PushID(person.Id.ToString());
@@ -227,11 +266,7 @@ public sealed partial class SeasonsPanel
                 if (RowAction(FontAwesomeIcon.Times, person.Invited ? "Withdraw invitation" : "Remove player", destructive: true))
                     ChangePlaySession(new("kick", room.Id, person.Id), "Remove session player");
             }
-            if (person.Vitals is { } vitals)
-            {
-                DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
-                ImGui.TextUnformatted($"Movement {vitals.Movement}");
-            }
+            if (person.Vitals is { } vitals) DrawSessionUnitVitals(vitals);
             if (!person.Invited && (person.Id != session?.Character.Id || host && controlledEnemyId != null))
                 DrawSessionTargetButton(new(person.Id, null));
             EndContentCard(SessionPlayerOutline);
@@ -239,9 +274,15 @@ public sealed partial class SeasonsPanel
         }
     }
 
+    private static void DrawSessionUnitVitals(CharacterVitals vitals, int? armorClass = null)
+    {
+        DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
+        if (armorClass == null) DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
+        Wrapped(armorClass is { } ac ? $"Movement {vitals.Movement} · AC {ac}" : $"Movement {vitals.Movement}");
+    }
+
     private void DrawSessionInvitesFromParty(PlaySessionView room)
     {
-        if (!ImGui.CollapsingHeader("Invite from party", ImGuiTreeNodeFlags.DefaultOpen)) return;
         var targets = PartySessionTargets();
         if (targets.Length == 0) ImGui.TextDisabled("No other characters in your in-game party.");
         foreach (var target in targets)
@@ -282,55 +323,67 @@ public sealed partial class SeasonsPanel
     {
         DrawSectionHeading("Rolls");
         if (room.Rolls.Length == 0) { ImGui.TextDisabled("Rolls from Actions appear here."); return; }
-        ImGui.BeginChild("SessionRollList", new(0, ImGui.GetFrameHeightWithSpacing() * 9), true);
         foreach (var entry in room.Rolls)
         {
-            ImGui.TextColored(InventoryGold, entry.Roller);
+            ImGui.PushID(entry.Id.ToString());
+            BeginContentCard("SessionRoll", entry.Roller);
             Wrapped(entry.Action);
             if (entry.Roll is { } roll)
             {
                 var modifier = roll.Modifier + roll.Proficiency + roll.StatusModifier;
-                Wrapped($"{roll.Die} {Signed(modifier)} = {roll.Total}");
+                ImGui.TextColored(InventoryGold, $"{roll.Die} {Signed(modifier)} = {roll.Total}");
             }
             if (entry.Detail.Length > 0) Wrapped(entry.Detail);
-            ImGui.Separator();
+            EndContentCard();
+            ImGui.PopID();
         }
-        ImGui.EndChild();
     }
 
     private void DrawPlayBoard(PlaySessionView room, bool host)
     {
-        DrawSectionHeading("Board");
-        if (host) DrawBoardLayout(room);
-        var side = room.GridSize;
-        var cellSize = room.CellSize * ImGuiHelpers.GlobalScale;
-        var spacing = ImGui.GetStyle().ItemSpacing;
-        var boardHeight = side * cellSize + (side - 1) * spacing.Y;
-        var boardWidth = side * cellSize + (side - 1) * spacing.X;
-        var maxHeight = Math.Max(ImGui.GetFrameHeight() * 8, ImGui.GetWindowHeight() * .65f);
-        var scrollbar = boardWidth > ImGui.GetContentRegionAvail().X ? ImGui.GetStyle().ScrollbarSize : 0;
+        if (host)
+        {
+            if (UiPanels.HeadingButton("Board", "Board settings", "Board settings")) boardSettingsSlide.Open = !boardSettingsSlide.Open;
+            DrawBoardLayout(room);
+        }
+        else DrawSectionHeading("Board");
+
+        var layout = room.Layout;
+        var cellSize = layout.CellSize * ImGuiHelpers.GlobalScale;
+        var gap = 3 * ImGuiHelpers.GlobalScale;
+        var padding = 6 * ImGuiHelpers.GlobalScale;
+        var boardHeight = layout.RowCount * cellSize + (layout.RowCount - 1) * gap;
+        var boardWidth = layout.Columns * cellSize + (layout.Columns - 1) * gap;
+        var maxHeight = Math.Max(ImGui.GetFrameHeight() * 6, ImGui.GetWindowHeight() * .66f);
+        var scrollbar = boardWidth + padding * 2 > ImGui.GetContentRegionAvail().X ? ImGui.GetStyle().ScrollbarSize : 0;
         var cells = room.Cells.ToDictionary(cell => cell.Index);
         var figurines = (room.Figurines ?? []).ToDictionary(figure => figure.Index);
         var openCell = false;
-        if (ImGui.BeginChild("SessionGrid", new Vector2(0, Math.Min(maxHeight, boardHeight + scrollbar + 2)),
-                false, ImGuiWindowFlags.HorizontalScrollbar))
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(gap));
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg]);
+        if (ImGui.BeginChild("SessionGrid", new Vector2(0, Math.Min(maxHeight, boardHeight + scrollbar + padding * 2)),
+                false, ImGuiWindowFlags.HorizontalScrollbar | ImGuiWindowFlags.AlwaysUseWindowPadding))
         {
             var boardLeft = ImGui.GetCursorPosX() + Math.Max(0, (ImGui.GetContentRegionAvail().X - boardWidth) / 2);
-            openCell = DrawBoardCells(room, host, cellSize, boardLeft, cells, figurines);
+            openCell = DrawBoardCells(room, layout, host, cellSize, boardLeft, cells, figurines);
         }
         ImGui.EndChild();
+        ImGui.PopStyleColor();
+        ImGui.PopStyleVar(2);
         if (openCell) ImGui.OpenPopup("Session cell");
         DrawSessionActions(room);
+        ImGui.Separator();
         DrawBoardTools(room, host);
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
-        if (side != boardDraftGridSize)
+        if (layout.Columns != boardDraftLayout?.Columns || layout.RowCount != boardDraftLayout?.RowCount)
         {
             Wrapped("The grid was resized. Reopen the square to edit it.");
             if (ImGui.Button("Close")) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
             return;
         }
-        ImGui.TextUnformatted($"{(char)('A' + boardIndex % side)}{1 + boardIndex / side}");
+        ImGui.TextUnformatted($"{(char)('A' + boardIndex % layout.Columns)}{1 + boardIndex / layout.Columns}");
         DrawFigurineOptions(room, figurines.GetValueOrDefault(boardIndex), host);
         if (host)
         {
@@ -354,53 +407,66 @@ public sealed partial class SeasonsPanel
     }
     private void DrawBoardLayout(PlaySessionView room)
     {
-        if (ImGui.Button("Board settings")) boardSettingsOpen = !boardSettingsOpen;
-        var progress = SlideProgress(ref boardSettingsProgress, boardSettingsOpen, .16f);
+        var progress = boardSettingsSlide.Advance(.16f);
         if (progress <= 0) return;
-        var style = ImGui.GetStyle();
-        var height = ImGui.GetFrameHeight() * 3 + ImGui.GetTextLineHeight() + style.ItemSpacing.Y * 4;
-        ImGui.BeginChild("SessionBoardSettingsSlide", new(0, Math.Max(1, height * progress)), false,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-        var saved = new PlaySessionBoardLayout(room.GridSize, room.CellSize);
-        if (layoutDraftRoom != room.Id || layoutSaved != saved)
+        const float minimumRowWidth = 15;
+        var fieldsOnOneRow = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * minimumRowWidth;
+        var fieldsHeight = ImGui.GetTextLineHeightWithSpacing() + ImGui.GetFrameHeightWithSpacing()
+            + ImGui.GetStyle().CellPadding.Y * 2;
+        var height = fieldsHeight * (fieldsOnOneRow ? 1 : 3) + ImGui.GetFrameHeightWithSpacing();
+        if (ImGui.BeginChild("SessionBoardSettingsSlide", new(0, Math.Max(1, height * progress)), false, UiPanels.NoScroll))
         {
-            layoutDraftRoom = room.Id;
-            layoutSaved = layoutDraft = saved;
+            var saved = room.Layout;
+            if (layoutDraftRoom != room.Id || layoutSaved != saved)
+            {
+                layoutDraftRoom = room.Id;
+                layoutSaved = layoutDraft = saved;
+            }
+            var columns = layoutDraft!.Columns;
+            var rows = layoutDraft.RowCount;
+            var size = layoutDraft.CellSize;
+            ImGui.BeginDisabled(!CanEditBoard || !boardSettingsSlide.Open);
+            if (BeginFormColumns("SessionBoardFields", minimumRowWidth, 1, 1, 1.45f))
+            {
+                ImGui.TableNextColumn();
+                FieldLabel("Columns");
+                ImGui.InputInt("##BoardColumns", ref columns, 0);
+                ImGui.TableNextColumn();
+                FieldLabel("Rows");
+                ImGui.InputInt("##BoardRows", ref rows, 0);
+                ImGui.TableNextColumn();
+                FieldLabel("Cell size");
+                ImGui.SliderInt("##BoardCellSize", ref size, PlaySessionEdit.MinimumCellSize, PlaySessionEdit.MaximumCellSize, "%d px");
+                ImGui.EndTable();
+            }
+            layoutDraft = new(columns, size, rows);
+            var valid = columns is >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize
+                && rows is >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize;
+            ImGui.BeginDisabled(!valid || layoutDraft == saved);
+            if (ActionButton("Apply board settings"))
+                ChangePlaySession(new("layout", room.Id, BoardVersion: room.BoardVersion, Layout: layoutDraft), "Resize session board");
+            ImGui.EndDisabled();
+            if (!valid && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip($"Use {PlaySessionEdit.MinimumGridSize}–{PlaySessionEdit.MaximumGridSize} rows and columns.");
+            ImGui.EndDisabled();
         }
-        var side = layoutDraft!.GridSize;
-        var size = layoutDraft.CellSize;
-        ImGui.BeginDisabled(!CanEditBoard || !boardSettingsOpen);
-        ImGui.SliderInt("Grid size", ref side, PlaySessionEdit.MinimumGridSize, PlaySessionEdit.MaximumGridSize);
-        ImGui.TextDisabled($"{side} × {side} squares");
-        ImGui.SliderInt("Cell size", ref size, PlaySessionEdit.MinimumCellSize, PlaySessionEdit.MaximumCellSize);
-        layoutDraft = new(side, size);
-        ImGui.BeginDisabled(layoutDraft == saved);
-        if (ActionButton("Apply board settings"))
-            ChangePlaySession(new("layout", room.Id, BoardVersion: room.BoardVersion, Layout: layoutDraft), "Resize session board");
-        ImGui.EndDisabled();
-        ImGui.EndDisabled();
         ImGui.EndChild();
     }
 
-    private bool DrawBoardCells(PlaySessionView room, bool host, float cellSize, float boardLeft,
+    private bool DrawBoardCells(PlaySessionView room, PlaySessionBoardLayout layout, bool host, float cellSize, float boardLeft,
         Dictionary<int, PlaySessionCell> cells, Dictionary<int, PlaySessionFigurine> figurines)
     {
-        var side = room.GridSize;
         var openCell = false;
-        for (var index = 0; index < side * side; index++)
+        for (var index = 0; index < layout.CellCount; index++)
         {
-            if (index % side == 0) ImGui.SetCursorPosX(boardLeft);
+            if (index % layout.Columns == 0) ImGui.SetCursorPosX(boardLeft);
             else ImGui.SameLine();
             ImGui.PushID(index);
             cells.TryGetValue(index, out var cell);
             figurines.TryGetValue(index, out var figure);
             var color = BoardColors[cell?.Color ?? 0];
-            ImGui.PushStyleColor(ImGuiCol.Button, color);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Vector4.Lerp(color, Vector4.One, .18f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, Vector4.Lerp(color, Vector4.One, .27f));
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
-            var selected = ImGui.Button(label + "###BoardCell", new Vector2(cellSize));
-            ImGui.PopStyleColor(3);
+            var selected = UiPanels.TintedButton(label + "###BoardCell", new Vector2(cellSize), color);
             if (figure != null)
             {
                 var target = FigurineTarget(figure);
@@ -426,7 +492,7 @@ public sealed partial class SeasonsPanel
             if (!(edit || selected && figure == null && host) || !host && (figure == null || !CanControlFigurine(figure, host))) continue;
             boardIndex = index;
             boardDraftRoom = room.Id;
-            boardDraftGridSize = side;
+            boardDraftLayout = layout;
             boardText = cell?.Text ?? "";
             boardDraftVersion = room.BoardVersion;
             boardFigurineDraft = figure;

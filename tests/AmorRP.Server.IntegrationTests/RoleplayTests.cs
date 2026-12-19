@@ -5,6 +5,11 @@ using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Combat;
+using AmorRP.Server.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AmorRP.Server.IntegrationTests;
@@ -317,6 +322,32 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
+    public async Task Rectangular_board_migration_preserves_the_row_count_and_cells_of_an_existing_square_board()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        await Login(host, "65521");
+        var season = await Create(host);
+        var path = $"/api/v2/seasons/{season.Id}/play-session/commands";
+        var room = await Command<Guid>(host, HttpMethod.Post, path, new PlaySessionEdit("start", Title: "Old square board"));
+        await Command<Guid>(host, HttpMethod.Post, path, new PlaySessionEdit("layout", room, BoardVersion: 1, Layout: new(12, 40)));
+        await Command<Guid>(host, HttpMethod.Post, path, new PlaySessionEdit("cell", room, Cell: new(143, 4, "Corner"), BoardVersion: 2));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
+        await db.GetService<IMigrator>().MigrateAsync("20261219130228_SessionHostNotes", ct);
+        await db.Database.MigrateAsync(ct);
+        var restored = await db.PlaySessions.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((12, 12, 40), (restored.GridSize, restored.GridRows, restored.CellSize));
+        Assert.Equal(new PlaySessionCell(143, 4, "Corner"), Assert.Single(System.Text.Json.JsonSerializer.Deserialize<PlaySessionCell[]>(restored.Board)!));
+        await Command<Guid>(host, HttpMethod.Post, path, new PlaySessionEdit("layout", room, BoardVersion: restored.BoardVersion, Layout: new(12, 40, 13)));
+        var rejected = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261219130228_SessionHostNotes", ct));
+        Assert.Contains("restore a matching backup", rejected.MessageText);
+    }
+
+    [Fact]
     public async Task Figurines_have_distinct_ownership_enforce_square_occupancy_and_preserve_terrain()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -373,29 +404,38 @@ public sealed partial class FoundationTests
         await Edit(guest, new("label_figurine", room, Figurine: new(scout.Id, Label: "Wing", Version: scout.Version + 1)));
         Assert.Equal("Wing", Assert.Single((await View(host)).Figurines!, item => item.OwnerId == guestId).Label);
         board = await View(host);
-        Assert.Equal((8, 40), (board.GridSize, board.CellSize));
+        Assert.Equal((8, 8, 40), (board.Layout.Columns, board.Layout.RowCount, board.CellSize));
         await Edit(host, new("cell", room, Cell: new(46, 4, "Forest"), BoardVersion: board.BoardVersion));
         board = await View(host);
-        var resize = new PlaySessionEdit("layout", room, BoardVersion: board.BoardVersion, Layout: new(12, 52));
+        var resize = new PlaySessionEdit("layout", room, BoardVersion: board.BoardVersion, Layout: new(12, 52, 6));
         await Reject(guest, resize, HttpStatusCode.Forbidden);
         await Edit(host, resize);
         var expanded = await View(guest);
-        Assert.Equal((12, 52), (expanded.GridSize, expanded.CellSize));
+        Assert.Equal((12, 6, 52), (expanded.Layout.Columns, expanded.Layout.RowCount, expanded.CellSize));
         Assert.Contains(expanded.Cells, cell => cell.Index == 66 && cell.Text == "Forest");
         lead = Assert.Single(expanded.Figurines!, pawn => pawn.OwnerId == hostId);
-        await Reject(host, Move(lead, 112) with { BoardVersion = board.BoardVersion }, HttpStatusCode.Conflict);
-        await Edit(host, Move(lead, 112) with { BoardVersion = expanded.BoardVersion });
+        await Reject(host, Move(lead, 71) with { BoardVersion = board.BoardVersion }, HttpStatusCode.Conflict);
+        await Reject(host, Move(lead, 72) with { BoardVersion = expanded.BoardVersion }, HttpStatusCode.UnprocessableEntity);
+        await Reject(host, new("cell", room, Cell: new(72, 4, "Outside"), BoardVersion: expanded.BoardVersion), HttpStatusCode.UnprocessableEntity);
+        await Edit(host, Move(lead, 71) with { BoardVersion = expanded.BoardVersion });
         var shrink = new PlaySessionEdit("layout", room, BoardVersion: expanded.BoardVersion, Layout: new(8, 36));
         await Reject(host, shrink, HttpStatusCode.Conflict);
         var current = await View(host);
         lead = Assert.Single(current.Figurines!, pawn => pawn.OwnerId == hostId);
-        Assert.Equal(112, lead.Index);
+        Assert.Equal(71, lead.Index);
         await Edit(host, Move(lead, 14) with { BoardVersion = current.BoardVersion });
         await Edit(host, shrink);
         var restored = await View(guest);
-        Assert.Equal((8, 36), (restored.GridSize, restored.CellSize));
+        Assert.Equal((8, 8, 36), (restored.Layout.Columns, restored.Layout.RowCount, restored.CellSize));
         Assert.Contains(restored.Cells, cell => cell.Index == 46 && cell.Text == "Forest");
         Assert.Contains(restored.Figurines!, pawn => pawn.OwnerId == hostId && pawn.Index == 10);
+
+        await Edit(host, new("layout", room, BoardVersion: restored.BoardVersion, Layout: new(8, 36, 12)));
+        var taller = await View(host);
+        await Edit(host, new("cell", room, Cell: new(95, 4, "Last row"), BoardVersion: taller.BoardVersion));
+        taller = await View(host);
+        await Reject(host, shrink with { BoardVersion = taller.BoardVersion }, HttpStatusCode.Conflict);
+        Assert.Contains(taller.Cells, cell => cell.Index == 95);
 
         await Edit(host, new("kick", room, guestId));
         Assert.DoesNotContain((await View(host)).Figurines!, item => item.OwnerId == guestId);

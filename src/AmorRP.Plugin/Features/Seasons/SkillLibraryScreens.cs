@@ -144,6 +144,7 @@ public sealed partial class SeasonsPanel
         var resolution = skill.Resolution switch { "attack" => 1, "save" => 2, _ => 0 };
         var rollAbility = Math.Max(0, Array.IndexOf(SkillAbilities, skill.RollAbility));
         var saveDc = skill.SaveDc;
+        var apCost = skill.ApCost;
 
         ImGui.PushID(skill.Id.ToString("N"));
         BeginContentCard("AbilityCard", "Ability");
@@ -154,6 +155,7 @@ public sealed partial class SeasonsPanel
         FieldLabel("Description");
         ImGui.InputTextMultiline("##AbilityDescription", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
         ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
+        ImGui.InputInt("AP cost", ref apCost);
         ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
         DrawSectionHeading("Resolution");
         ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
@@ -186,7 +188,7 @@ public sealed partial class SeasonsPanel
             Name = name, Description = description, Kind = kind == 1 ? "spell" : "skill", Icon = icon,
             Target = target == 0 ? "self" : "selected",
             Resolution = resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
-            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects
+            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects, ApCost = Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost)
         };
     }
 
@@ -200,7 +202,7 @@ public sealed partial class SeasonsPanel
         remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
         if (effect == 2)
         {
-            var status = DrawStatusSelector(current.Status);
+            var status = DrawStatusSelector(current.Status, allowUpgrade: false);
             EndContentCard();
             return new("status", Status: status);
         }
@@ -209,7 +211,7 @@ public sealed partial class SeasonsPanel
         var dice = Math.Max(1, current.DiceCount);
         var sides = current.DiceSides == 0 ? 6 : current.DiceSides;
         var ability = Array.IndexOf(SkillAbilities, current.Ability) + 1;
-        if (BeginRecipeColumns("AbilityDice", 23, 1, 1, 1.25f))
+        if (BeginFormColumns("AbilityDice", 23, 1, 1, 1.25f))
         {
             ImGui.TableNextColumn();
             FieldLabel("Dice count");

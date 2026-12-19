@@ -58,14 +58,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return JsonSerializer.Serialize(gear);
     }
 
-    private async Task<CombatSheetRow> SheetAsync(Guid season, Guid character, bool write, CancellationToken ct)
-    {
-        var sheet = await db.CombatSheets.FindAsync([season, character], ct);
-        if (sheet != null) return sheet;
-        sheet = new CombatSheetRow { CommunityId = season, CharacterId = character };
-        if (write) db.CombatSheets.Add(sheet);
-        return sheet;
-    }
+    private Task<CombatSheetRow> SheetAsync(Guid season, Guid character, bool write, CancellationToken ct) =>
+        CharacterProgression.SheetAsync(db, season, character, write, ct);
 
     public async Task GrantPointsAsync(Guid season, Guid character, int amount, CancellationToken ct)
     {
@@ -93,9 +87,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
 
     private static int Modifier(CombatSheetRow sheet, string ability)
     {
-        var index = CombatRules.Abilities.ToList().IndexOf(ability);
+        var index = ProgressionRules.AbilityIndex(ability);
         ApiFault.Require(index >= 0, 422, "unknown_ability", "Choose a supported ability.");
-        return CombatRules.AbilityModifier(CombatRules.BaseScore + sheet.Allocated[index]);
+        return CombatRules.AbilityModifier(CharacterProgression.Score(sheet, index));
     }
 
     private async Task<CombatAttackProfile> AttackProfileAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct)
@@ -110,11 +104,12 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private static int MaximumHp(CombatSheetRow sheet) =>
-        CombatRules.HitPointMaximum(CombatRules.BaseScore + sheet.Allocated[CombatRules.ConstitutionIndex]);
+        CharacterProgression.MaximumHp(sheet);
 
     internal static CharacterVitals Vitals(CommunityRow season, IEnumerable<SeasonClass> selected, CombatSheetRow? sheet) =>
         new(sheet?.HitPoints ?? CombatRules.StartingHitPoints, sheet == null ? CombatRules.StartingHitPoints : MaximumHp(sheet),
-            Math.Max(0, season.BaseMovement + selected.Sum(c => c.MovementModifier)));
+            Math.Max(0, season.BaseMovement + selected.Sum(c => c.MovementModifier) + (sheet?.BonusMovement ?? 0)),
+            sheet?.AbilityPoints ?? CharacterVitals.DefaultAbilityPoints, sheet == null ? CharacterVitals.DefaultAbilityPoints : CharacterProgression.MaximumAp(sheet));
 
     private static void ApplyMaximumHpChange(CombatSheetRow sheet, int oldMaximum)
     {
@@ -124,7 +119,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private async Task<int> ArmorClassAsync(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, CancellationToken ct) =>
-        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX")) + (shield?.Gear.Value ?? 0)
+        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX")) + (shield?.Gear.Value ?? 0) + sheet.BonusArmorClass
         + await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "ac", ct);
 
     private async Task<int> TargetArmorClassAsync(CombatSheetRow sheet, CancellationToken ct)
@@ -165,10 +160,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
         var library = Library(season);
         var vitals = Vitals(season, SeasonClassService.Selected(season, member), sheet);
-        return new(sheet.Version, sheet.Allocated.Select(x => CombatRules.BaseScore + x).ToArray(), Available(season, sheet), sheet.BonusPoints,
+        return new(sheet.Version, CombatRules.Abilities.Select((_, index) => CharacterProgression.Score(sheet, index)).ToArray(), Available(season, sheet), sheet.BonusPoints,
             vitals.HitPoints, vitals.MaxHitPoints, await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
-            library.Version, GrantedSkills(season, member, library), shield,
-            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct), vitals.Movement);
+            library.Version, GrantedSkills(season, member, sheet, library), shield,
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct), vitals.Movement,
+            vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, await effects.ActiveModifiersAsync(season.Id, member.CharacterId, ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -214,8 +210,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var points = body.Points;
             ApiFault.Require(points is { Length: 6 } && points.All(x => x is >= 0 and <= CombatRules.PointBuyMaximum - CombatRules.BaseScore)
                 && points.Any(x => x > 0)
-                && points.Select((amount, i) => amount == 0 || CombatRules.BaseScore + sheet.Allocated[i] + amount <= CombatRules.PointBuyMaximum).All(valid => valid),
-                422, "invalid_stat_allocation", "Point buy can raise an ability to 15.");
+                && points.Select((amount, i) => amount == 0 || (CombatRules.BaseScore + sheet.Allocated[i] + amount <= CombatRules.PointBuyMaximum
+                    && CharacterProgression.Score(sheet, i) + amount <= CombatRules.MaximumScore)).All(valid => valid),
+                422, "invalid_stat_allocation", "Point buy stops at 15, and the total ability score cannot exceed 20.");
             var cost = points!.Select((amount, i) => CombatRules.AllocationCost(CombatRules.BaseScore + sheet.Allocated[i], amount)).Sum();
             ApiFault.Require(cost <= Available(season, sheet), 422, "invalid_stat_allocation", "The allocation exceeds your remaining point-buy budget.");
             var oldMaximum = MaximumHp(sheet);

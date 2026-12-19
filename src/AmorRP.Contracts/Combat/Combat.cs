@@ -14,14 +14,21 @@ public sealed record CombatAttackProfile(string Weapon, string Ability, int Abil
 }
 public sealed record CombatSheet(int Version, int[] Scores, int AvailablePoints, int BonusPoints, int HitPoints, int MaxHitPoints,
     int ArmorClass, EquippedItem? Weapon, EquippedItem? Armor, bool CanAttack, int ResetPotions, int SkillLibraryVersion = 0, CombatSkill[]? Skills = null,
-    EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null, int Movement = CombatPolicy.DefaultBaseMovement);
+    EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null, int Movement = CombatPolicy.DefaultBaseMovement,
+    int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints,
+    int[]? PermanentScores = null, ActiveCombatEffect[]? ActiveEffects = null);
 public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? BaseMovement = null)
 {
     public const int DefaultBaseMovement = 6;
     public const int MaximumBaseMovement = 24;
 }
-public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Movement);
+public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Movement,
+    int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints)
+{
+    public const int DefaultAbilityPoints = 10;
+}
+public sealed record ActiveCombatEffect(string Name, string Kind, int Amount, string? Ability, DateTimeOffset ExpiresAt);
 public sealed record CombatAllocation(int Version, int[] Points);
 public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 {

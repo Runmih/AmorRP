@@ -131,20 +131,22 @@ public sealed partial class SeasonsPanel
 
     private void DrawConsumeButton(HoldingDetails item)
     {
-        var sendEmote = destination >= 0;
+        var sendEmote = destination >= 0 && !string.IsNullOrWhiteSpace(item.Definition!.Potion.UseMessage);
         ImGui.BeginDisabled(item.Holding.Available < 1 || (sendEmote && !CanPost(item.Definition!.Potion.UseMessage, destination)));
-        if (ActionButton("Consume"))
+        var tome = item.Definition!.Lesson != null;
+        if (ActionButton(tome ? "Learn###Consume" : "Consume"))
             Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Holding.Id}/use",
                 new ConsumptionRequest(item.Holding.Version, sendEmote, sendEmote ? DestinationId(destination) : ""),
-                activity: $"Consume {item.Holding.Name}");
+                activity: tome ? $"Read {item.Holding.Name}" : $"Consume {item.Holding.Name}");
         ImGui.EndDisabled();
     }
 
     private void DrawConsumptionDetails(Definition definition)
     {
         if (definition.StatPoints > 0) ImGui.TextUnformatted($"Stat points: +{definition.StatPoints} permanent");
-        FieldLabel("Duration");
-        Wrapped(definition.StatusEffect is { } effect ? effect.Name + " · " + StatusSummary(effect) : "—");
+        if (definition.Lesson is { } lesson) DrawRecipeValue("Teaches", lesson.Name);
+        else if (definition.StatusEffect is { } effect) DrawRecipeValue("Effect", effect.Name + " · " + StatusSummary(effect));
+        if (string.IsNullOrWhiteSpace(definition.Potion.UseMessage)) return;
         FieldLabel("Emote text");
         Wrapped(string.IsNullOrWhiteSpace(definition.Potion.UseMessage) ? "—" : definition.Potion.UseMessage);
         FieldLabel("Emote Channel");

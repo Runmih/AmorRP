@@ -16,7 +16,7 @@ public sealed partial class SeasonsPanel
     private CombatGear? recipeGear;
     private StatusEffectReference? recipeStatus;
     private StatusEffect? pinnedRecipeStatus;
-    private int recipeStatPoints;
+    private AmorRP.Contracts.Inventory.TomeLesson? recipeLesson;
     private int recipeStackSize = 99;
     private string[] RecipeTypes => CraftingTypes.Types(recipeDiscipline);
     private string RecipeType => RecipeTypes[Math.Clamp(definitionType, 0, RecipeTypes.Length - 1)];
@@ -39,7 +39,7 @@ public sealed partial class SeasonsPanel
         pinnedRecipeStatus = recipe.StatusEffect;
         recipeStatus = pinnedRecipeStatus?.Reference();
         recipeGear = recipe.Gear;
-        recipeStatPoints = recipe.StatPoints;
+        recipeLesson = recipe.Lesson;
         recipeStackSize = recipe.MaxStackSize ?? 99;
         definitionType = Math.Max(0, Array.IndexOf(RecipeTypes, recipe.TypeId));
         definitionEditId = recipe.Id; definitionEditRevision = recipe.Revision; definitionName = recipe.Name;
@@ -47,7 +47,7 @@ public sealed partial class SeasonsPanel
         definitionCategory = Math.Max(0, Array.FindIndex(categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray(), x => x.Id == recipe.CategoryId));
     }
     private void NewRecipe()
-    { recipeGear = null; recipeStackSize = 99; recipeStatPoints = 0; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
+    { recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
     private string RecipeAccessLabel(Guid? groupId) => groupId is { } id
         ? communityGroups.FirstOrDefault(group => group.Id == id)?.Name ?? "Group"
         : "Global";
@@ -66,7 +66,7 @@ public sealed partial class SeasonsPanel
             var weaponType = Array.IndexOf(weaponTypes, gear.WeaponType ?? CombatRules.OtherWeaponType);
             FieldLabel("Weapon type");
             ImGui.Combo("##WeaponType", ref weaponType, weaponTypes, weaponTypes.Length);
-            if (BeginRecipeColumns("WeaponDice", 23, 1.45f, .75f, 1))
+            if (BeginFormColumns("WeaponDice", 23, 1.45f, .75f, 1))
             {
                 ImGui.TableNextColumn();
                 FieldLabel("Attack & damage stat");
@@ -132,7 +132,7 @@ public sealed partial class SeasonsPanel
                 if (!recipe.Retired && RowAction(FontAwesomeIcon.PowerOff, recipe.Enabled ? "Disable recipe" : "Enable recipe", active: recipe.Enabled))
                 {
                     var body = new DefinitionWrite(recipe.TypeId, recipe.Name, recipe.CategoryId, recipe.Description,
-                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, recipe.StatPoints, recipe.MaxStackSize);
+                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, MaxStackSize: recipe.MaxStackSize, TomeSkillId: recipe.Lesson?.SkillId);
                     Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{recipe.Id}", body,
                         ETag("definition", recipe.Id, recipe.Revision));
                     if (definitionEditId == recipe.Id) definitionEnabled = body.Enabled;
@@ -170,23 +170,18 @@ public sealed partial class SeasonsPanel
         {
             FieldLabel("Message posted when used");
             LimitedInput("##RecipeMessage", ref definitionMessage, ChatLimit, LiteralChatText.MaximumBytes + 1);
-            messageError = LiteralChatText.Error(definitionMessage, ChatLimit);
+            messageError = RecipeType == CraftingTypes.Tome && string.IsNullOrWhiteSpace(definitionMessage)
+                ? null : LiteralChatText.Error(definitionMessage, ChatLimit);
             DrawRecipeNote(messageError, $"{PlainText.Characters(definitionMessage)}/{ChatLimit} characters · {Encoding.UTF8.GetByteCount(definitionMessage)}/{LiteralChatText.MaximumBytes} bytes");
-            recipeStatus = DrawStatusSelector(recipeStatus, pinnedRecipeStatus);
-            if (RecipeType == "potion" && ImGui.CollapsingHeader("Extra effects", recipeStatPoints > 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
-            {
-                var grantPoints = recipeStatPoints > 0;
-                if (ImGui.Checkbox("Grant stat points", ref grantPoints)) recipeStatPoints = grantPoints ? 1 : 0;
-                if (grantPoints && ImGui.InputInt("Permanent stat points", ref recipeStatPoints))
-                    recipeStatPoints = Math.Clamp(recipeStatPoints, 1, 10);
-            }
+            if (RecipeType == CraftingTypes.Tome) DrawTomeLesson();
+            else recipeStatus = DrawStatusSelector(recipeStatus, pinnedRecipeStatus);
         }
         ImGui.Spacing();
         DrawSectionHeading("Production");
-        if (BeginRecipeColumns("RecipeProduction", 20, 1, 1))
+        if (BeginFormColumns("RecipeProduction", 20, 1, 1))
         {
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted($"{recipeDiscipline} points per unit");
+            ImGui.TextUnformatted(RecipeType == CraftingTypes.Tome ? "Writing points per tome" : $"{recipeDiscipline} points per unit");
             ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
             ImGui.InputInt("##RecipeCost", ref definitionCost);
             if (CraftingTypes.Alchemy.Contains(RecipeType))
@@ -204,11 +199,13 @@ public sealed partial class SeasonsPanel
         var stale = editing != null && editing.Revision != definitionEditRevision;
         if (stale) { Wrapped("This recipe changed on the server. Reload it before saving a new revision."); if (ImGui.Button("Reload saved recipe")) SelectRecipe(editing!); }
         if (editing?.Retired == true) Wrapped("This recipe is retired. Its existing copies still work. Select New recipe to define another.");
-        ImGui.BeginDisabled(choices.Length == 0 || nameError != null || descriptionError != null || messageError != null || !costValid || stale || editing?.Retired == true);
+        ImGui.BeginDisabled(choices.Length == 0 || nameError != null || descriptionError != null || messageError != null || !costValid || (RecipeType == CraftingTypes.Tome && recipeLesson == null) || stale || editing?.Retired == true);
         if (ActionButton(definitionEditId == null ? "Define recipe" : "Save recipe revision"))
         {
             var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,
-                isGear ? null : recipeStatus, recipeGear, recipeStatPoints, CraftingTypes.Alchemy.Contains(RecipeType) ? recipeStackSize : null);
+                isGear || RecipeType == CraftingTypes.Tome ? null : recipeStatus, recipeGear,
+                MaxStackSize: CraftingTypes.Alchemy.Contains(RecipeType) ? recipeStackSize : null,
+                TomeSkillId: RecipeType == CraftingTypes.Tome ? recipeLesson?.SkillId : null);
             if (definitionEditId.HasValue) Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{definitionEditId}", body, ETag("definition", definitionEditId.Value, definitionEditRevision ?? 0));
             else Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions", body);
         }
@@ -222,5 +219,15 @@ public sealed partial class SeasonsPanel
         if (narrow) EndContentCard();
         else EndCharacterPanel();
         ImGui.EndTable();
+    }
+    private void DrawTomeLesson()
+    {
+        ReadSkillLibrary();
+        FieldLabel("Teaches");
+        if (!ImGui.BeginCombo("##TomeLesson", recipeLesson?.Name.Replace("##", "# #") ?? "Choose a skill or spell")) return;
+        foreach (var skill in skillLibrary?.Skills ?? [])
+            if (ImGui.Selectable(SkillLabel(skill) + "###TomeLesson" + skill.Id, recipeLesson?.SkillId == skill.Id))
+                recipeLesson = new(skill.Id, skill.Name);
+        ImGui.EndCombo();
     }
 }

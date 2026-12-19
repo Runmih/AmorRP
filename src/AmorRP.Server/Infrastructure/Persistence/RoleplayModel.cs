@@ -34,6 +34,7 @@ public sealed class PlaySessionRow
     public required string Title { get; set; }
     public int BoardVersion { get; set; } = 1;
     public int GridSize { get; set; } = AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize;
+    public int GridRows { get; set; } = AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize;
     public int CellSize { get; set; } = AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize;
     public string Board { get; set; } = "[]";
     public string Figurines { get; set; } = "[]";
@@ -100,6 +101,7 @@ public sealed partial class AmorDbContext
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Figurines).HasDefaultValue("[]");
             e.Property(x => x.GridSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize);
+            e.Property(x => x.GridRows).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize);
             e.Property(x => x.CellSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize);
             e.Property(x => x.Notes).HasMaxLength(500).HasDefaultValue("");
             e.Property(x => x.NotesVersion).HasDefaultValue(1);

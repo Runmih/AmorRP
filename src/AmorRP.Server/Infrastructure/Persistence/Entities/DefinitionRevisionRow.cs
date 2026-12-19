@@ -5,6 +5,8 @@ public sealed class DefinitionRevisionRow
     public string? GearJson { get; set; }
     public int? MaxStackSize { get; set; }
     public int StatPoints { get; set; }
+    public Guid? TomeSkillId { get; set; }
+    public string? TomeSkillName { get; set; }
     public string? StatusEffectJson { get; set; }
     public Guid CommunityId { get; set; }
     public Guid DefinitionId { get; set; }

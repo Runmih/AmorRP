@@ -100,14 +100,14 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .ToArray();
         var rolls = await db.PlaySessionRolls.Where(row => row.SeasonId == room.SeasonId && row.SessionId == room.Id)
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
-        var (libraryVersion, skills, attack, canAct) = await combat.SessionActionsAsync(season, member, ct);
+        var (libraryVersion, skills, attack, canAct, ap) = await combat.SessionActionsAsync(season, member, ct);
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
             rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(),
             ReadFigurines(room).Select(figure => figure with { Effects = null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
             host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
-            libraryVersion, skills, attack, canAct);
+            libraryVersion, skills, attack, canAct, room.GridRows, ap);
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -287,7 +287,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
     private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit)
     {
         var cell = edit.Cell;
-        ApiFault.Require(cell != null && cell.Index >= 0 && cell.Index < room.GridSize * room.GridSize
+        ApiFault.Require(cell != null && cell.Index >= 0 && cell.Index < room.GridSize * room.GridRows
             && cell.Color is >= 0 and < PlaySessionEdit.ColorCount && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
             && PlainText.Error(cell.Text, PlaySessionEdit.MaximumCellText, multiline: true, required: false) == null,
             422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
@@ -303,26 +303,29 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var layout = edit.Layout;
         ApiFault.Require(layout is
             {
-                GridSize: >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize,
+                Columns: >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize,
+                RowCount: >= PlaySessionEdit.MinimumGridSize and <= PlaySessionEdit.MaximumGridSize,
                 CellSize: >= PlaySessionEdit.MinimumCellSize and <= PlaySessionEdit.MaximumCellSize
             }, 422, "invalid_session_layout", "Choose a grid and cell size within the supported range.");
         ApiFault.Require(room.BoardVersion == edit.BoardVersion, 409, "session_board_changed", "The board changed. Review the latest board before resizing.");
 
         var previous = room.GridSize;
-        var next = layout!.GridSize;
-        if (previous != next)
+        var columns = layout!.Columns;
+        var rows = layout.RowCount;
+        if (previous != columns || room.GridRows != rows)
         {
             var cells = JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [];
             var pawns = ReadFigurines(room);
-            bool Fits(int index) => index / previous < next && index % previous < next;
+            bool Fits(int index) => index / previous < rows && index % previous < columns;
             ApiFault.Require(cells.All(cell => Fits(cell.Index)) && pawns.All(pawn => Fits(pawn.Index)),
                 409, "session_grid_occupied", "Move pawns and clear terrain or notes outside the new grid before shrinking it.");
-            int Map(int index) => index / previous * next + index % previous;
+            int Map(int index) => index / previous * columns + index % previous;
             room.Board = JsonSerializer.Serialize(cells.Select(cell => cell with { Index = Map(cell.Index) }));
             room.Figurines = JsonSerializer.Serialize(pawns.Select(pawn => pawn with { Index = Map(pawn.Index), Version = pawn.Version + 1 }));
         }
 
-        room.GridSize = next;
+        room.GridSize = columns;
+        room.GridRows = rows;
         room.CellSize = layout.CellSize;
         room.BoardVersion++;
     }

@@ -74,7 +74,7 @@ public sealed partial class SeasonsPanel
         if (sheet.ResetPotions > 0)
         {
             ImGui.TextUnformatted($"Character Reset Potions: {sheet.ResetPotions}");
-            var canReset = sheet.Scores.Any(score => score > CombatRules.BaseScore) || classState?.Selected.Length > 0;
+            var canReset = sheet.Scores.Select((score, i) => score - (sheet.PermanentScores?[i] ?? 0)).Any(score => score > CombatRules.BaseScore) || classState?.Selected.Length > 0;
             ImGui.BeginDisabled(!canReset);
             if (ActionButton("Use Character Reset Potion")) Mutate("POST", CombatPath + "/reset", null);
             ImGui.EndDisabled();
@@ -84,14 +84,18 @@ public sealed partial class SeasonsPanel
 
     private void DrawCombatStats(CombatSheet sheet)
     {
-        var draftCost = sheet.Scores.Select((score, index) => CombatRules.AllocationCost(score, allocation[index])).Sum();
+        var purchased = sheet.Scores.Select((score, index) => score - (sheet.PermanentScores?[index] ?? 0)).ToArray();
+        var draftCost = purchased.Select((score, index) => CombatRules.AllocationCost(score, allocation[index])).Sum();
+        var active = (sheet.ActiveEffects ?? []).Where(effect => effect.ExpiresAt > DateTimeOffset.UtcNow).ToArray();
         ImGui.TextUnformatted($"Unspent points: {Math.Max(0, sheet.AvailablePoints - draftCost)}");
         if (sheet.BonusPoints > 0) ImGui.TextDisabled($"Permanent points earned from potions: {sheet.BonusPoints}");
         var canAllocate = sheet.AvailablePoints > 0 && !SeasonReadOnly;
-        if (ImGui.BeginTable("CombatStats", canAllocate ? 3 : 2, ListRows))
+        if (ImGui.BeginTable("CombatStats", canAllocate ? 5 : 4, ListRows))
         {
             ImGui.TableSetupColumn("Ability", ImGuiTableColumnFlags.WidthFixed);
-            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableSetupColumn("Tier", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Active effects", ImGuiTableColumnFlags.WidthStretch);
             if (canAllocate) ImGui.TableSetupColumn("Allocate", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableHeadersRow();
             for (var i = 0; i < CombatRules.Abilities.Count; i++)
@@ -103,7 +107,16 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 var previewScore = sheet.Scores[i] + allocation[i];
                 ImGui.TextColored(InventoryGold, $"{previewScore} ({Signed(CombatRules.AbilityModifier(previewScore))})");
+                ImGui.TableNextColumn();
                 DrawAbilityTier(previewScore);
+                ImGui.TableNextColumn();
+                var checkEffects = active.Where(effect => effect.Kind == "check" && effect.Ability == CombatRules.Abilities[i]).ToArray();
+                if (checkEffects.Length == 0) ImGui.TextDisabled("—");
+                else
+                {
+                    ImGui.TextUnformatted(Signed(ProgressionRules.StatusTotal(checkEffects.Select(effect => effect.Amount))));
+                    if (ImGui.IsItemHovered()) DrawCombatEffectTooltip(checkEffects, "Ability check");
+                }
                 if (canAllocate)
                 {
                     ImGui.TableNextColumn();
@@ -113,13 +126,14 @@ public sealed partial class SeasonsPanel
                         ImGui.SetTooltip("Undo one pending increase. Saved scores reset with a Character Reset Potion.");
                     ImGui.EndDisabled();
                     ImGui.SameLine();
-                    var nextCost = CombatRules.AllocationCost(previewScore, 1);
+                    var nextCost = CombatRules.AllocationCost(purchased[i] + allocation[i], 1);
+                    var atCap = purchased[i] + allocation[i] >= CombatRules.PointBuyMaximum || previewScore >= CombatRules.MaximumScore;
                     ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
-                        || previewScore >= CombatRules.PointBuyMaximum);
+                        || atCap);
                     if (ImGui.SmallButton("+")) allocation[i]++;
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip(previewScore >= CombatRules.PointBuyMaximum
-                            ? "Point buy caps new increases at 15." : $"Cost: {nextCost} point(s).");
+                        ImGui.SetTooltip(atCap
+                            ? "Point buy caps at 15, with a maximum total ability score of 20." : $"Cost: {nextCost} point(s).");
                     ImGui.EndDisabled();
                 }
                 ImGui.PopID();
@@ -130,6 +144,20 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(draftCost == 0 || draftCost > sheet.AvailablePoints);
         if (ActionButton("Apply stat points")) Mutate("POST", CombatPath + "/stats", new CombatAllocation(sheet.Version, allocation.ToArray()));
         ImGui.EndDisabled();
+    }
+
+    private static void DrawCombatEffectTooltip(ActiveCombatEffect[] active, string label, string? detail = null)
+    {
+        ImGui.BeginTooltip();
+        if (detail != null) ImGui.TextUnformatted(detail);
+        var now = DateTimeOffset.UtcNow;
+        ImGui.TextUnformatted($"{label} total {Signed(ProgressionRules.StatusTotal(active.Select(effect => effect.Amount)))}");
+        foreach (var effect in active)
+        {
+            var left = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds)));
+            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {left:g}");
+        }
+        ImGui.EndTooltip();
     }
 
     private static string StatusRollText(CombatRoll roll) =>
@@ -158,7 +186,7 @@ public sealed partial class SeasonsPanel
     internal static Vector2 MeasureHealthHud(CombatSheet[] sheets, HudLayout layout)
     {
         var scale = HealthHudScale(layout.Width);
-        var height = sheets.Length > 0 ? HealthHudBarHeight(scale) : ImGui.GetTextLineHeight();
+        var height = sheets.Length > 0 ? HealthHudBarHeight(scale) * 2 + ImGui.GetStyle().ItemSpacing.Y : ImGui.GetTextLineHeight();
         if (layout.ShowHeader && sheets.Length > 0) height += ImGui.GetTextLineHeightWithSpacing();
         return new(210 * ImGuiHelpers.GlobalScale * scale, height);
     }
@@ -166,29 +194,35 @@ public sealed partial class SeasonsPanel
     public void DrawHealthHud(CombatSheet[] sheets)
     {
         var hud = InterfaceSettings.HealthHud;
-        if (hud.ShowHeader) ImGui.TextUnformatted("Health");
+        if (hud.ShowHeader) ImGui.TextUnformatted("HP and AP");
         if (sheets.Length == 0) return;
         var sheet = sheets[0];
         var scale = HealthHudScale(hud.Width);
-        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(.64f, .20f, .22f, 1f));
-        ImGui.ProgressBar((float)sheet.HitPoints / sheet.MaxHitPoints, new(-1, HealthHudBarHeight(scale)), "");
-        ImGui.PopStyleColor();
-        var text = sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP";
-        var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
-        ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * scale,
-            center - ImGui.CalcTextSize(text) * scale / 2, ImGui.GetColorU32(ImGuiCol.Text), text);
+        DrawCombatMeter(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP",
+            HealthColor, HealthHudBarHeight(scale), scale);
+        DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints, HealthHudBarHeight(scale), scale);
     }
+
+    private static readonly Vector4 HealthColor = new(.64f, .20f, .22f, 1);
+    private static readonly Vector4 AbilityPointsColor = new(.20f, .43f, .70f, 1);
 
     private static void DrawHealthBar(CombatSheet sheet) =>
         DrawHealthBar(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : null);
 
-    private static void DrawHealthBar(int hitPoints, int maxHitPoints, string? label = null)
+    private static void DrawHealthBar(int hitPoints, int maxHitPoints, string? label = null) =>
+        DrawCombatMeter(hitPoints, maxHitPoints, label ?? $"{hitPoints} / {maxHitPoints} HP", HealthColor, ImGui.GetTextLineHeight());
+
+    private static void DrawAbilityPointsBar(int points, int maximum, float? height = null, float scale = 1) =>
+        DrawCombatMeter(points, maximum, $"{points} / {maximum} AP", AbilityPointsColor, height ?? ImGui.GetTextLineHeight(), scale);
+
+    private static void DrawCombatMeter(int value, int maximum, string label, Vector4 color, float height, float scale = 1)
     {
-        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new System.Numerics.Vector4(.64f, .20f, .22f, 1f));
-        ImGui.ProgressBar((float)hitPoints / maxHitPoints, new(-1, ImGui.GetTextLineHeight()),
-            label ?? $"{hitPoints} / {maxHitPoints} HP");
-        if (hitPoints == 0 && ImGui.IsItemHovered()) ImGui.SetTooltip("Downed");
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, color);
+        ImGui.ProgressBar((float)value / Math.Max(1, maximum), new(-1, height), "");
         ImGui.PopStyleColor();
+        var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+        ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * scale,
+            center - ImGui.CalcTextSize(label) * scale / 2, ImGui.GetColorU32(ImGuiCol.Text), label);
     }
 
     private string CombatPolicyPath => CombatPath + "/policy";
@@ -254,7 +288,8 @@ public sealed partial class SeasonsPanel
     private void DrawCombatHealthAdmin(Member target)
     {
         if (!ImGui.CollapsingHeader("Combat health")) return;
-        if (ImGui.InputInt("Set HP", ref staffHp)) staffHp = Math.Clamp(staffHp, 0, CombatRules.HighestHitPoints);
+        if (ImGui.InputInt("Set HP", ref staffHp))
+            staffHp = Math.Clamp(staffHp, 0, CombatRules.HighestHitPoints + ProgressionRules.MaximumPermanentBonus);
         if (ActionButton("Apply HP")) Mutate("PUT", CombatPath + "/health/" + target.Character.Id, new CombatHealthEdit(staffHp));
         ImGui.SameLine();
         if (ActionButton("Restore full HP"))
@@ -294,7 +329,9 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.TestStatusEffect:
                 var tested = ReadCommand<StatusEffect>(response.Json);
-                statusTestResult = tested.Dispel != null ? $"Tested {tested.Name} on yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
+                combatRefresh.Invalidate();
+                if (tested.Modifier is "upgrade" or "recover") inventoryRefresh.Invalidate();
+                statusTestResult = tested.Dispel != null || tested.Modifier is "upgrade" or "recover" ? $"Applied {tested.Name} to yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
                     ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
                 actionResult = statusTestResult;
                 break;
@@ -303,6 +340,7 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.UseSkill:
             {
+                combatRefresh.Invalidate();
                 var skill = ReadCommand<SkillResult>(response.Json);
                 if (skill.StatusFailure is { } failure)
                     feedback.AddHistory("Combat", $"{skill.Skill} on {skill.Target} · {failure}", DateTimeOffset.UtcNow, isError: true);

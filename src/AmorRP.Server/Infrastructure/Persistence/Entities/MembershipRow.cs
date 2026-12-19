@@ -9,6 +9,7 @@ public sealed class MembershipRow
     public int? CookingLimit { get; set; }
     public int? GatheringLimit { get; set; }
     public int? BlacksmithingLimit { get; set; }
+    public int[] CraftingUpgrades { get; set; } = new int[4];
     public int ClassSelectionVersion { get; set; } = 1;
     public Guid CommunityId { get; set; }
     public Guid CharacterId { get; set; }

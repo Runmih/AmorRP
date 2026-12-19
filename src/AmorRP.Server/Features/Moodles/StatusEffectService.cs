@@ -11,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Moodles;
 
-public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time)
+public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time,
+    AmorRP.Server.Features.Combat.CharacterProgression progression)
 {
     public static void Map(WebApplication app)
     {
@@ -51,7 +52,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
         if (body.Dispel?.EffectId is { } target)
             ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
-                && Decode(saved.EffectJson)?.Dispel == null, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
+                && Decode(saved.EffectJson) is { DurationSeconds: > 0 }, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
         var previous = await LatestAsync(seasonId, id, ct);
         var current = previous?.Revision ?? 0;
         ApiFault.Require(previous?.Retired != true, 409, "status_effect_deleted", "This effect has been deleted.");
@@ -117,6 +118,12 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     private static bool ValidEffect(StatusEffect effect)
     {
+        if (effect.Modifier is "upgrade" or "recover")
+            return effect.DurationSeconds == 0 && effect.Moodle == null && effect.Dispel == null && effect.Ability == null
+                && (effect.RestoreFull ? effect.Modifier == "recover" && effect.Amount == 0 : effect.Amount is >= 1 and <= ProgressionRules.MaximumUpgradeAmount)
+                && (effect.Modifier == "upgrade" ? ProgressionRules.IsUpgradeTarget(effect.Resource)
+                    : effect.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints);
+        if (effect.Resource != null || effect.RestoreFull) return false;
         if (effect.Modifier == "dispel")
             return effect.Amount == 0 && effect.Ability == null && effect.DurationSeconds == 0 && effect.Moodle == null
                 && effect.Dispel is { } dispel && (dispel.Kind switch
@@ -148,6 +155,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
     {
+        if (effect.Modifier is "upgrade" or "recover") return (true, await progression.ApplyInstantAsync(season, character, effect, ct));
         var now = time.GetUtcNow();
         if (effect.Dispel is { } dispel)
             return (true, await DispelAsync(season, character, dispel, now, ct));
@@ -183,20 +191,16 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         return removed.Count == 0 ? "No matching effects to dispel" : "Dispelled " + string.Join(", ", removed.Order(StringComparer.OrdinalIgnoreCase));
     }
 
-    internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null)
+    internal async Task<AmorRP.Contracts.Combat.ActiveCombatEffect[]> ActiveModifiersAsync(Guid season, Guid character, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var effects = await db.StatusGrants.AsNoTracking().Where(row => row.CommunityId == season
-            && row.CharacterId == character && row.ExpiresAt > now).Select(row => row.EffectJson).ToArrayAsync(ct);
-        var bonus = 0;
-        var penalty = 0;
-        foreach (var json in effects)
-        {
-            var effect = Decode(json)!;
-            if (effect.Modifier != modifier || effect.Ability != ability) continue;
-            bonus = Math.Max(bonus, effect.Amount);
-            penalty = Math.Min(penalty, effect.Amount);
-        }
-        return bonus + penalty;
+        var rows = await db.StatusGrants.AsNoTracking().Where(row => row.CommunityId == season
+            && row.CharacterId == character && row.ExpiresAt > now).Select(row => new { row.EffectJson, row.ExpiresAt }).ToArrayAsync(ct);
+        return rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0)
+            .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt)).ToArray();
     }
+
+    internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null) =>
+        ProgressionRules.StatusTotal((await ActiveModifiersAsync(season, character, ct))
+            .Where(effect => effect.Kind == modifier && effect.Ability == ability).Select(effect => effect.Amount));
 }

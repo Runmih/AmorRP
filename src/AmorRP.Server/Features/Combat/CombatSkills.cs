@@ -16,10 +16,9 @@ public sealed partial class CombatService
     internal static SkillLibrary Library(CommunityRow season) =>
         new(season.SkillLibraryVersion, JsonSerializer.Deserialize<CombatSkill[]>(season.SkillCatalog) ?? []);
 
-    private static CombatSkill[] GrantedSkills(CommunityRow season, MembershipRow member, SkillLibrary library)
+    private static CombatSkill[] GrantedSkills(CommunityRow season, MembershipRow member, CombatSheetRow sheet, SkillLibrary library)
     {
-        if (member.ClassIds.Length == 0) return [];
-        var ids = SeasonClassService.Selected(season, member).SelectMany(c => c.SkillIds ?? []).ToHashSet();
+        var ids = SeasonClassService.Selected(season, member).SelectMany(c => c.SkillIds ?? []).Concat(sheet.LearnedSkills).ToHashSet();
         return library.Skills.Where(skill => ids.Contains(skill.Id)).ToArray();
     }
 
@@ -41,8 +40,26 @@ public sealed partial class CombatService
                 ValidSkill(skill) && ids.Add(skill.Id)), 422, "invalid_skill", "Choose valid names, targets, rolls, and dice for each ability.");
             ApiFault.Require(SeasonClassService.Classes(season).SelectMany(c => c.SkillIds ?? []).All(ids.Contains),
                 409, "skill_in_use", "Remove the ability from its classes before deleting it.");
+            var removed = Library(season).Skills.Select(skill => skill.Id).Where(skill => !ids.Contains(skill)).ToArray();
+            if (removed.Length > 0)
+            {
+                ApiFault.Require(!await db.CombatSheets.AnyAsync(sheet => sheet.CommunityId == id && sheet.LearnedSkills.Any(skill => removed.Contains(skill)), ct),
+                    409, "skill_in_use", "A character has already learned this ability from a tome.");
+                ApiFault.Require(!await db.DefinitionRevisions.AnyAsync(revision => revision.CommunityId == id
+                    && revision.TomeSkillId.HasValue && removed.Contains(revision.TomeSkillId.Value)
+                    && (db.Definitions.Any(definition => definition.CommunityId == id && definition.Id == revision.DefinitionId
+                            && !definition.Retired && definition.Revision == revision.Revision)
+                        || db.Holdings.Any(holding => holding.CommunityId == id && holding.DefinitionId == revision.DefinitionId
+                            && holding.DefinitionRevision == revision.Revision && holding.Quantity > 0)
+                        || db.ShopProducts.Any(product => product.CommunityId == id && product.DefinitionId == revision.DefinitionId
+                            && product.DefinitionRevision == revision.Revision && product.Listed && !product.Deleted)), ct),
+                    409, "skill_in_use", "This ability is still taught by a tome recipe, shop listing, or owned tome.");
+            }
             foreach (var reference in body.Skills!.SelectMany(skill => skill.Effects).Select(effect => effect.Status).OfType<StatusEffectReference>().Distinct())
-                await effects.FindAsync(id, reference, ct);
+            {
+                var saved = await effects.FindAsync(id, reference, ct);
+                ApiFault.Require(saved?.Modifier != "upgrade", 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
+            }
             season.SkillCatalog = JsonSerializer.Serialize(body.Skills);
             season.SkillLibraryVersion++;
             operation.Summary = "Updated the skill and spell library.";
@@ -57,6 +74,7 @@ public sealed partial class CombatService
         && skill.Resolution is "automatic" or "attack" or "save"
         && CombatRules.Abilities.Contains(skill.RollAbility)
         && skill.SaveDc is >= 1 and <= 30
+        && skill.ApCost is >= 0 and <= ProgressionRules.MaximumApCost
         && skill.Effects is { Length: > 0 }
         && skill.Effects.All(ValidSkillEffect);
 
@@ -76,16 +94,22 @@ public sealed partial class CombatService
             ApiFault.Require(!member.CombatRestricted, 403, "combat_restricted", "You do not have permission to use combat actions.");
             var library = Library(season);
             ApiFault.Require(body.LibraryVersion == library.Version, 409, "skill_library_changed", "Review the updated ability first.");
-            var skill = GrantedSkills(season, member, library).FirstOrDefault(item => item.Id == body.SkillId);
-            ApiFault.Require(skill != null, 403, "skill_not_granted", "Your selected classes do not grant this ability.");
-            var actor = await SheetAsync(id, member.CharacterId, false, ct);
+            var actor = await SheetAsync(id, member.CharacterId, true, ct);
+            var skill = GrantedSkills(season, member, actor, library).FirstOrDefault(item => item.Id == body.SkillId);
+            ApiFault.Require(skill != null, 403, "skill_not_granted", "Learn this ability from a tome or select a class that grants it.");
+            ApiFault.Require(actor.AbilityPoints >= skill!.ApCost, 409, "insufficient_ap", $"This ability costs {skill.ApCost} AP.");
+            if (skill.ApCost > 0)
+            {
+                actor.AbilityPoints -= skill.ApCost;
+                actor.Version++;
+            }
             ApiFault.Require(actor.HitPoints > 0, 409, "attacker_downed", "A Downed character cannot use combat actions.");
             ApiFault.Require(skill!.Target == "self" ? body.TargetId == null && body.EnemyId == null
                     : (body.TargetId != null || body.EnemyId != null) && body.TargetId != member.CharacterId,
                 422, "invalid_target", "Choose the target supported by this ability.");
             var enemy = await GetSessionTargetAsync(season, member.CharacterId, body.SessionId, body.TargetId, body.EnemyId, ct);
             var targetMember = body.TargetId is { } other ? await seasons.TargetAsync(id, other, true, ct) : enemy == null ? member : null;
-            var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, false, ct);
+            var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, true, ct);
             int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
             ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind != "damage"), 409, "target_downed", "That unit is already Downed.");
 
@@ -129,6 +153,14 @@ public sealed partial class CombatService
                     if (effect.Kind == "status")
                     {
                         var status = (await effects.FindAsync(id, effect.Status, ct))!;
+                        if (status.Modifier == "recover" && enemy != null)
+                        {
+                            ApiFault.Require(status.Resource == ProgressionRules.Health, 422, "invalid_target", "Enemies do not have an AP resource.");
+                            var previousHp = enemy.Stats.HitPoints;
+                            enemy.AdjustHealth(status.RestoreFull ? enemy.Stats.MaxHitPoints - previousHp : status.Amount);
+                            outcomes.Add($"Restored {enemy.Stats.HitPoints - previousHp} HP");
+                            continue;
+                        }
                         var outcome = enemy != null ? enemy.Apply(status) : await effects.ApplyAsync(id, targetMember!.CharacterId, status, ct);
                         if (!outcome.Applied) failures.Add($"A different revision of {status.Name} is already active.");
                         else if (outcome.Message != null) outcomes.Add(outcome.Message);

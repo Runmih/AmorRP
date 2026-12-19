@@ -14,18 +14,9 @@ public sealed partial class SeasonsPanel
         DrawSectionHeading(title);
     }
 
-    private static bool BeginRecipeColumns(string id, float minimumWidthInFonts, params float[] weights)
-    {
-        var columns = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * minimumWidthInFonts ? weights.Length : 1;
-        if (!ImGui.BeginTable(id, columns, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX)) return false;
-        for (var i = 0; i < columns; i++)
-            ImGui.TableSetupColumn($"##Field{i}", ImGuiTableColumnFlags.WidthStretch, weights[i]);
-        return true;
-    }
-
     private void DrawRecipeIdentity(Definition? readOnly, bool existingDraft = false)
     {
-        if (!BeginRecipeColumns("RecipeIdentity", 27, 1, 1.1f, 1.95f)) return;
+        if (!BeginFormColumns("RecipeIdentity", 27, 1, 1.1f, 1.95f)) return;
         ImGui.TableNextColumn();
         if (readOnly == null)
         {
@@ -35,7 +26,6 @@ public sealed partial class SeasonsPanel
             {
                 definitionCategory = 0;
                 recipeGear = null;
-                if (RecipeType != "potion") recipeStatPoints = 0;
             }
             ImGui.EndDisabled();
         }
@@ -107,7 +97,7 @@ public sealed partial class SeasonsPanel
         {
             ImGui.Spacing();
             DrawSectionHeading(gear.Form == "melee" ? "Weapon stats" : "Defense");
-            if (gear.Form == "melee" && BeginRecipeColumns("WeaponPreview", 23, 1.45f, 1.5f, 1))
+            if (gear.Form == "melee" && BeginFormColumns("WeaponPreview", 23, 1.45f, 1.5f, 1))
             {
                 ImGui.TableNextColumn();
                 DrawRecipeValue("Attack & damage stat", gear.Ability ?? "—");
@@ -125,6 +115,7 @@ public sealed partial class SeasonsPanel
         {
             if (recipe.Potion.UseMessage.Length > 0) DrawRecipeValue("Message posted when used", recipe.Potion.UseMessage);
             if (recipe.StatusEffect is { } effect) DrawRecipeValue("Status effect", effect.Name);
+            if (recipe.Lesson is { } lesson) DrawRecipeValue("Teaches", lesson.Name);
             if (recipe.StatPoints > 0) DrawRecipeValue("Permanent stat points", recipe.StatPoints.ToString("N0"));
         }
     }

@@ -345,12 +345,35 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AbilityPoints")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10);
+
                     b.PrimitiveCollection<int[]>("Allocated")
                         .IsRequired()
                         .HasColumnType("integer[]");
 
+                    b.PrimitiveCollection<Guid[]>("AppliedUpgrades")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("ARRAY[]::uuid[]");
+
                     b.Property<Guid?>("ArmorId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("BonusAbilityPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BonusArmorClass")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BonusHitPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BonusMovement")
+                        .HasColumnType("integer");
 
                     b.Property<int>("BonusPoints")
                         .HasColumnType("integer");
@@ -364,8 +387,20 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("HitPoints")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<Guid[]>("LearnedSkills")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("ARRAY[]::uuid[]");
+
                     b.Property<Guid?>("OffHandId")
                         .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<int[]>("PermanentScores")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer[]")
+                        .HasDefaultValueSql("ARRAY[0, 0, 0, 0, 0, 0]");
 
                     b.Property<int>("ResetPotions")
                         .HasColumnType("integer");
@@ -388,7 +423,11 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_combat_allocated", "cardinality(\"Allocated\") = 6 AND 0 <= ALL(\"Allocated\") AND 12 >= ALL(\"Allocated\")");
 
-                            t.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] - 2) / 2.0)");
+                            t.HasCheckConstraint("ck_combat_ap", "\"AbilityPoints\" BETWEEN 0 AND 10 + \"BonusAbilityPoints\"");
+
+                            t.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] + \"PermanentScores\"[3] - 2) / 2.0) + \"BonusHitPoints\"");
+
+                            t.HasCheckConstraint("ck_combat_permanent_scores", "cardinality(\"PermanentScores\") = 6 AND 0 <= ALL(\"PermanentScores\") AND 12 >= ALL(\"PermanentScores\")");
 
                             t.HasCheckConstraint("ck_combat_points_and_potions", "\"BonusPoints\" BETWEEN 0 AND 60 AND \"ResetPurchases\" >= \"ResetPotions\" AND \"ResetPotions\" >= 0");
 
@@ -671,6 +710,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("StatusEffectJson")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("TomeSkillId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TomeSkillName")
                         .HasColumnType("text");
 
                     b.Property<int>("TypeDataVersion")
@@ -1246,7 +1291,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.ToTable("holdings", null, t =>
                         {
-                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
+                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','tome') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
 
                             t.HasCheckConstraint("ck_holding_quantity", "\"Quantity\" >= 0 AND \"Reserved\" >= 0 AND \"Reserved\" <= \"Quantity\"");
                         });
@@ -1531,6 +1576,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("CookingLimit")
                         .HasColumnType("integer");
+
+                    b.PrimitiveCollection<int[]>("CraftingUpgrades")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer[]")
+                        .HasDefaultValueSql("ARRAY[0, 0, 0, 0]");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -1922,6 +1973,11 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("text")
                         .HasDefaultValue("[]");
+
+                    b.Property<int>("GridRows")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(8);
 
                     b.Property<int>("GridSize")
                         .ValueGeneratedOnAdd()

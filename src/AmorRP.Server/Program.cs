@@ -74,6 +74,7 @@ builder.Services.AddScoped<GroupLifecycle>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<AmorRP.Server.Features.Combat.CombatService>();
+builder.Services.AddScoped<AmorRP.Server.Features.Combat.CharacterProgression>();
 builder.Services.AddScoped<MoodleService>();
 builder.Services.AddScoped<StatusEffectService>();
 builder.Services.AddScoped<InventoryDelivery>();

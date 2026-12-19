@@ -32,56 +32,6 @@ public sealed partial class SeasonsPanel
         DrawDiscordPlayer();
     }
 
-    private static void BeginCharacterPanel(string id, float height)
-    {
-        PushCardStyle();
-        ImGui.BeginChild(id, new(0, height), true);
-    }
-
-    private void BeginContentCard(string id, string title)
-    {
-        ImGui.PushID(id);
-        contentCardStart = ImGui.GetCursorScreenPos();
-        contentCardWidth = ImGui.GetContentRegionAvail().X;
-        ImGui.BeginGroup();
-        ImGui.Indent(ImGui.GetFontSize() * .65f);
-        ImGui.Spacing();
-        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-        Wrapped(title);
-        ImGui.PopStyleColor();
-        ImGui.Separator();
-    }
-
-    private Vector2 contentCardStart;
-    private float contentCardWidth;
-
-    private void EndContentCard(Vector4? outline = null)
-    {
-        ImGui.Spacing();
-        ImGui.Unindent(ImGui.GetFontSize() * .65f);
-        ImGui.EndGroup();
-        var end = new Vector2(contentCardStart.X + contentCardWidth, ImGui.GetItemRectMax().Y + ImGui.GetStyle().ItemSpacing.Y / 2);
-        ImGui.GetWindowDrawList().AddRect(contentCardStart, end,
-            ImGui.GetColorU32(outline ?? new Vector4(.40f, .33f, .23f, .72f)), ImGui.GetFontSize() * .4f);
-        ImGui.Spacing();
-        ImGui.PopID();
-    }
-
-    private static void PushCardStyle()
-    {
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(ImGui.GetFontSize() * .65f));
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetFontSize() * .4f);
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(.091f, .098f, .115f, 1));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(.40f, .33f, .23f, .72f));
-    }
-
-    private static void EndCharacterPanel()
-    {
-        ImGui.EndChild();
-        ImGui.PopStyleColor(2);
-        ImGui.PopStyleVar(2);
-    }
-
     private void DrawCharacterVitals()
     {
         var height = ImGui.GetFrameHeightWithSpacing() * 5.2f;
@@ -91,8 +41,12 @@ public sealed partial class SeasonsPanel
         ImGui.TableSetupColumn("Currency", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableNextColumn();
         BeginCharacterPanel("CharacterHealth", height);
-        DrawSectionHeading("Health");
-        if (combatSheet is { } sheet) DrawHealthBar(sheet);
+        DrawSectionHeading("HP and AP");
+        if (combatSheet is { } sheet)
+        {
+            DrawHealthBar(sheet);
+            DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints);
+        }
         else DrawRefreshState(combatRefresh, "Character");
         EndCharacterPanel();
         ImGui.TableNextColumn();
@@ -118,17 +72,19 @@ public sealed partial class SeasonsPanel
         if (!ImGui.BeginTable("CombatRatings", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX)) return;
         ImGui.TableSetupColumn("Rating", ImGuiTableColumnFlags.WidthFixed);
         ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthStretch);
-        DrawCombatRating("AC", sheet?.ArmorClass.ToString() ?? "—", "Armor class");
+        var active = (sheet?.ActiveEffects ?? []).Where(effect => effect.ExpiresAt > DateTimeOffset.UtcNow).ToArray();
+        DrawCombatRating("AC", sheet?.ArmorClass.ToString() ?? "—", "Armor class", active.Where(effect => effect.Kind == "ac").ToArray());
         var attack = sheet?.Attack;
         DrawCombatRating("Accuracy", attack == null ? "—" : Signed(attack.Accuracy), attack == null ? null
-            : $"{attack.Weapon} · d20 {Signed(attack.Accuracy)} against the target’s AC.\n{attack.Ability} {Signed(attack.AbilityModifier)}, proficiency {Signed(attack.Proficiency)}, effects {Signed(attack.StatusModifier)}.");
+            : $"{attack.Weapon} · d20 {Signed(attack.Accuracy)} against the target’s AC.\n{attack.Ability} {Signed(attack.AbilityModifier)}, proficiency {Signed(attack.Proficiency)}, effects {Signed(attack.StatusModifier)}.",
+            active.Where(effect => effect.Kind == "attack").ToArray());
         DrawCombatRating("Damage", attack == null ? "—" : AttackDamageLabel(attack), attack == null ? null
             : $"{attack.Weapon} · Damage on a hit. Minimum 0.\nCritical hits double any damage dice.");
         DrawCombatRating("Movement", sheet == null ? "—" : sheet.Movement.ToString(), "Movement per turn. Class modifiers apply to the season's base value.");
         ImGui.EndTable();
     }
 
-    private static void DrawCombatRating(string label, string value, string? tooltip)
+    private static void DrawCombatRating(string label, string value, string? tooltip, ActiveCombatEffect[]? active = null)
     {
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
@@ -136,7 +92,10 @@ public sealed partial class SeasonsPanel
         var hovered = ImGui.IsItemHovered();
         ImGui.TableNextColumn();
         ImGui.TextColored(InventoryGold, value);
-        if (tooltip != null && (hovered || ImGui.IsItemHovered())) ImGui.SetTooltip(tooltip);
+        hovered |= ImGui.IsItemHovered();
+        if (!hovered) return;
+        if (active is { Length: > 0 }) DrawCombatEffectTooltip(active, label, tooltip);
+        else if (tooltip != null) ImGui.SetTooltip(tooltip);
     }
 
     private void DrawCharacterLoadout()

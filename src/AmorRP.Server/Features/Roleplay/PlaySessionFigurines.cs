@@ -29,6 +29,7 @@ public sealed partial class PlaySessionService
         if (edit.BoardVersion.HasValue && edit.Action is ("place_figurine" or "move_figurine"))
             ApiFault.Require(edit.BoardVersion == room.BoardVersion, 409, "session_board_changed", "The board changed. Try moving the pawn again.");
         var figures = ReadFigurines(room).ToList();
+        var cellCount = room.GridSize * room.GridRows;
         var host = room.HostId == actor;
         if (edit.Action == "place_figurine")
         {
@@ -36,8 +37,8 @@ public sealed partial class PlaySessionService
             Guid? owner = change.Enemy ? null : actor;
             ApiFault.Require(!owner.HasValue || figures.All(figure => figure.OwnerId != owner),
                 409, "figurine_already_placed", "Your figurine is already on the board.");
-            var index = RequireOpenSquare(room.GridSize, figures, change.Index);
-            var label = RequireLabel(room.GridSize, figures, change.Label, change.Enemy);
+            var index = RequireOpenSquare(cellCount, figures, change.Index);
+            var label = RequireLabel(cellCount, figures, change.Label, change.Enemy);
             figures.Add(new(Guid.CreateVersion7(), index, owner, label, Enemy: change.Enemy ? new(label) : null));
         }
         else
@@ -50,9 +51,9 @@ public sealed partial class PlaySessionService
 
             if (edit.Action == "remove_figurine") figures.RemoveAt(index);
             else if (edit.Action == "move_figurine")
-                figures[index] = figure with { Index = RequireOpenSquare(room.GridSize, figures, change.Index, figure.Id), Version = figure.Version + 1 };
+                figures[index] = figure with { Index = RequireOpenSquare(cellCount, figures, change.Index, figure.Id), Version = figure.Version + 1 };
             else
-                figures[index] = figure with { Label = RequireLabel(room.GridSize, figures, change.Label, figure.OwnerId == null, figure.Id), Version = figure.Version + 1 };
+                figures[index] = figure with { Label = RequireLabel(cellCount, figures, change.Label, figure.OwnerId == null, figure.Id), Version = figure.Version + 1 };
         }
 
         room.Figurines = JsonSerializer.Serialize(figures);
@@ -83,16 +84,16 @@ public sealed partial class PlaySessionService
         UpdateEnemy(room, enemy with { Enemy = stats! with { Name = stats!.Name.Trim() } });
     }
 
-    private static int RequireOpenSquare(int gridSize, List<PlaySessionFigurine> figures, int? index, Guid? moving = null)
+    private static int RequireOpenSquare(int cellCount, List<PlaySessionFigurine> figures, int? index, Guid? moving = null)
     {
-        ApiFault.Require(index is >= 0 && index < gridSize * gridSize,
+        ApiFault.Require(index is >= 0 && index < cellCount,
             422, "invalid_board_cell", "Choose a square on the board.");
         ApiFault.Require(figures.All(figure => figure.Index != index || figure.Id == moving),
             409, "figurine_square_occupied", "That square already has a figurine.");
         return index!.Value;
     }
 
-    private static string RequireLabel(int gridSize, List<PlaySessionFigurine> figures, string? label, bool enemy, Guid? editing = null)
+    private static string RequireLabel(int cellCount, List<PlaySessionFigurine> figures, string? label, bool enemy, Guid? editing = null)
     {
         var candidates = figures.Where(figure => figure.Id != editing && (figure.OwnerId == null) == enemy)
             .Select(figure => figure.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -102,7 +103,7 @@ public sealed partial class PlaySessionService
         if (label.Length == 0)
         {
             var prefix = enemy ? "E" : "P";
-            return Enumerable.Range(1, gridSize * gridSize)
+            return Enumerable.Range(1, cellCount)
                 .Select(number => prefix + number).First(label => !candidates.Contains(label));
         }
         ApiFault.Require(!candidates.Contains(label), 409, "figurine_label_in_use", "Choose a different label for this figurine.");

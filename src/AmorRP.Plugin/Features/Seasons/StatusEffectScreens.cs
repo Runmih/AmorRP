@@ -1,3 +1,4 @@
+using AmorRP.Core.Combat;
 using Dalamud.Interface;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
@@ -12,8 +13,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel"];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel", "upgrade", "recover"];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel", "Permanent upgrade", "Recovery"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -98,10 +99,18 @@ public sealed partial class SeasonsPanel
                 ImGui.SetNextItemWidth(-1);
                 ImGui.Combo("##StatusType", ref modifier, StatusModifierLabels, StatusModifierLabels.Length);
 
-                var isDispel = StatusModifierIds[modifier] == "dispel";
+                var type = StatusModifierIds[modifier];
+                var isDispel = type == "dispel";
+                var instant = type is "upgrade" or "recover";
                 var dispel = isDispel ? DrawDispelFields(draft) : null;
+                string? resource = null;
+                var restoreFull = type == "recover" && draft.RestoreFull;
                 var valid = true;
-                if (!isDispel)
+                if (instant)
+                {
+                    resource = DrawInstantEffect(type, draft.Resource, ref amount, ref restoreFull);
+                }
+                else if (!isDispel)
                 {
                     DrawSectionHeading("Mechanics");
                     ImGui.InputInt("Duration (seconds)", ref duration);
@@ -116,9 +125,10 @@ public sealed partial class SeasonsPanel
 
                 statusDraft = draft with
                 {
-                    Name = name, DurationSeconds = isDispel ? 0 : duration, Modifier = StatusModifierIds[modifier],
-                    Amount = isDispel || modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
-                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel ? null : moodle, Dispel = dispel
+                    Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
+                    Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
+                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel || instant ? null : moodle, Dispel = dispel,
+                    Resource = resource, RestoreFull = restoreFull
                 };
 
                 var stale = latest != null && latest.Revision != draft.Revision;
@@ -134,6 +144,23 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
     }
 
+    private static readonly string[] RecoverableResources = [ProgressionRules.Health, ProgressionRules.AbilityPoints];
+    private static readonly string[] UpgradeResources = [ProgressionRules.ArmorClass, .. RecoverableResources, ProgressionRules.Movement,
+        .. ProgressionRules.CraftingQuotas, .. CombatRules.Abilities, ProgressionRules.PointBuy];
+
+    private static string DrawInstantEffect(string type, string? resource, ref int amount, ref bool restoreFull)
+    {
+        var upgrade = type == "upgrade";
+        var resources = upgrade ? UpgradeResources : RecoverableResources;
+        var index = Math.Max(0, Array.IndexOf(resources, resource));
+        ImGui.Combo("Resource", ref index, resources.Select(ProgressionRules.ResourceName).ToArray(), resources.Length);
+        if (!upgrade) ImGui.Checkbox("Restore to full", ref restoreFull);
+        if (!restoreFull) ImGui.InputInt(upgrade ? "Permanent increase" : "Amount restored", ref amount);
+        amount = Math.Clamp(amount, 1, ProgressionRules.MaximumUpgradeAmount);
+        if (upgrade) ImGui.TextDisabled("Consumable only · Once per character per season");
+        return resources[index];
+    }
+
     private StatusDispel DrawDispelFields(StatusEffect draft)
     {
         DrawSectionHeading("Remove active effects");
@@ -145,7 +172,7 @@ public sealed partial class SeasonsPanel
         var selected = statusEffects.FirstOrDefault(effect => effect.Id == target)?.Name;
         if (ImGui.BeginCombo("Effect to remove", selected ?? (target.HasValue ? "Saved effect" : "Choose an effect")))
         {
-            foreach (var effect in statusEffects.Where(effect => effect.Dispel == null && effect.Id != draft.Id))
+            foreach (var effect in statusEffects.Where(effect => effect.DurationSeconds > 0 && effect.Id != draft.Id))
                 if (ImGui.Selectable(StatusLabel(effect) + "###Dispel_" + effect.Id, effect.Id == target)) target = effect.Id;
             ImGui.EndCombo();
         }
@@ -163,6 +190,10 @@ public sealed partial class SeasonsPanel
                 "debuffs" => "Instant · Removes all active debuffs",
                 _ => "Instant · Removes a specific effect"
             };
+        if (effect.Modifier == "upgrade") return $"Permanent · +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
+        if (effect.Modifier == "recover") return effect.RestoreFull
+            ? $"Instant · Restores full {ProgressionRules.ResourceName(effect.Resource)}"
+            : $"Instant · Restores up to {effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
         var modifier = effect.Modifier switch
         {
             "ac" => $"{Signed(effect.Amount)} AC",
@@ -174,7 +205,7 @@ public sealed partial class SeasonsPanel
             + (effect.Moodle is { } visual ? $" · {visual.Name} Moodle" : "");
     }
 
-    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, StatusEffect? pinned = null)
+    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, StatusEffect? pinned = null, bool allowUpgrade = true)
     {
         ReadStatusEffects();
         var published = statusEffects.FirstOrDefault(effect => effect.Id == selected?.Id);
@@ -183,7 +214,7 @@ public sealed partial class SeasonsPanel
         if (ImGui.BeginCombo("Status effect", label))
         {
             if (ImGui.Selectable("None", selected == null)) selected = null;
-            foreach (var effect in statusEffects)
+            foreach (var effect in statusEffects.Where(effect => allowUpgrade || effect.Modifier != "upgrade"))
                 if (ImGui.Selectable(StatusLabel(effect) + "###PickStatus_" + effect.Id, effect.Reference() == selected))
                     selected = effect.Reference();
             ImGui.EndCombo();

@@ -17,7 +17,7 @@ using Microsoft.Extensions.Options;
 namespace AmorRP.Server.Features.Inventory;
 
 public sealed partial class InventoryService(AmorDbContext db, SessionAccess sessions, SeasonAccess communities,
-    CatalogService catalog, InventoryDelivery delivery, StatusEffectService effects, CombatService combat, CommandStore commands, PageCursor cursors, TimeProvider time, IOptions<ServicePolicyOptions> policy)
+    CatalogService catalog, InventoryDelivery delivery, StatusEffectService effects, CombatService combat, CharacterProgression progression, CommandStore commands, PageCursor cursors, TimeProvider time, IOptions<ServicePolicyOptions> policy)
 {
     public static Holding View(HoldingRow x) => new(x.Id, x.CommunityId, x.CharacterId, x.TypeId, x.Name, x.CategoryId,
         x.Quantity, x.Reserved, x.Quantity - x.Reserved, x.Version, x.DefinitionId, x.DefinitionRevision, x.LetterId);
@@ -31,7 +31,10 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             CombatRules.BlacksmithingQuota => member.BlacksmithingLimit,
             _ => null
         };
-        return quota.Kind == "letters" ? quota.Limit : custom ?? SeasonClassService.CraftingAllowance(season, member, quota.Kind);
+        if (quota.Kind == "letters") return quota.Limit;
+        var upgrade = ProgressionRules.CraftingIndex(quota.Kind);
+        var allowance = custom ?? SeasonClassService.CraftingAllowance(season, member, quota.Kind);
+        return (int)Math.Min(int.MaxValue, (long)allowance + (upgrade >= 0 ? member.CraftingUpgrades[upgrade] : 0));
     }
 
     internal void TrackQuota(QuotaRow quota, int limit)
@@ -147,7 +150,8 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             ApiFault.Require(productionDefinition != null, 404, "not_found", "Recipe unavailable.");
             ApiFault.Require(CraftingTypes.IsRecipe(productionDefinition!.TypeId), 422, "invalid_type", "Gather supply packages from Gathering and Hunting.");
             await GroupRecipes.RequireAsync(db, communityId, actor, productionDefinition.GroupId, ct);
-            SeasonAccess.Action(community, member, CraftingTypes.CraftPermission(productionDefinition.TypeId));
+            if (productionDefinition.TypeId != CraftingTypes.Tome)
+                SeasonAccess.Action(community, member, CraftingTypes.CraftPermission(productionDefinition.TypeId));
         }
         var scope = "character:" + actor; var replay = await commands.ReplayAsync(h, scope, body, ct); if (replay != null) return commands.Replay(replay);
         HoldingRow holding; Quota quota;
@@ -156,7 +160,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             Quantity(potion.Quantity, creation: true);
             var row = productionDefinition;
             ApiFault.Require(row != null && !row.Retired, 404, "not_found", "Potion definition unavailable.");
-            SeasonAccess.Action(community, member, CraftingTypes.CraftPermission(row!.TypeId));
+
             ApiFault.Require(row!.Revision == potion.ExpectedDefinitionRevision, 409, "definition_changed", "Potion recipe changed. Review the current cost and message.");
             var rev = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct);
             ApiFault.Require(rev.Enabled, 409, "definition_unavailable", "Potion production is disabled."); await catalog.RequireCategoryAsync(communityId, rev.CategoryId, row.TypeId, ct);
@@ -208,6 +212,11 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
                 await combat.RequirePotionSlotAsync(community, member, slot, holding.Id, ct);
             message = revision.UseMessage;
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
+            if (holding.TypeId == CraftingTypes.Tome)
+            {
+                ApiFault.Require(community.SeasonState == "active" && revision.TomeSkillId.HasValue, 409, "tome_skill_unavailable", "Choose a tome from the active season.");
+                statusOutcome = await progression.LearnAsync(community, actor, revision.TomeSkillId!.Value, ct);
+            }
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);
             if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect)
             {
@@ -220,7 +229,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         holding.Quantity -= quantity; holding.Version++;
         community.InventoryVersion++;
         var op = commands.New(h, scope, body, actor, communityId, body is ConsumptionRequest ? "potion.use" : body is InventoryRemoval || target != actor ? "inventory.remove" : "inventory.discard");
-        op.SubjectCharacterId = target; op.Reason = removalReason; op.Summary = $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";
+        op.SubjectCharacterId = target; op.Reason = removalReason; op.Summary = statusOutcome ?? $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";
         object payload = body is ConsumptionRequest u
             ? new ConsumptionResult(View(holding), message!, u.Destination, u.ChatConsent ? "client_action_required" : "none", appliedStatus, statusOutcome)
             : View(holding);

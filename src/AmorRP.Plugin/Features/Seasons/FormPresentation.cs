@@ -30,7 +30,7 @@ public sealed partial class SeasonsPanel
             : ImGui.InputTextWithHint(id, hint, ref text, maxBytes, ImGuiInputTextFlags.CallbackEdit, Callback);
     }
     private int ChatLimit => serviceLimits?.ChatMessageTextElements ?? LiteralChatText.DefaultCharacters;
-    private static void FieldLabel(string label) { ImGui.TextUnformatted(label); ImGui.SetNextItemWidth(-1); }
+    private static void FieldLabel(string label) => UiPanels.FieldLabel(label);
     // Reserve space for validation so typing a valid/invalid value does not move
     // the fields below it. Explanations stay inline rather than in hover boxes.
     private static void FieldNote(string id, string? error, string hint)
@@ -40,5 +40,5 @@ public sealed partial class SeasonsPanel
         ImGui.TextWrapped(error ?? hint);
         ImGui.PopStyleColor(); ImGui.EndChild();
     }
-    private static string TypeName(string type) => type switch { "potion" => "Potion", "poison" => "Poison", "explosive" => "Explosive", "drug" => "Drugs", "medicine" => "Medicine", "meal" => "Meal", "drink" => "Drink", "dessert" => "Dessert", "alchemy-supplies" => "Alchemy Supplies", "cooking-supplies" => "Cooking Supplies", "weapon" => "Weapon", "armor" => "Armor", "shield" => "Shield", "letter" => "Letter", "book" => "Book", "note" => "Note", _ => type };
+    private static string TypeName(string type) => type switch { "potion" => "Potion", "poison" => "Poison", "explosive" => "Explosive", "drug" => "Drugs", "medicine" => "Medicine", "meal" => "Meal", "drink" => "Drink", "dessert" => "Dessert", "alchemy-supplies" => "Alchemy Supplies", "cooking-supplies" => "Cooking Supplies", "weapon" => "Weapon", "armor" => "Armor", "shield" => "Shield", "letter" => "Letter", "book" => "Book", "note" => "Note", CraftingTypes.Tome => "Tome", _ => type };
 }

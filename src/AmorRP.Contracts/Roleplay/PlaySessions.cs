@@ -9,7 +9,12 @@ public sealed record PlaySessionListing(Guid Id, string Title, bool Hosted);
 public sealed record PlaySessionPlayer(Guid Id, string Name, string WorldId, bool Online, bool Invited,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CharacterVitals? Vitals = null);
 public sealed record PlaySessionCell(int Index, int Color, string Text);
-public sealed record PlaySessionBoardLayout(int GridSize, int CellSize);
+public sealed record PlaySessionBoardLayout(int GridSize, int CellSize, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rows = null)
+{
+    [JsonIgnore] public int Columns => GridSize;
+    [JsonIgnore] public int RowCount => Rows ?? Columns;
+    [JsonIgnore] public int CellCount => Columns * RowCount;
+}
 public sealed record PlaySessionEnemyStats(string Name, int HitPoints = 10, int MaxHitPoints = 10, int Movement = 6, int ArmorClass = 10);
 public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt);
 public sealed record PlaySessionFigurine(Guid Id, int Index, Guid? OwnerId, string Label, int Version = 1,
@@ -34,7 +39,11 @@ public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int Bo
     int GridSize = PlaySessionEdit.DefaultGridSize, int CellSize = PlaySessionEdit.DefaultCellSize,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionNotes? PrivateHostNotes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SkillLibraryVersion = null,
-    CombatSkill[]? Skills = null, CombatAttackProfile? Attack = null, bool CanAct = false);
+    CombatSkill[]? Skills = null, CombatAttackProfile? Attack = null, bool CanAct = false, int? Rows = null,
+    int AbilityPoints = CharacterVitals.DefaultAbilityPoints)
+{
+    [JsonIgnore] public PlaySessionBoardLayout Layout => new(GridSize, CellSize, Rows ?? GridSize);
+}
 public sealed record PlaySessionState(PlaySessionView? Current, PlaySessionInvite[] Invites, PlaySessionListing[] Sessions);
 public sealed record PlaySessionEdit(string Action, Guid? SessionId = null, Guid? PlayerId = null,
     string Title = "", PlaySessionCell? Cell = null, int? BoardVersion = null,

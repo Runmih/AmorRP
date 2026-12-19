@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 
@@ -11,7 +12,7 @@ public sealed partial class SeasonsPanel
 {
     private const string BoardDragType = "AmorRP_SessionBoard";
     private enum BoardTool { MovePawn, PlayerPawn, EnemyPawn, Terrain }
-    private readonly record struct BoardDrag(Guid Room, int GridSize, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
+    private readonly record struct BoardDrag(Guid Room, int BoardVersion, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
     private PlaySessionFigurine? boardFigurineDraft;
     private string figurineLabel = "";
 
@@ -56,34 +57,39 @@ public sealed partial class SeasonsPanel
 
     private void DrawBoardTools(PlaySessionView room, bool host)
     {
-        DrawSectionHeading("Pawns");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(InventoryGold, "Pawns");
+        UiPanels.ContinueLine(RowActionWidth);
         ImGui.BeginDisabled(!CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
         RowAction(FontAwesomeIcon.User, "PlayerPawn", active: true, tooltip: "Drag your pawn onto the board");
-        SendBoardTool(new(room.Id, room.GridSize, BoardTool.PlayerPawn), "Your pawn");
+        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.PlayerPawn), "Your pawn");
         ImGui.EndDisabled();
         if (!host) return;
 
-        ImGui.SameLine();
+        UiPanels.ContinueLine(RowActionWidth);
         ImGui.BeginDisabled(!CanEditBoard);
         RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
-        SendBoardTool(new(room.Id, room.GridSize, BoardTool.EnemyPawn), "Enemy pawn");
+        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn), "Enemy pawn");
 
-        DrawSectionHeading("Terrain");
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
         var size = ImGui.GetFrameHeight();
-        var end = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var labelWidth = ImGui.CalcTextSize("Terrain").X;
+        if (UiPanels.FitsOnLine(labelWidth + size + spacing * 2))
+        {
+            ImGui.SameLine();
+            ImGuiP.SeparatorEx(ImGuiSeparatorFlags.Vertical);
+            ImGui.SameLine();
+        }
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(InventoryGold, "Terrain");
         for (var color = 0; color < BoardColors.Length; color++)
         {
-            if (color > 0 && ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + size <= end) ImGui.SameLine();
+            UiPanels.ContinueLine(size);
             ImGui.PushID(color);
-            var fill = BoardColors[color];
-            ImGui.PushStyleColor(ImGuiCol.Button, fill);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Vector4.Lerp(fill, Vector4.One, .18f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, Vector4.Lerp(fill, Vector4.One, .27f));
-            ImGui.Button(color == 0 ? "×###Terrain" : "##Terrain", new Vector2(size));
-            ImGui.PopStyleColor(3);
+            UiPanels.TintedButton(color == 0 ? "×###Terrain" : "##Terrain", new(size), BoardColors[color]);
             var name = color == 0 ? "Clear terrain color" : BoardColorNames[color];
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
-            SendBoardTool(new(room.Id, room.GridSize, BoardTool.Terrain, Color: color), name);
+            SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.Terrain, Color: color), name);
             ImGui.PopID();
         }
         ImGui.EndDisabled();
@@ -103,7 +109,7 @@ public sealed partial class SeasonsPanel
     private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine figure, bool host)
     {
         if (!CanEditBoard || !CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
-        SetBoardPayload(new(room.Id, room.GridSize, BoardTool.MovePawn, figure.Id, figure.Version));
+        SetBoardPayload(new(room.Id, room.BoardVersion, BoardTool.MovePawn, figure.Id, figure.Version));
         var previewSize = ImGui.GetFrameHeight() * 1.8f;
         ImGui.Dummy(new Vector2(previewSize));
         DrawFigurine(figure, previewSize);
@@ -117,7 +123,7 @@ public sealed partial class SeasonsPanel
         if (!payload.IsNull && payload.IsDelivery() && payload.DataSize == sizeof(BoardDrag))
         {
             var drop = *(BoardDrag*)payload.Data;
-            if (drop.Room == room.Id && drop.GridSize == room.GridSize)
+            if (drop.Room == room.Id && drop.BoardVersion == room.BoardVersion)
             {
                 switch (drop.Tool)
                 {

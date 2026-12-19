@@ -9,6 +9,8 @@ internal static class PluginTheme
 {
     public static readonly Vector4 Accent = new(.88f, .75f, .47f, 1);
     public static readonly Vector4 SelectedButton = new(.32f, .27f, .16f, 1);
+    public static readonly Vector4 PanelBackground = new(.091f, .098f, .115f, 1);
+    public static readonly Vector4 PanelBorder = new(.40f, .33f, .23f, .72f);
     private static readonly (ImGuiCol Key, Vector4 Color)[] Colors =
     [
         (ImGuiCol.Text, new(.92f, .91f, .87f, 1)),

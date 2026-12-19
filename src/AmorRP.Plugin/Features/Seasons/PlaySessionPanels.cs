@@ -1,9 +1,8 @@
 using System.Numerics;
-using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
-using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -15,16 +14,16 @@ public sealed partial class SeasonsPanel
     private readonly record struct SessionTarget(Guid? Player, Guid? Enemy);
     private Guid? sessionPanelRoom, controlledEnemyId;
     private SessionTarget? sessionTarget;
-    private bool sessionDrawerOpen, boardSettingsOpen;
-    private float sessionDrawerProgress, boardSettingsProgress;
+    private readonly SideDrawer sessionDrawer = new();
+    private PanelSlide boardSettingsSlide;
+    private bool sessionInvitesOpen;
     private int enemyStatsVersion;
     private PlaySessionEnemyStats? enemyStats, savedEnemyStats;
     private PlaySessionDice enemyHitDice = new(1, 20, 0), enemyDamageDice = new(1, 6, 0);
 
     private void ResetSessionPanels()
     {
-        sessionDrawerOpen = false;
-        sessionDrawerProgress = 0;
+        sessionDrawer.Reset();
         sessionNoteDrafts.Clear();
         sessionPanelRoom = null;
         ClearSessionSelection();
@@ -34,8 +33,8 @@ public sealed partial class SeasonsPanel
     {
         controlledEnemyId = null;
         sessionTarget = null;
-        boardSettingsOpen = false;
-        boardSettingsProgress = 0;
+        boardSettingsSlide = default;
+        sessionInvitesOpen = false;
         enemyStats = savedEnemyStats = null;
     }
 
@@ -49,63 +48,22 @@ public sealed partial class SeasonsPanel
         if (sessionTarget is { } target && SessionTargetName(room, target) == null) sessionTarget = null;
     }
 
-    private static float SlideProgress(ref float position, bool open, float duration)
+    private void DrawSessionEnemyWindow(PlaySessionView room, bool host)
     {
-        var step = Math.Clamp(ImGui.GetIO().DeltaTime, 0f, .05f) / duration;
-        position = Math.Clamp(position + (open ? step : -step), 0, 1);
-        return position * position * (3 - 2 * position);
-    }
-
-    private void DrawSessionSideWindows(PlaySessionView room, bool host)
-    {
-        var mainPosition = ImGui.GetWindowPos();
-        var mainSize = ImGui.GetWindowSize();
-        var progress = SlideProgress(ref sessionDrawerProgress, sessionDrawerOpen, .20f);
-        if (progress > 0)
-        {
-            DrawSessionSideWindow("Sessions###PlaySessionDrawerWindow", mainPosition, mainSize, progress,
-                sessionDrawerOpen, Math.Min(mainSize.Y, ImGui.GetFrameHeightWithSpacing() * 21), () =>
-                {
-                    DrawSessionStart(stacked: true);
-                    DrawSessionListings("Hosted", true);
-                    DrawSessionListings("Joined", false);
-                    DrawSessionInvites();
-                });
-        }
-        if (!host || sessionDrawerOpen) return;
+        if (sessionDrawer.Open) controlledEnemyId = null;
+        if (!host || controlledEnemyId == null) return;
         var enemy = (room.Figurines ?? []).FirstOrDefault(figure => figure.Id == controlledEnemyId && figure.Enemy != null);
         if (enemy == null) { controlledEnemyId = null; return; }
-        DrawSessionSideWindow("Enemy actions###PlaySessionEnemyWindow", mainPosition, mainSize, 1, true,
-            Math.Min(mainSize.Y, ImGui.GetFrameHeightWithSpacing() * 22), () => DrawEnemyControls(room, enemy));
-    }
-
-    private static unsafe void DrawSessionSideWindow(string title, Vector2 mainPosition, Vector2 mainSize,
-        float progress, bool interactive, float height, Action draw)
-    {
         var viewport = ImGui.GetMainViewport();
-        var workEnd = viewport.WorkPos + viewport.WorkSize;
-        var font = ImGui.GetFontSize();
-        var fullWidth = Math.Min(font * 19, viewport.WorkSize.X * .65f);
-        var width = Math.Max(ImGui.GetStyle().WindowMinSize.X, fullWidth * progress);
+        var mainPosition = ImGui.GetWindowPos();
+        var mainSize = ImGui.GetWindowSize();
+        var width = Math.Min(ImGui.GetFontSize() * 19, viewport.WorkSize.X * .65f);
+        var height = Math.Min(mainSize.Y, ImGui.GetFrameHeightWithSpacing() * 22);
         var right = mainPosition.X + mainSize.X;
-        var outside = right + fullWidth <= workEnd.X;
-        var x = Math.Clamp(outside ? right : right - width, viewport.WorkPos.X, Math.Max(viewport.WorkPos.X, workEnd.X - width));
-        height = Math.Min(height, viewport.WorkSize.Y);
-        var y = Math.Clamp(mainPosition.Y + ImGui.GetFrameHeight(), viewport.WorkPos.Y, Math.Max(viewport.WorkPos.Y, workEnd.Y - height));
-        var mainFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
-        ImGui.SetNextWindowPos(new(x, y), ImGuiCond.Always);
-        ImGui.SetNextWindowSize(new(width, height), ImGuiCond.Always);
-        var flags = ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar
-            | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing;
-        if (!interactive) flags |= ImGuiWindowFlags.NoInputs;
-        if (ImGui.Begin(title, flags))
-        {
-            // Keep an overlapping panel above its focused parent without taking board input away.
-            if (!outside && mainFocused) ImGuiP.BringWindowToDisplayFront(ImGuiP.GetCurrentWindow());
-            if (ImGui.BeginChild("SessionSideContent", new(Math.Max(1, fullWidth - ImGui.GetStyle().WindowPadding.X * 2), 0))) draw();
-            ImGui.EndChild();
-        }
-        ImGui.End();
+        var outside = right + width <= viewport.WorkPos.X + viewport.WorkSize.X;
+        var position = new Vector2(outside ? right : right - width, mainPosition.Y + ImGui.GetFrameHeight());
+        SideDrawer.DrawFloating("PlaySessionEnemyWindow", position, new(width, height), width, true,
+            () => DrawEnemyControls(room, enemy));
     }
 
     private static SessionTarget FigurineTarget(PlaySessionFigurine figure) =>
@@ -129,25 +87,32 @@ public sealed partial class SeasonsPanel
         var target = sessionTarget;
         var targetName = target is { } selected ? SessionTargetName(room, selected) : null;
         if (targetName != null) Wrapped($"Target: {targetName}");
-        else ImGui.TextDisabled("Select a target on the board or in the roster.");
+        else ImGui.TextDisabled("Select a target.");
         var canAct = CanEditBoard && room.CanAct;
         var canTarget = targetName != null && target?.Player != characterId;
         var combatPath = $"api/v2/seasons/{playSessionSeason}/combat";
+        var label = $"Attack · {(room.Attack?.Weapon ?? "Unarmed").Replace("##", "# #")}";
+        UiPanels.ContinueLine(ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2);
         ImGui.BeginDisabled(!canAct || !canTarget);
-        if (ImGui.Selectable($"Attack · {(room.Attack?.Weapon ?? "Unarmed").Replace("##", "# #")}###SessionAttack"))
+        if (UiPanels.TintedButton(label + "###SessionAttack", Vector2.Zero, PluginTheme.SelectedButton))
             Mutate("POST", combatPath + "/attacks", new CombatAttack(target?.Player ?? Guid.Empty, CombatDestination(), room.Id, target?.Enemy),
                 activity: $"Attack {targetName}");
         ImGui.EndDisabled();
         foreach (var skill in room.Skills ?? [])
         {
             var self = skill.Target == "self";
-            ImGui.BeginDisabled(!canAct || room.SkillLibraryVersion == null || !self && !canTarget);
-            if (ImGui.Selectable(skill.Name.Replace("##", "# #") + "###SessionSkill" + skill.Id))
+            var enoughAp = room.AbilityPoints >= skill.ApCost;
+            ImGui.BeginDisabled(!canAct || room.SkillLibraryVersion == null || !enoughAp || !self && !canTarget);
+            if (ImGui.Selectable($"{SkillLabel(skill)} · {skill.ApCost} AP###SessionSkill{skill.Id}"))
                 Mutate("POST", combatPath + "/skill-uses", new SkillUse(skill.Id, room.SkillLibraryVersion!.Value,
                     self ? null : target?.Player, CombatDestination(), room.Id, self ? null : target?.Enemy),
                     activity: $"Use {skill.Name} on {(self ? "yourself" : targetName)}");
             ImGui.EndDisabled();
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && skill.Description.Length > 0) ImGui.SetTooltip(skill.Description);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                if (!enoughAp) ImGui.SetTooltip($"Requires {skill.ApCost} AP. You have {room.AbilityPoints} AP.");
+                else if (skill.Description.Length > 0) ImGui.SetTooltip(skill.Description);
+            }
         }
     }
 
@@ -161,12 +126,11 @@ public sealed partial class SeasonsPanel
             var stats = figure.Enemy!;
             ImGui.PushID(figure.Id.ToString());
             BeginContentCard("SessionEnemy", stats.Name == figure.Label ? stats.Name : $"{stats.Name} · {figure.Label}");
-            DrawHealthBar(stats.HitPoints, stats.MaxHitPoints);
-            ImGui.TextUnformatted($"Movement {stats.Movement} · AC {stats.ArmorClass}");
+            DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement), stats.ArmorClass);
             DrawSessionTargetButton(new(null, figure.Id));
             if (host)
             {
-                ImGui.SameLine();
+                UiPanels.ContinueLine(ImGui.CalcTextSize("Control").X + ImGui.GetStyle().FramePadding.X * 2);
                 if (ImGui.Button("Control")) OpenEnemyControls(figure);
             }
             EndContentCard(SessionEnemyOutline);
@@ -177,7 +141,7 @@ public sealed partial class SeasonsPanel
     private void OpenEnemyControls(PlaySessionFigurine figure)
     {
         controlledEnemyId = figure.Id;
-        sessionDrawerOpen = false;
+        sessionDrawer.Open = false;
         LoadEnemyStats(figure);
         enemyHitDice = new(1, 20, 0);
         enemyDamageDice = new(1, 6, 0);
@@ -193,8 +157,7 @@ public sealed partial class SeasonsPanel
     {
         ImGui.PushID(figure.Id.ToString());
         var name = figure.Enemy!.Name;
-        DrawSectionHeading(name);
-        if (ImGui.Button("Close")) controlledEnemyId = null;
+        if (UiPanels.HeadingButton(name, "Close", "Close")) controlledEnemyId = null;
         var target = sessionTarget;
         var targetName = target is { } selected ? SessionTargetName(room, selected) : null;
         Wrapped(targetName == null ? "Select a target on the board or in the roster." : $"Target: {targetName}");
@@ -237,11 +200,17 @@ public sealed partial class SeasonsPanel
         ImGui.PushID(label);
         ImGui.TextUnformatted(label);
         var (count, sides, bonus) = dice;
-        if (ImGui.BeginTable("Dice", 3, ImGuiTableFlags.SizingStretchSame))
+        if (BeginFormColumns("Dice", 10, 1, 1, 1))
         {
-            ImGui.TableNextColumn(); ImGui.SetNextItemWidth(-1); ImGui.InputInt("##Count", ref count, 0); ImGui.TextDisabled("Dice");
-            ImGui.TableNextColumn(); ImGui.SetNextItemWidth(-1); ImGui.InputInt("##Sides", ref sides, 0); ImGui.TextDisabled("Sides");
-            ImGui.TableNextColumn(); ImGui.SetNextItemWidth(-1); ImGui.InputInt("##Bonus", ref bonus, 0); ImGui.TextDisabled("Bonus");
+            ImGui.TableNextColumn();
+            FieldLabel("Dice");
+            ImGui.InputInt("##Count", ref count, 0);
+            ImGui.TableNextColumn();
+            FieldLabel("Sides");
+            ImGui.InputInt("##Sides", ref sides, 0);
+            ImGui.TableNextColumn();
+            FieldLabel("Bonus");
+            ImGui.InputInt("##Bonus", ref bonus, 0);
             ImGui.EndTable();
         }
         ImGui.PopID();

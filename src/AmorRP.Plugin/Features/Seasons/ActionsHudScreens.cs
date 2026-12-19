@@ -159,11 +159,12 @@ public sealed partial class SeasonsPanel
     private void DrawSkillButton(CombatSheet sheet, CombatSkill skill, Vector2 size)
     {
         var needsTarget = skill.Target == "selected";
-        var allowed = sheet.CanAttack && sheet.HitPoints > 0 && !WriteBlocked && !SeasonReadOnly;
+        var sufficientAp = sheet.AbilityPoints >= skill.ApCost;
+        var allowed = sufficientAp && sheet.CanAttack && sheet.HitPoints > 0 && !WriteBlocked && !SeasonReadOnly;
         var target = allowed && needsTarget ? ResolveActionsTarget(ReadActionsTarget()) : null;
         ImGui.BeginDisabled(!allowed || (needsTarget && target == null));
-        var hint = needsTarget && target == null && allowed ? "\nSelect an active season player." : "";
-        if (CombatIcon(SkillIcon(skill.Icon), skill.Name + hint, skill.Id.ToString("N"), size))
+        var hint = !sufficientAp ? "\nNot enough AP." : needsTarget && target == null && allowed ? "\nSelect an active season player." : "";
+        if (CombatIcon(SkillIcon(skill.Icon), skill.Name + $" · {skill.ApCost} AP" + hint, skill.Id.ToString("N"), size))
             Mutate("POST", CombatPath + "/skill-uses", new SkillUse(skill.Id, sheet.SkillLibraryVersion, target?.Character.Id, CombatDestination()),
                 activity: $"Use {skill.Name} on {target?.Character.DisplayName ?? session?.Character.DisplayName ?? "yourself"}");
         ImGui.EndDisabled();

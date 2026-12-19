@@ -6,7 +6,9 @@ public sealed record StatusDispel(string Kind, Guid? EffectId = null);
 
 public sealed record StatusEffect(Guid Id, int Revision, string Name, int DurationSeconds,
     string Modifier, int Amount, string? Ability, MoodleEffect? Moodle,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusDispel? Dispel = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusDispel? Dispel = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Resource = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool RestoreFull = false)
 {
     public StatusEffectReference Reference() => new(Id, Revision);
 }
