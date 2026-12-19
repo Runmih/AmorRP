@@ -57,11 +57,11 @@ public sealed partial class SeasonsPanel
     {
         if (state == null) { ClearInventoryViews(); return; }
         var productionTypes = CraftingTypes.Types(craftDiscipline);
-        var currentRecipes = definitions.Where(x => !x.Retired && x.Enabled && productionTypes.Contains(x.TypeId)).ToArray();
+        var currentRecipes = definitions.Where(x => !x.Retired && x.Enabled && x.CanCraft && productionTypes.Contains(x.TypeId)).ToArray();
         var recipeId = recipeChoice < currentRecipes.Length ? (Guid?)currentRecipes[recipeChoice].Id : null;
         categories = state.Categories; definitions = state.Definitions;
         compact = state.Compact.Items; compactCursor = state.Compact.NextCursor; quotas = state.Quotas;
-        if (recipeId.HasValue) recipeChoice = Math.Max(0, Array.FindIndex(definitions.Where(x => !x.Retired && x.Enabled && productionTypes.Contains(x.TypeId)).ToArray(), x => x.Id == recipeId));
+        if (recipeId.HasValue) recipeChoice = Math.Max(0, Array.FindIndex(definitions.Where(x => !x.Retired && x.Enabled && x.CanCraft && productionTypes.Contains(x.TypeId)).ToArray(), x => x.Id == recipeId));
         if (state.Details?.Holding.Id == holdingSelection) details = state.Details;
         else if (holdingSelection.HasValue && !compact.Any(x => x.Id == holdingSelection)) { details = null; holdingSelection = null; }
 
@@ -122,11 +122,11 @@ public sealed partial class SeasonsPanel
         ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
         Wrapped(item.Name);
         ImGui.PopStyleColor();
-        if (definition != null && definition.Description.Length > 0) Wrapped(definition.Description);
+        if (definition != null && definition.Description.Length > 0 && !CraftingTypes.IsSupply(item.TypeId)) Wrapped(definition.Description);
         if (definition != null && CraftingTypes.IsRecipe(item.TypeId) && !CraftingTypes.IsGear(item.TypeId)) DrawConsumptionDetails(definition);
         else if (definition?.Gear is { } gear) ImGui.TextUnformatted(GearLabel(gear));
         else if (definition != null && CraftingTypes.IsSupply(item.TypeId))
-            Wrapped($"Adds {definition.BonusPoints} {(item.TypeId == CraftingTypes.AlchemySupplies ? "Alchemy" : "Cooking")} points until the weekly reset.");
+            Wrapped($"Adds {definition.BonusPoints} points to a crafting resource of your choice until the weekly reset.");
         if (selectedItem.Letter != null && ImGui.SmallButton("Read in Writing Log")) OpenWritingLog(item);
         if (definition != null && CraftingTypes.IsConsumable(item.TypeId) && ImGui.SmallButton(pinned.Contains(item.Id) ? "Unpin from consumables" : "Pin to consumables")) TogglePin(item.Id);
         ImGui.PopID();

@@ -21,8 +21,6 @@ public sealed partial class SeasonsPanel
         DrawCharacterVitals();
         ImGui.Spacing();
         DrawCharacterLoadout();
-        DrawCharacterInventoryDetails();
-        if (loadoutError.Length > 0) Wrapped(loadoutError);
         ImGui.Spacing();
         DrawCharacterResources();
         ImGui.Spacing();
@@ -101,10 +99,14 @@ public sealed partial class SeasonsPanel
     private void DrawCharacterLoadout()
     {
         var height = ImGui.GetFrameHeightWithSpacing() * 13.5f;
-        if (!ImGui.BeginTable("CharacterStatsAndResources", 3, ImGuiTableFlags.SizingStretchSame)) return;
+        var wide = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 64;
+        if (!ImGui.BeginTable("CharacterStatsAndResources", wide ? 3 : 1, ImGuiTableFlags.SizingStretchSame)) return;
         ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch);
+        if (wide)
+        {
+            ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch);
+        }
         ImGui.TableNextColumn();
         BeginCharacterPanel("CharacterEquipment", height);
         DrawSectionHeading("Equipped Gear");
@@ -174,6 +176,8 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 BeginCharacterPanel(resource.Quota.Kind, height);
                 DrawResourceBar(resource.Quota, resource.Label, resource.Icon);
+                if (SupplyTarget(resource.Quota.Kind) is { } type && ReadLoadoutDrop(SupplyDrag) is { } supply)
+                    UseSupply(supply, type);
                 EndCharacterPanel();
             }
             ImGui.EndTable();

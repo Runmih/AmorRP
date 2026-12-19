@@ -196,13 +196,19 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/shop/purchases` | Buy a shop product | Eligible season character or authorized group buyer |
 | GET | `/api/v2/seasons/{seasonId}/permits` | Read visible listings and offers | Season member with participant-scoped offers |
 | PUT | `/api/v2/seasons/{seasonId}/permits/policy` | Save permit settings | Season owner |
-| POST | `/api/v2/seasons/{seasonId}/permits/listings` | Request listing consent | Season permit listing moderator |
+| POST | `/api/v2/seasons/{seasonId}/permits/listings` | List a season character immediately | Season permit listing moderator |
 | PUT | `/api/v2/seasons/{seasonId}/permits/listings/mine` | Publish or withdraw own listing | Nominated character |
 | POST | `/api/v2/seasons/{seasonId}/permits/purchases` | Buy and register a public permit using the displayed price and listing ETag | Owner of the buying group with treasury withdrawal access |
 | POST | `/api/v2/seasons/{seasonId}/permits/offers` | Send a private permit offer | Authorized buying group owner |
 | PUT | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept` | Accept the private offer and register the permit | Addressed character |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}` | Withdraw a permit offer | Offer participant |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/{permitId}` | Release a registered character | Owning group owner |
+| POST | `/api/v2/seasons/{seasonId}/inventory/rewards` | Give an item to a season member | Season owner or GM rewards permission |
+| GET | `/api/v2/seasons/{seasonId}/hunting` | Read hunting risk and cost | Gathering and Hunting permission |
+| PUT | `/api/v2/seasons/{seasonId}/hunting` | Configure hunting rewards and injuries | Season owner |
+| POST | `/api/v2/seasons/{seasonId}/hunting/runs` | Spend points and resolve a hunt immediately | Gathering and Hunting permission |
+| GET | `/api/v2/seasons/{seasonId}/permits/private-purchases` | Read the total price and affordability | Buying group owner with treasury permission |
+| POST | `/api/v2/seasons/{seasonId}/permits/private-purchases` | Register a private purchase | Buying group owner with treasury permission |
 | GET | `/api/v2/seasons/{seasonId}/gathering` | Read supply packages | Season member |
 | PUT | `/api/v2/seasons/{seasonId}/gathering` | Save supply package costs and effects | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/gathering/packages` | Produce supply packages | Gathering and Hunting permission |

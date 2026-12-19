@@ -1,6 +1,7 @@
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -27,6 +28,7 @@ public sealed partial class SeasonsPanel
         configureSupplies = false;
         gatherQuantity = 1;
         gatheringFeedback = "";
+        ResetHunting();
     }
 
     private void ReadGathering()
@@ -53,7 +55,7 @@ public sealed partial class SeasonsPanel
         if (gathering == null) return;
         if (gathering.Packages.Length == 0)
         {
-            Wrapped("The season owner can configure supply packages in Season Management → Gameplay → Supply packages.");
+            Wrapped("The season owner can configure supply packages in Season Management → Gathering & Hunting.");
             return;
         }
         var allowance = CurrentResource("gathering_points", DateTimeOffset.UtcNow);
@@ -110,16 +112,49 @@ public sealed partial class SeasonsPanel
 
     private void DrawSupplyUseButton(HoldingDetails detail)
     {
-        var alchemy = detail.Holding.TypeId == CraftingTypes.AlchemySupplies;
-        var allowed = alchemy ? CanCraftPotions : CanCraftCooking;
-        ImGui.BeginDisabled(!allowed || detail.Holding.Available == 0);
-        if (ActionButton("Use"))
-            Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{detail.Holding.Id}/use-supplies", new UseSupplies(detail.Holding.Version));
+        ImGui.PushID(detail.Holding.Id.ToString());
+        ImGui.BeginDisabled(!(CanCraftPotions || CanCraftCooking || CanBlacksmith) || detail.Holding.Available == 0);
+        if (ActionButton("Use")) ImGui.OpenPopup("UseSupplyPackage");
         ImGui.EndDisabled();
+        if (UiPanels.BeginDismissiblePopup("UseSupplyPackage", 24, 15))
+        {
+            DrawSectionHeading("Choose a crafting resource");
+            if (CanCraftPotions && ActionButton("Alchemy")) ApplySupplyChoice(detail.Holding, "potion");
+            if (CanCraftCooking && ActionButton("Cooking")) ApplySupplyChoice(detail.Holding, "meal");
+            if (CanBlacksmith && ActionButton("Blacksmithing")) ApplySupplyChoice(detail.Holding, "weapon");
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+    }
+
+    private static string? SupplyTarget(string quota) => quota switch
+    {
+        "potion_points" => "potion",
+        "cooking_points" => "meal",
+        AmorRP.Core.Combat.CombatRules.BlacksmithingQuota => "weapon",
+        _ => null
+    };
+
+    private void ApplySupplyChoice(Holding holding, string craftingType)
+    {
+        UseSupply(holding, craftingType);
+        ImGui.CloseCurrentPopup();
+    }
+
+    private void UseSupply(Holding holding, string craftingType)
+    {
+        if (WriteBlocked || SeasonReadOnly || holding.Available < 1 || !CraftingTypes.IsSupply(holding.TypeId)) return;
+        Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{holding.Id}/use-supplies",
+            new UseSupplies(holding.Version, craftingType));
     }
 
     private void ApplyGatheringSuccess(CommandRequest request, string json)
     {
+        if (request.Operation.Kind is CommandKind.SaveHuntingSettings or CommandKind.StartHunt)
+        {
+            ApplyHuntSuccess(request.Operation.Kind, json);
+            return;
+        }
         if (request.Operation.Kind == CommandKind.SaveGatheringSettings)
         {
             gathering = ReadCommand<GatheringSettings>(json);
@@ -134,6 +169,7 @@ public sealed partial class SeasonsPanel
             var use = request.Operation.Kind == CommandKind.UseSupplies;
             gatheringFeedback = use ? "" : $"Received {result.Holding.Name}.";
             if (details?.Holding.Id == result.Holding.Id) details = details with { Holding = result.Holding };
+            if (use) ApplyCharacterInventoryChange(result.Holding);
             actionResult = use ? $"Supply pack used. {result.Quota.Remaining:N0} crafting points available." : gatheringFeedback;
         }
         gatheringRefresh.Invalidate();

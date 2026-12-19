@@ -6,6 +6,7 @@ using AmorRP.Contracts.Seasons;
 using AmorRP.Plugin.Features.Shell;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Game;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using GroupProfile = AmorRP.Contracts.Groups.Group;
 
@@ -21,6 +22,10 @@ public sealed partial class SeasonsPanel
     private Guid? permitBuyerGroup;
     private CharacterTarget? privatePermitTarget;
     private Member? privatePermitMember;
+    private bool openPrivatePermitPopup;
+    private readonly BackgroundRefresh<PrivatePermitPrice> privatePriceRefresh = new(TimeSpan.FromSeconds(8));
+    private PrivatePermitPrice? privatePermitPrice;
+    private Guid? privatePriceGroup;
     private bool CanNominatePermit => Owner || community?.MyCapabilities.Contains(ManagePermitListings) == true;
     public bool CanOfferPrivatePermit => session != null && community != null && !SeasonReadOnly
         && communityGroups.Any(CanBuyPermitForGroup);
@@ -36,6 +41,8 @@ public sealed partial class SeasonsPanel
         permitBuyerGroup = transferPermit = transferBuyerGroup = null;
         privatePermitTarget = null;
         privatePermitMember = null;
+        openPrivatePermitPopup = false;
+        ResetPrivatePrice();
     }
 
     private void NominatePermit(Member member)
@@ -55,6 +62,8 @@ public sealed partial class SeasonsPanel
         var token = session.AccessToken;
         privatePermitTarget = target;
         privatePermitMember = null;
+        openPrivatePermitPopup = true;
+        ResetPrivatePrice();
         permitFeedback = "Finding " + target.Name + "…";
         permitTabRequested = true;
         OpenWorkspace(WorkspaceKind.Shop);
@@ -70,11 +79,14 @@ public sealed partial class SeasonsPanel
         }, "Finding permit participant…");
     }
 
-    private void DrawPermits()
+    private void ReadPermitShop()
     {
         var now = DateTimeOffset.UtcNow;
         if (permitsRefresh.TryCollect(now, dataGeneration, out var result))
         {
+            if (result.Permits.FirstOrDefault(permit => permit.CharacterId == session?.Character.Id && permit.Private) is { } own
+                && permitShop?.Permits.Any(permit => permit.Id == own.Id) != true)
+                feedback.AddHistory("Slave registration", $"{own.GroupName} bought your permit. See Home Overview for the terms.", now);
             if (permitShop == null || permitBasePrice == permitShop.Policy.BasePrice && permitEnabled == permitShop.Policy.Enabled)
             {
                 permitBasePrice = result.Policy.BasePrice;
@@ -88,6 +100,11 @@ public sealed partial class SeasonsPanel
             permitsRefresh.Start(now, dataGeneration, requests.Token,
                 ct => client.GetAsync<PermitShop>(uri, path, actor.AccessToken, ct));
         }
+    }
+
+    private void DrawPermits()
+    {
+        ReadPermitShop();
         DrawRefreshState(permitsRefresh, "Permits");
         if (permitFeedback.Length > 0) Wrapped(permitFeedback);
         if (permitShop == null) return;
@@ -102,7 +119,6 @@ public sealed partial class SeasonsPanel
         }
         var groups = communityGroups.Where(CanBuyPermitForGroup).ToArray();
         DrawPrivatePermitDraft(groups);
-        DrawPermitOffers();
         DrawPermitTransferOffers();
         DrawPermitListings(groups);
         if (permitShop.Permits.Length > 0 && ImGui.CollapsingHeader("Registered permits", ImGuiTreeNodeFlags.DefaultOpen))
@@ -142,16 +158,10 @@ public sealed partial class SeasonsPanel
     {
         var playerId = session!.Character.Id;
         var mine = permitShop!.Listings.FirstOrDefault(x => x.CharacterId == playerId);
-        if (mine != null)
+        if (mine is { Status: "listed" })
         {
             ImGui.TextUnformatted($"Your listing · {mine.Total} {community!.Currency.Name}");
-            if (mine.Status == "pending" && permitShop.Policy.Enabled)
-            {
-                if (ActionButton("Allow listing"))
-                    Mutate("PUT", PermitsPath + "/listings/mine", new PermitListingConsent(true, mine.Total), mine.Etag);
-                ImGui.SameLine();
-            }
-            if (ActionButton(mine.Status == "pending" ? "Decline" : "Withdraw listing"))
+            if (ActionButton("Withdraw listing"))
                 Mutate("PUT", PermitsPath + "/listings/mine", new PermitListingConsent(false), mine.Etag);
             ImGui.Spacing();
         }
@@ -195,57 +205,75 @@ public sealed partial class SeasonsPanel
 
     private void DrawPrivatePermitDraft(GroupProfile[] groups)
     {
-        if (privatePermitMember is not { } target || !CanOfferPrivatePermit || !permitShop!.Policy.Enabled) return;
-        ImGui.Separator();
-        ImGui.TextUnformatted($"Private offer to {target.Character.DisplayName}");
-        Wrapped($"{permitShop.Policy.BasePrice} {community!.Currency.Name} plus outstanding debt, paid from the group treasury when accepted.");
-        ImGui.PushID("PrivatePermitBuyer");
-        var hasBuyer = DrawPermitBuyer(groups);
-        ImGui.PopID();
-        if (hasBuyer && permitBuyerGroup is { } groupId && ActionButton("Send offer"))
-            Mutate("POST", PermitsPath + "/offers", new PermitOfferCreate(target.Character.Id, groupId, permitShop.Policy.BasePrice));
+        const string id = "PrivatePermitPurchase";
+        if (openPrivatePermitPopup)
+        {
+            openPrivatePermitPopup = false;
+            ImGui.OpenPopup(id);
+        }
+        if (!UiPanels.BeginDismissiblePopup(id, 28, 22)) return;
+        if (privatePermitTarget == null || UiPanels.HeadingButton("Private slave trade", "Close", "ClosePrivatePermit"))
+            ImGui.CloseCurrentPopup();
+        else if (privatePermitMember is { } target && permitShop!.Policy.Enabled)
+        {
+            Wrapped(target.Character.DisplayName);
+            if (DrawPermitBuyer(groups) && permitBuyerGroup is { } groupId)
+                DrawPrivatePermitPrice(target.Character.Id, groupId);
+        }
+        else if (!permitShop!.Policy.Enabled) Wrapped("The Slave shop is closed.");
+        else Wrapped(permitFeedback);
+        ImGui.EndPopup();
     }
 
-    private void DrawPermitOffers()
+    private void ResetPrivatePrice()
     {
-        if (permitShop!.Offers.Length == 0) return;
-        ImGui.Separator();
-        ImGui.TextUnformatted("Private offers");
-        foreach (var offer in permitShop.Offers)
+        privatePriceRefresh.Reset();
+        privatePermitPrice = null;
+        privatePriceGroup = null;
+    }
+
+    private void DrawPrivatePermitPrice(Guid characterId, Guid groupId)
+    {
+        if (privatePriceGroup != groupId)
         {
-            ImGui.PushID(offer.Id.ToString());
-            var incoming = offer.CharacterId == session!.Character.Id;
-            ImGui.TextUnformatted(incoming
-                ? $"{offer.BuyerName} · {offer.GroupName}"
-                : $"{offer.CharacterName} · Awaiting acceptance");
-            var endpoint = PermitsPath + "/offers/" + offer.Id;
-            if (incoming)
-            {
-                ImGui.TextUnformatted($"Price for the buyer: {offer.Total} {community!.Currency.Name}");
-                Wrapped($"To the buyer: {offer.AssetsCurrency} {community.Currency.Name}");
-                foreach (var asset in offer.Assets) Wrapped($"{asset.Quantity} × {asset.Name}");
-                if (permitShop.Policy.Enabled)
-                {
-                    if (ActionButton("Accept")) Mutate("PUT", endpoint + "/accept", new PermitQuoteAction(offer.Quote));
-                    ImGui.SameLine();
-                }
-            }
-            if (ActionButton(incoming ? "Decline" : "Cancel offer"))
-                Mutate("DELETE", endpoint, null);
-            ImGui.Separator();
-            ImGui.PopID();
+            ResetPrivatePrice();
+            privatePriceGroup = groupId;
         }
+        var now = DateTimeOffset.UtcNow;
+        if (privatePriceRefresh.TryCollect(now, dataGeneration, out var price)) privatePermitPrice = price;
+        if (origin is { } uri && session is { } actor && !SessionRenewalInProgress)
+        {
+            var query = PermitsPath + $"/private-purchases?characterId={characterId}&groupId={groupId}";
+            privatePriceRefresh.Start(now, dataGeneration, requests.Token,
+                ct => client.GetAsync<PrivatePermitPrice>(uri, query, actor.AccessToken, ct));
+        }
+        DrawRefreshState(privatePriceRefresh, "Price");
+        if (privatePermitPrice is not { } quote) return;
+        Wrapped($"Price {quote.Total} {community!.Currency.Name} · base {quote.BasePrice}");
+        if (!quote.CanAfford) { Wrapped("Your buying group cannot afford this permit."); return; }
+        if (ActionButton("Enslave"))
+            Mutate("POST", PermitsPath + "/private-purchases", new PermitPurchase(characterId, groupId, quote.Total));
+    }
+
+    private void DrawOwnPermitNotice()
+    {
+        ReadPermitShop();
+        if (permitShop?.Permits.FirstOrDefault(permit => permit.CharacterId == session!.Character.Id) is not { } own) return;
+        BeginContentCard("OwnPermit", "Slave registration");
+        Wrapped($"{own.GroupName} holds your permit. Bills from this group are automatically trusted while it is active.");
+        if (own.Private) Wrapped("A private purchase transfers your available coins and items to the buyer and pays your outstanding debt.");
+        EndContentCard();
     }
 
     private void ApplyPermitSuccess(CommandRequest request, string json)
     {
-        var purchased = request.Operation.Kind is CommandKind.BuyPermit or CommandKind.ConsentPermitOffer ? ReadCommand<OwnershipPermit>(json) : null;
+        var purchased = request.Operation.Kind is CommandKind.BuyPermit or CommandKind.BuyPrivatePermit or CommandKind.ConsentPermitOffer ? ReadCommand<OwnershipPermit>(json) : null;
         permitFeedback = request.Operation.Kind switch
         {
-            CommandKind.NominatePermit => "Listing request sent.",
+            CommandKind.NominatePermit => "Character listed.",
             CommandKind.BuyPermit => "Purchased " + purchased!.CharacterName + ".",
             CommandKind.CreatePermitOffer => "Registration offer sent.",
-            CommandKind.ConsentPermitOffer => "Private offer completed.",
+            CommandKind.ConsentPermitOffer or CommandKind.BuyPrivatePermit => "Private purchase completed.",
             CommandKind.WithdrawPermitOffer => "Offer closed.",
             CommandKind.ReleasePermit => "The character was released.",
             CommandKind.OfferPermitTransfer => "Transfer offer sent.",
@@ -262,6 +290,8 @@ public sealed partial class SeasonsPanel
                 Listings = permitShop.Listings.Where(listing => listing.CharacterId != permit.CharacterId).ToArray(),
                 Permits = permitShop.Permits.Where(x => x.Id != permit.Id).Append(permit).ToArray()
             };
+            privatePriceRefresh.Invalidate();
+            if (request.Operation.Kind == CommandKind.BuyPrivatePermit) privatePermitTarget = null;
         }
         else if (request.Operation.Kind == CommandKind.OfferPermitTransfer) transferPermit = null;
         else if (request.Operation.Kind == CommandKind.CreatePermitOffer)

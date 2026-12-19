@@ -46,6 +46,8 @@ public sealed class CommunityRow
     public int PolicyVersion { get; set; } = 1;
     public int CurrentPotionPoints { get; set; }
     public int GatheringVersion { get; set; }
+    public int HuntingVersion { get; set; }
+    public string? HuntingPolicyJson { get; set; }
     public int CurrentGatheringPoints { get; set; }
     public int NextGatheringPoints { get; set; }
     public int CurrentCookingPoints { get; set; }

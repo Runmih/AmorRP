@@ -3,6 +3,7 @@ using System.Numerics;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -100,9 +101,43 @@ public sealed partial class SeasonsPanel
         ImGui.Separator();
         DrawRefreshState(characterInventoryRefresh, "Inventory");
 
-        const int columns = 6;
-        var gap = ImGui.GetStyle().ItemSpacing.X;
-        var cell = Math.Clamp((ImGui.GetContentRegionAvail().X - gap * (columns - 1)) / columns, 1, ImGui.GetFrameHeight() * 1.7f);
+        var available = ImGui.GetContentRegionAvail();
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        var gridWidth = MathF.Floor((available.X - spacing.X) * .53f);
+        if (ImGui.BeginChild("CharacterInventoryGrid", new(Math.Max(1, gridWidth), 0), false))
+        {
+            DrawCharacterInventoryGrid();
+            DrawCharacterInventoryPages();
+        }
+        ImGui.EndChild();
+        ImGui.SameLine();
+        if (UiPanels.BeginSurface("CharacterInventoryInfo", Vector2.Zero))
+        {
+            DrawSectionHeading("Item information");
+            DrawCharacterInventoryDetails();
+            if (loadoutError.Length > 0) Wrapped(loadoutError);
+        }
+        UiPanels.EndSurface();
+        EndCharacterPanel();
+    }
+
+    private void DrawCharacterInventoryGrid()
+    {
+        var available = ImGui.GetContentRegionAvail();
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        if (characterInventoryCursors.Count > 1 || characterInventory.NextCursor != null)
+            available.Y -= ImGui.GetFrameHeightWithSpacing();
+        var columns = 1;
+        var cell = 1f;
+        for (var candidate = 2; candidate <= 10; candidate++)
+        {
+            var rows = (InventorySlots.Capacity + candidate - 1) / candidate;
+            var size = MathF.Floor(Math.Min((available.X - spacing.X * (candidate - 1)) / candidate,
+                (available.Y - spacing.Y * (rows - 1)) / rows));
+            if (size <= cell) continue;
+            columns = candidate;
+            cell = size;
+        }
         for (var index = 0; index < InventorySlots.Capacity; index++)
         {
             StartTradeCell(index, columns);
@@ -117,6 +152,8 @@ public sealed partial class SeasonsPanel
                 var hovered = ImGui.IsItemHovered();
                 var potion = CraftingTypes.Alchemy.Contains(item.TypeId);
                 if (potion || CraftingTypes.IsGear(item.TypeId)) DrawLoadoutSource(item, potion);
+                if (CraftingTypes.IsSupply(item.TypeId) && item.Available > 0 && !WriteBlocked && !SeasonReadOnly)
+                    DrawInventoryDragSource(item, SupplyDrag);
                 if (hovered) ImGui.SetTooltip($"{item.Name}\nAvailable: {item.Available}");
                 if (clicked)
                 {
@@ -134,8 +171,6 @@ public sealed partial class SeasonsPanel
             }
             ImGui.PopID();
         }
-        DrawCharacterInventoryPages();
-        EndCharacterPanel();
     }
 
     private void DrawCharacterInventoryPages()
@@ -158,14 +193,16 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterInventoryDetails()
     {
-        if (characterInventorySelection == null) return;
+        if (characterInventorySelection == null)
+        {
+            ImGui.TextDisabled("Select an item.");
+            return;
+        }
         if (characterInventoryDetails is not { } details)
         {
             if (characterInventoryRefresh.Error == null) ImGui.TextDisabled("Loading item details…");
             return;
         }
-        ImGui.Spacing();
-        DrawSectionHeading("Selected item");
         var item = details.Holding;
         var potion = CraftingTypes.Alchemy.Contains(item.TypeId);
         if (CanEditLoadout && item.Available > 0 && (CraftingTypes.IsGear(item.TypeId) ||

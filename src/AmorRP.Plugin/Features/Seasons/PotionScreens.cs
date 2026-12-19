@@ -88,7 +88,7 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{row.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();
-                ImGui.TextUnformatted(RecipeAccessLabel(row.GroupId));
+                ImGui.TextUnformatted(RecipeAccessLabel(row.GroupId, row.Private));
                 ImGui.PopID();
             }
             ImGui.EndTable();

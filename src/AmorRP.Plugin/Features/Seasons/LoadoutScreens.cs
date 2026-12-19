@@ -11,6 +11,7 @@ public sealed partial class SeasonsPanel
 {
     private const string GearDrag = "AmorRP_Gear";
     private const string PotionDrag = "AmorRP_Potion";
+    private const string SupplyDrag = "AmorRP_Supplies";
     private readonly record struct LoadoutDrag(Guid SeasonId, Guid HoldingId);
     private string loadoutError = "";
     public Action<bool>? SetPotionHudVisible { get; set; }
@@ -20,19 +21,21 @@ public sealed partial class SeasonsPanel
     private void DrawLoadoutSource(Holding item, bool potion)
     {
         if (!CanEditLoadout || item.Available == 0 || community == null || (potion && combatSheet?.Potions is not { Length: > 0 })) return;
-        if (ImGui.BeginDragDropSource())
-        {
-            var payload = new LoadoutDrag(community.Id, item.Id);
-            ImGui.SetDragDropPayload(potion ? PotionDrag : GearDrag,
-                MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref payload, 1)));
-            ImGui.TextUnformatted(item.Name);
-            ImGui.EndDragDropSource();
-        }
+        DrawInventoryDragSource(item, potion ? PotionDrag : GearDrag);
         if (ImGui.BeginPopupContextItem("LoadoutItem"))
         {
             if (ImGui.MenuItem("Equip")) EquipInventoryItem(item, potion);
             ImGui.EndPopup();
         }
+    }
+
+    private void DrawInventoryDragSource(Holding item, string type)
+    {
+        if (community == null || !ImGui.BeginDragDropSource()) return;
+        var payload = new LoadoutDrag(community.Id, item.Id);
+        ImGui.SetDragDropPayload(type, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref payload, 1)));
+        ImGui.TextUnformatted(item.Name);
+        ImGui.EndDragDropSource();
     }
 
     private void DrawUnequipMenu(string slot, bool equipped)

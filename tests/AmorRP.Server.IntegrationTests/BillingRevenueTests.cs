@@ -45,13 +45,12 @@ public sealed partial class FoundationTests
         var settings = (await owner.GetFromJsonAsync<GroupBillingSettings>(settingsPath, ct))!;
         settings = await Command<GroupBillingSettings>(owner, HttpMethod.Put, settingsPath, new GroupBillingEdit(33, true), settings.Etag);
 
-        using (var req = Request(HttpMethod.Post, BillPath(season, group), new BillCreate(Guid.CreateVersion7(), payerId, "103", "Room")))
-        using (var denied = await staff.SendAsync(req, ct))
-            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.True(settings.RequireClockIn);
+        Assert.Null(settings.ClockedInAt);
+        var bill = await Charge(staff, season, group, payerId, "103", "Room");
         var clocked = await Command<GroupBillingSettings>(staff, HttpMethod.Put, clockPath, new ClockInEdit(true));
         Assert.NotNull(clocked.ClockedInAt);
 
-        var bill = await Charge(staff, season, group, payerId, "103", "Room");
         Assert.Equal("41", bill.Collected);
         Assert.Equal("62", bill.Outstanding);
         Assert.Equal(17, bill.TaxPercent);

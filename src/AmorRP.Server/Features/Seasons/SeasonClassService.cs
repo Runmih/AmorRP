@@ -1,3 +1,4 @@
+using AmorRP.Server.Features.Catalog;
 using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
@@ -57,12 +58,17 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
     private static bool NeedsCorrection(ClassPolicy policy, MembershipRow member) =>
         member.ClassIds.Length > policy.Slots || member.ClassIds.Except(policy.Classes.Select(c => c.Id)).Any();
 
-    private static ClassSelection View(CommunityRow season, MembershipRow member)
+    private async Task<ClassSelection> ViewAsync(CommunityRow season, MembershipRow member, CancellationToken ct)
     {
         var policy = Policy(season);
-        var publishedIds = policy.Classes.SelectMany(c => c.SkillIds ?? []).ToHashSet();
+        var groups = await ClassGroupsAsync(season.Id, member.CharacterId, ct);
+        var available = policy.Classes.Where(entry => CanSelect(entry, member, groups)).ToArray();
+        var availablePolicy = policy with { Classes = available };
+        var visible = season.OwnerCharacterId == member.CharacterId ? policy : availablePolicy;
+        var publishedIds = visible.Classes.SelectMany(c => c.SkillIds ?? []).ToHashSet();
         var abilities = CombatService.Library(season).Skills.Where(skill => publishedIds.Contains(skill.Id)).ToArray();
-        return new(policy, season.ClassPolicyVersion, member.ClassIds, member.ClassSelectionVersion, NeedsCorrection(policy, member), abilities);
+        return new(visible, season.ClassPolicyVersion, member.ClassIds, member.ClassSelectionVersion, NeedsCorrection(availablePolicy, member),
+            abilities, available.Select(entry => entry.Id).ToArray());
     }
 
     private static void ApplyGrants(ClassPolicy policy, MembershipRow member) =>
@@ -72,7 +78,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
-        return Results.Json(View(season, member));
+        return Results.Json(await ViewAsync(season, member, ct));
     }
 
     public async Task<IResult> PolicyAsync(HttpContext h, Guid id, ClassPolicyEdit edit, CancellationToken ct)
@@ -91,6 +97,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
             policy.GroupRecipeLimit is >= 0 and <= 100 && policy.Classes is { Length: <= 32 }, 422, "invalid_class_policy", "Choose valid class slots and recipe limits.");
         var previousClasses = Classes(season);
         var seen = new HashSet<Guid>();
+        var groupIds = await db.Groups.Where(group => group.CommunityId == id && !group.Deleted).Select(group => group.Id).ToArrayAsync(ct);
         var skillIds = CombatService.Library(season).Skills.Select(skill => skill.Id).ToHashSet();
         foreach (var c in policy!.Classes)
             ApiFault.Require(c != null && c.Id != Guid.Empty && seen.Add(c.Id) &&
@@ -102,6 +109,9 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
                 && (c.WeaponProficiencies == null || (c.WeaponProficiencies.Length <= CombatRules.WeaponTypes.Count
                     && c.WeaponProficiencies.Distinct().Count() == c.WeaponProficiencies.Length
                     && c.WeaponProficiencies.All(CombatRules.WeaponTypes.Contains)))
+                && (c.Visibility == "group" ? c.GroupId is { } groupId
+                    && (groupIds.Contains(groupId) || previousClasses.Any(previous => previous.Id == c.Id && previous.GroupId == groupId))
+                    : c.GroupId == null && c.Visibility is null or "global" or "private")
                 && c.DownedBehavior is "normal" or "stay_standing"
                 && c.PotionSlots is >= 0 and <= CombatEquip.MaximumPotionSlots
                 && c.MovementModifier is >= -SeasonClass.MovementModifierLimit and <= SeasonClass.MovementModifierLimit
@@ -116,10 +126,22 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         season.InventoryVersion++;
         var members = await db.Memberships.Where(m => m.CommunityId == id && m.ClassIds.Length > 0).ToArrayAsync(ct);
         var changedCapacity = new Dictionary<Guid, int>();
+        var scopes = await db.GroupMemberships.Where(link => link.CommunityId == id && groupIds.Contains(link.GroupId))
+            .Select(link => new { link.CharacterId, link.GroupId }).ToArrayAsync(ct);
+        var byCharacter = scopes.ToLookup(link => link.CharacterId, link => link.GroupId);
+        var byClass = policy.Classes.ToDictionary(entry => entry.Id);
         foreach (var chosen in members)
         {
-            ApplyGrants(policy, chosen);
             var previousCapacity = PotionCapacity(previousClasses, chosen.ClassIds);
+            var groups = byCharacter[chosen.CharacterId].ToHashSet();
+            var allowed = chosen.ClassIds.Where(classId => !byClass.TryGetValue(classId, out var entry)
+                || CanSelect(entry, chosen, groups)).ToArray();
+            if (allowed.Length != chosen.ClassIds.Length)
+            {
+                chosen.ClassIds = allowed;
+                chosen.ClassSelectionVersion++;
+            }
+            ApplyGrants(policy, chosen);
             var capacity = PotionCapacity(policy.Classes, chosen.ClassIds);
             if (previousCapacity != capacity) changedCapacity.Add(chosen.CharacterId, Math.Min(previousCapacity, capacity));
         }
@@ -131,7 +153,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         }
         var op = commands.New(h, scope, edit, actor, id, "classes.configure");
         op.Summary = "Updated classes and recipe limits.";
-        var result = await commands.SaveAsync(h, op, new CommandResult<ClassSelection>(op.Id, View(season, member)), ct);
+        var result = await commands.SaveAsync(h, op, new CommandResult<ClassSelection>(op.Id, await ViewAsync(season, member, ct)), ct);
         await tx.CommitAsync(ct);
         return result;
     }
@@ -148,6 +170,8 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         ApiFault.Require(edit.PolicyVersion == season.ClassPolicyVersion && edit.SelectionVersion == member.ClassSelectionVersion,
             409, "class_selection_changed", "Reload the available classes and your current selection.");
         var policy = Policy(season);
+        var groups = await ClassGroupsAsync(id, actor, ct);
+        policy = policy with { Classes = policy.Classes.Where(entry => CanSelect(entry, member, groups)).ToArray() };
         ApiFault.Require(edit.Selected != null && edit.Selected.Length <= policy.Slots &&
             edit.Selected.Distinct().Count() == edit.Selected.Length && edit.Selected.All(i => policy.Classes.Any(c => c.Id == i)),
             422, "invalid_class_selection", "Choose distinct available classes within your slot limit.");
@@ -168,8 +192,41 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         var op = commands.New(h, scope, edit, actor, id, "classes.select");
         op.SubjectCharacterId = actor;
         op.Summary = "Updated class selection.";
-        var result = await commands.SaveAsync(h, op, new CommandResult<ClassSelection>(op.Id, View(season, member)), ct);
+        var result = await commands.SaveAsync(h, op, new CommandResult<ClassSelection>(op.Id, await ViewAsync(season, member, ct)), ct);
         await tx.CommitAsync(ct);
         return result;
     }
+    private async Task<HashSet<Guid>> ClassGroupsAsync(Guid season, Guid character, CancellationToken ct) =>
+        (await GroupRecipes.Memberships(db, season, character).ToArrayAsync(ct)).ToHashSet();
+
+    private static bool CanSelect(SeasonClass entry, MembershipRow member, HashSet<Guid> groups) => entry.Visibility switch
+    {
+        "private" => member.LearnedClassIds.Contains(entry.Id),
+        "group" => entry.GroupId is { } group && groups.Contains(group),
+        _ => true
+    };
+
+    internal static async Task RevokeGroupClassesAsync(AmorDbContext db, Guid seasonId, Guid groupId, Guid? character, CancellationToken ct)
+    {
+        var season = await db.Seasons.SingleAsync(row => row.Id == seasonId, ct);
+        var policy = Policy(season);
+        var revoked = policy.Classes.Where(entry => entry.Visibility == "group" && entry.GroupId == groupId).Select(entry => entry.Id).ToHashSet();
+        if (revoked.Count == 0) return;
+        var selected = await db.Memberships.Where(row => row.CommunityId == seasonId
+            && (!character.HasValue || row.CharacterId == character.Value) && row.ClassIds.Length > 0).ToArrayAsync(ct);
+        foreach (var member in selected)
+        {
+            var retained = member.ClassIds.Where(id => !revoked.Contains(id)).ToArray();
+            if (retained.Length == member.ClassIds.Length) continue;
+            var oldCapacity = PotionCapacity(policy.Classes, member.ClassIds);
+            member.ClassIds = retained;
+            member.ClassSelectionVersion++;
+            ApplyGrants(policy, member);
+            var newCapacity = PotionCapacity(policy.Classes, retained);
+            if (newCapacity < oldCapacity && await db.CombatSheets.FindAsync([seasonId, member.CharacterId], ct) is { } sheet)
+                CombatService.TrimPotionSlots(sheet, newCapacity);
+        }
+        season.InventoryVersion++;
+    }
+
 }

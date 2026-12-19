@@ -4,6 +4,6 @@ public sealed record Definition(Guid Id, [property: System.Text.Json.Serializati
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AmorRP.Contracts.Combat.CombatGear? Gear = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int StatPoints = 0,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? MaxStackSize = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TomeLesson? Lesson = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TomeLesson? Lesson = null, bool Private = false, bool CanCraft = true);
 
-public sealed record TomeLesson(Guid SkillId, string Name);
+public sealed record TomeLesson(Guid SkillId, string Name, Guid? ClassId = null, Guid? RecipeId = null);

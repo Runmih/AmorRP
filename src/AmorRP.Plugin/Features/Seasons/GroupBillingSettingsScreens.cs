@@ -11,8 +11,7 @@ public sealed partial class SeasonsPanel
     private GroupBillingSettings? groupBillingSettings;
     private string groupBillingEtag = "";
     private int commissionDraft, commissionSaved;
-    private bool requireClockInDraft, requireClockInSaved;
-    private bool GroupBillingDirty => commissionDraft != commissionSaved || requireClockInDraft != requireClockInSaved;
+    private bool GroupBillingDirty => commissionDraft != commissionSaved;
 
     private void ClearGroupBillingSettings()
     {
@@ -27,7 +26,6 @@ public sealed partial class SeasonsPanel
         if (groupBillingEtag.Length > 0 && GroupBillingDirty) return;
         groupBillingEtag = settings.Etag;
         commissionDraft = commissionSaved = settings.CommissionPercent;
-        requireClockInDraft = requireClockInSaved = settings.RequireClockIn;
     }
 
     private bool DrawGroupBillingSettings(GroupProfile group)
@@ -45,16 +43,10 @@ public sealed partial class SeasonsPanel
         DrawRefreshState(groupBillingRefresh, "Billing settings");
         if (groupBillingSettings is not { } settings) return false;
         Wrapped($"Your commission: {settings.MyCommissionPercent ?? settings.CommissionPercent}% after tax");
-        var clockedIn = settings.ClockedInAt.HasValue;
-        if (clockedIn) Wrapped($"Clocked in since {settings.ClockedInAt!.Value.LocalDateTime:g}");
-        if (ActionButton(clockedIn ? "Clock out" : "Clock in"))
-            Mutate("PUT", GroupPath(group) + "/clock-in", new ClockInEdit(!clockedIn));
-
         if (OwnSelectedGroup && ImGui.CollapsingHeader("Group billing settings"))
         {
             FieldLabel("Default cashier commission after tax (%)");
             ImGui.InputInt("##CashierCommission", ref commissionDraft);
-            ImGui.Checkbox("Require clock-in to issue bills", ref requireClockInDraft);
             var stale = groupBillingEtag != settings.Etag;
             if (stale)
             {
@@ -67,12 +59,10 @@ public sealed partial class SeasonsPanel
             }
             ImGui.BeginDisabled(stale || !GroupBillingDirty || commissionDraft is < 0 or > 100);
             if (ActionButton("Save group billing settings"))
-                Mutate("PUT", GroupPath(group) + "/billing-settings", new GroupBillingEdit(commissionDraft, requireClockInDraft), groupBillingEtag);
+                Mutate("PUT", GroupPath(group) + "/billing-settings", new GroupBillingEdit(commissionDraft, settings.RequireClockIn), groupBillingEtag);
             ImGui.EndDisabled();
         }
-        var mayBill = clockedIn || !settings.RequireClockIn;
-        if (!mayBill) Wrapped("Clock in to charge customers.");
-        return mayBill;
+        return true;
     }
 
     private void ApplyGroupBillingSuccess(CommandRequest request, string json)

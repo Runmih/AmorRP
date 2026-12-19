@@ -33,6 +33,7 @@ public sealed partial class SeasonsPanel
         combatAllowed = !row.CombatRestricted;
         staffHp = CombatRules.StartingHitPoints;
         grantCooking = row.Capabilities.Contains("items.cooking.create"); grantCookingDefinitions = row.Capabilities.Contains("items.cooking.define");
+        grantGameMaster = row.Capabilities.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission);
         grantPermitListings = row.Capabilities.Contains(ManagePermitListings);
         grantGroupCreation = row.Capabilities.Contains("groups.create"); grantGroupManagement = row.Capabilities.Contains("groups.manage");
         grantGeneralModeration = row.Capabilities.Contains("season.moderate"); grantAnnouncements = row.Capabilities.Contains("announcements.manage"); grantGameplayPermissions = row.Capabilities.Contains("members.gameplay.manage");
@@ -104,7 +105,7 @@ public sealed partial class SeasonsPanel
                 DrawMemberBadges(target.Character.Id);
                 DrawPersonalNote(target);
             }
-            if (CanNominatePermit && target.Status == "active" && ActionButton("Request Slave listing")) NominatePermit(target);
+            if (CanNominatePermit && target.Status == "active" && ActionButton("List on Slave shop")) NominatePermit(target);
             if (view == MemberView.Directory && (CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.Button("Manage this member"))
             { requestedManagementMembers = true; OpenWorkspaceWindow?.Invoke(WorkspaceKind.CommunityManagement); }
             if (view != MemberView.Directory && CanManageGameplay && target.Status == "active")
@@ -118,6 +119,7 @@ public sealed partial class SeasonsPanel
             }
             if (view == MemberView.Management && CanManageGameplay && target.Status == "active" && (!target.IsOwner || Owner))
                 DrawMemberCraftingLimits(target);
+            if (view == MemberView.Management && CanGiveItemRewards && target.Status == "active") DrawItemReward(target);
             if (view == MemberView.Management && CanGeneralModerate && target.Status == "active") DrawCombatHealthAdmin(target);
             if (view == MemberView.Management && (IsSeasonAdministrator || Owner && target.Status == "active" && !target.IsOwner))
                 DrawCommunityPermissions(target.Character, Owner && target.Status == "active" && !target.IsOwner ? target : null);
@@ -156,6 +158,7 @@ public sealed partial class SeasonsPanel
             || grantRemoval != caps.Contains("inventory.remove") || grantGeneralModeration != caps.Contains("season.moderate")
             || grantAnnouncements != caps.Contains("announcements.manage") || grantGameplayPermissions != caps.Contains("members.gameplay.manage")
             || grantPermitListings != caps.Contains(ManagePermitListings)
+            || grantGameMaster != caps.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission)
             || grantGroupCreation != caps.Contains("groups.create") || grantGroupManagement != caps.Contains("groups.manage");
     }
     private void RequestMemberSelection(Guid characterId)
@@ -245,6 +248,7 @@ public sealed partial class SeasonsPanel
         ImGui.Checkbox("Manage Gameplay Permissions", ref grantGameplayPermissions);
         ImGui.Checkbox("Create Announcements", ref grantAnnouncements);
         ImGui.Checkbox("Manage Slave listings", ref grantPermitListings);
+        ImGui.Checkbox("GM item rewards", ref grantGameMaster);
 
         ImGui.Separator(); ImGui.TextUnformatted("Recipe creation");
         ImGui.Checkbox("Create Alchemy Recipes", ref grantDefinitions);
@@ -260,7 +264,8 @@ public sealed partial class SeasonsPanel
         if (ActionButton("Save moderator permissions"))
         {
             // Do not silently save or discard an unfinished gameplay draft.
-            var actions = target.Capabilities.Where(x => x is not ("currency.manage" or "inventory.remove" or "items.potion.define" or "season.moderate" or "announcements.manage" or "members.gameplay.manage" or "groups.create" or "groups.manage" or "items.cooking.define" or CraftingTypes.BlacksmithRecipePermission or ManagePermitListings)).ToList();
+            var actions = target.Capabilities.Where(x => x is not ("currency.manage" or "inventory.remove" or "items.potion.define" or "season.moderate" or "announcements.manage" or "members.gameplay.manage" or "groups.create" or "groups.manage" or "items.cooking.define" or CraftingTypes.BlacksmithRecipePermission or ManagePermitListings or AmorRP.Contracts.Inventory.ItemReward.Permission)).ToList();
+            if (grantGameMaster) actions.Add(AmorRP.Contracts.Inventory.ItemReward.Permission);
             if (grantPermitListings) actions.Add(ManagePermitListings);
             if (grantGroupCreation) actions.Add("groups.create");
             if (grantGroupManagement) actions.Add("groups.manage");

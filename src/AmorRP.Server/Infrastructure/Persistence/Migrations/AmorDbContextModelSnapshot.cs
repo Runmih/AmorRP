@@ -548,6 +548,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(10);
 
+                    b.Property<string>("HuntingPolicyJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("HuntingVersion")
+                        .HasColumnType("integer");
+
                     b.Property<int>("InventoryVersion")
                         .HasColumnType("integer");
 
@@ -718,6 +724,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("TomeSkillName")
                         .HasColumnType("text");
 
+                    b.Property<string>("TomeUnlockJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("TypeDataVersion")
                         .HasColumnType("integer");
 
@@ -745,6 +754,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("Private")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("Retired")
                         .HasColumnType("boolean");
@@ -1592,6 +1604,14 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("LastCollectionAttempt")
                         .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<Guid[]>("LearnedClassIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.PrimitiveCollection<Guid[]>("LearnedRecipeIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
 
                     b.Property<long>("Owned")
                         .HasColumnType("bigint");

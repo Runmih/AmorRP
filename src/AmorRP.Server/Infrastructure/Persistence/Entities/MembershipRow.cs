@@ -2,6 +2,8 @@ namespace AmorRP.Server.Infrastructure.Persistence;
 
 public sealed class MembershipRow
 {
+    public Guid[] LearnedClassIds { get; set; } = [];
+    public Guid[] LearnedRecipeIds { get; set; } = [];
     public Guid[] ClassIds { get; set; } = [];
     public string[] ClassCapabilities { get; set; } = [];
     public string[] BlockedGameplayGrants { get; set; } = [];

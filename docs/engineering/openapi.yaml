@@ -8616,7 +8616,7 @@ paths:
   /api/v2/seasons/{seasonId}/permits/listings:
     post:
       operationId: nominatePermitListing
-      summary: Request listing consent
+      summary: List a season character immediately
       security:
       - Session: []
       parameters:
@@ -11490,6 +11490,244 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Reset potion owner
       x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/inventory/rewards:
+    post:
+      operationId: giveItemReward
+      tags:
+      - Season Gameplay
+      summary: Give an item to a season member
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemRewardResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner or GM rewards permission
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemReward'
+  /api/v2/seasons/{seasonId}/hunting:
+    get:
+      operationId: readHunting
+      tags:
+      - Season Gameplay
+      summary: Read hunting risk and cost
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HuntingSettings'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Gathering and Hunting permission
+      x-implementation-status: implemented
+    put:
+      operationId: editHunting
+      tags:
+      - Season Gameplay
+      summary: Configure hunting rewards and injuries
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HuntingSettingsResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HuntingSettingsEdit'
+  /api/v2/seasons/{seasonId}/hunting/runs:
+    post:
+      operationId: startHunt
+      tags:
+      - Season Gameplay
+      summary: Spend points and resolve a hunt immediately
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HuntOutcomeResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Gathering and Hunting permission
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HuntStart'
+  /api/v2/seasons/{seasonId}/permits/private-purchases:
+    get:
+      operationId: privatePermitPrice
+      tags:
+      - Season Gameplay
+      summary: Read the total price and affordability
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: characterId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: groupId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivatePermitPrice'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Buying group owner with treasury permission
+      x-implementation-status: implemented
+    post:
+      operationId: buyPrivatePermit
+      tags:
+      - Season Gameplay
+      summary: Register a private purchase
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnershipPermitResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Buying group owner with treasury permission
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermitPurchase'
 components:
   securitySchemes:
     DiscordService:
@@ -11525,6 +11763,131 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    ItemReward:
+      type: object
+      properties:
+        characterId:
+          type: string
+          format: uuid
+        definitionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+        quantity:
+          type: integer
+    PrivatePermitPrice:
+      type: object
+      properties:
+        basePrice:
+          type: string
+        total:
+          type: string
+        canAfford:
+          type: boolean
+    HuntingReward:
+      type: object
+      properties:
+        definitionId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        weight:
+          type: integer
+    HuntingPolicy:
+      type: object
+      properties:
+        risk:
+          type: integer
+        cost:
+          type: integer
+        failureDamage:
+          type: integer
+        failureEffects:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusEffectReference'
+        rewards:
+          type: array
+          items:
+            $ref: '#/components/schemas/HuntingReward'
+    HuntingSettings:
+      type: object
+      properties:
+        version:
+          type: integer
+        policy:
+          $ref: '#/components/schemas/HuntingPolicy'
+        effectiveRisk:
+          type: integer
+        cost:
+          type: integer
+    HuntingSettingsEdit:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+        policy:
+          $ref: '#/components/schemas/HuntingPolicy'
+    HuntStart:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+    HuntOutcome:
+      type: object
+      properties:
+        success:
+          type: boolean
+        reward:
+          $ref: '#/components/schemas/Holding'
+        quota:
+          $ref: '#/components/schemas/Quota'
+        hpLost:
+          type: integer
+        effects:
+          type: array
+          items:
+            type: string
+    ItemRewardResult:
+      type: object
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        result:
+          $ref: '#/components/schemas/Holding'
+    HuntingSettingsResult:
+      type: object
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        result:
+          $ref: '#/components/schemas/HuntingSettings'
+    HuntOutcomeResult:
+      type: object
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        result:
+          $ref: '#/components/schemas/HuntOutcome'
+    TomeLesson:
+      type: object
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        classId:
+          type: string
+          format: uuid
+        recipeId:
+          type: string
+          format: uuid
     BadgeDesign:
       type: object
       properties:
@@ -11984,6 +12347,7 @@ components:
           - ac
           - attack
           - check
+          - hunting-risk
           - dispel
         amount:
           type: integer
@@ -13070,6 +13434,13 @@ components:
     SeasonClass:
       type: object
       properties:
+        visibility:
+          type: string
+          enum: [global, group, private]
+          default: global
+        groupId:
+          type: string
+          format: uuid
         id:
           type: string
           format: uuid
@@ -13158,6 +13529,11 @@ components:
     ClassSelection:
       type: object
       properties:
+        availableClassIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         policy:
           $ref: '#/components/schemas/ClassPolicy'
         policyVersion:
@@ -13412,6 +13788,10 @@ components:
     UseSupplies:
       type: object
       properties:
+        craftingType:
+          type: string
+          enum: [potion, meal, weapon]
+          description: Alchemy, Cooking or Blacksmithing.
         expectedHoldingVersion:
           type: integer
       required:
@@ -13640,6 +14020,8 @@ components:
     OwnershipPermit:
       type: object
       properties:
+        private:
+          type: boolean
         id:
           type: string
           format: uuid
@@ -14692,6 +15074,12 @@ components:
     Definition:
       type: object
       properties:
+        private:
+          type: boolean
+        canCraft:
+          type: boolean
+        lesson:
+          $ref: '#/components/schemas/TomeLesson'
         maxStackSize:
           type: integer
           minimum: 1
@@ -14772,6 +15160,14 @@ components:
     DefinitionWrite:
       type: object
       properties:
+        private:
+          type: boolean
+        tomeClassId:
+          type: string
+          format: uuid
+        tomeRecipeId:
+          type: string
+          format: uuid
         maxStackSize:
           type: integer
           minimum: 1

@@ -72,7 +72,7 @@ public sealed partial class SeasonsPanel
 
         var selected = state.Policy.Classes.Where(c => state.Selected.Contains(c.Id)).ToArray();
         DrawSelectedClassCards(selected);
-        var canAdd = selected.Length < state.Policy.Slots && selected.Length < state.Policy.Classes.Length;
+        var canAdd = selected.Length < state.Policy.Slots && selected.Length < SelectableClasses(state).Length;
         if (SeasonReadOnly || !(state.FreeCorrection || canAdd))
         {
             if (selected.Length == 0) ImGui.TextDisabled("No class selected.");
@@ -167,8 +167,10 @@ public sealed partial class SeasonsPanel
         if (community is not { } season) return;
         ImGui.TextUnformatted($"{classChoices.Count} / {state.Policy.Slots} class slots selected");
         if (state.FreeCorrection) Wrapped("The owner changed the class options. You can correct your selection for free.");
-        DrawSelectedClassCards(state.Policy.Classes, choosing: true);
-        var existing = state.Selected.Where(id => state.Policy.Classes.Any(c => c.Id == id)).ToArray();
+        var available = SelectableClasses(state);
+        DrawSelectedClassCards(available, choosing: true);
+        classChoices.IntersectWith(available.Select(c => c.Id));
+        var existing = state.Selected.Where(id => available.Any(c => c.Id == id)).ToArray();
         var preservesClasses = classChoices.Intersect(existing).Count() >= Math.Min(state.Policy.Slots, existing.Length);
         if (!preservesClasses) Wrapped("Use a Character Reset Potion before replacing chosen classes.");
         var canSave = preservesClasses && classChoices.Count <= state.Policy.Slots && !classChoices.SetEquals(state.Selected);
@@ -177,6 +179,26 @@ public sealed partial class SeasonsPanel
             Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/selection",
                 new ClassSelectionEdit(state.PolicyVersion, state.SelectionVersion, classChoices.Order().ToArray(), 0));
         ImGui.EndDisabled();
+    }
+
+    private static SeasonClass[] SelectableClasses(ClassSelection selection) =>
+        selection.Policy.Classes.Where(entry => selection.AvailableClassIds?.Contains(entry.Id) != false).ToArray();
+
+    private SeasonClass DrawClassAccess(SeasonClass entry)
+    {
+        FieldLabel("Class access");
+        var access = entry.Visibility == "group" ? 1 : entry.Visibility == "private" ? 2 : 0;
+        if (ImGui.Combo("##ClassAccess", ref access, ["Global", "Group only", "Private · Tome unlock"], 3))
+            entry = entry with { Visibility = access == 1 ? "group" : access == 2 ? "private" : null, GroupId = null };
+        if (access != 1) return entry;
+        FieldLabel("Group");
+        var group = communityGroups.FirstOrDefault(item => item.Id == entry.GroupId);
+        if (!ImGui.BeginCombo("##ClassAccessGroup", group?.Name ?? "Choose a group")) return entry;
+        foreach (var option in communityGroups.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+            if (ImGui.Selectable(option.Name + "###classGroup" + option.Id, option.Id == entry.GroupId))
+                entry = entry with { GroupId = option.Id };
+        ImGui.EndCombo();
+        return entry;
     }
 
     private SeasonClass DrawClassCrafting(SeasonClass c)
@@ -318,6 +340,7 @@ public sealed partial class SeasonsPanel
                 if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
                 if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
                     c = c with { Description = description };
+                c = DrawClassAccess(c);
                 ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
                 var potionSlots = c.PotionSlots;
                 if (ImGui.InputInt("Potion slots", ref potionSlots))
@@ -353,7 +376,7 @@ public sealed partial class SeasonsPanel
                 }
             }
             ImGui.BeginDisabled(draft == state.Policy ||
-                draft.Classes.Any(c => PlainText.Error(c.Name, 80) != null || PlainText.Error(c.Description, 300, multiline: true, required: false) != null));
+                draft.Classes.Any(c => c.Visibility == "group" && !c.GroupId.HasValue || PlainText.Error(c.Name, 80) != null || PlainText.Error(c.Description, 300, multiline: true, required: false) != null));
             if (ActionButton("Save class settings"))
                 Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/policy", new ClassPolicyEdit(state.PolicyVersion, draft));
             ImGui.EndDisabled();

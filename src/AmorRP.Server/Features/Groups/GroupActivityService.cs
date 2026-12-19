@@ -113,7 +113,8 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
         ExecuteAsync(h, communityId, groupId, "leave", null, null, async (actor, group) =>
         {
             ApiFault.Require(group.OwnerCharacterId != actor, 409, "group_owner_leave", "Delete your group before leaving it.");
-            await db.GroupMemberships.Where(x => x.CommunityId == communityId && x.GroupId == groupId && x.CharacterId == actor).ExecuteDeleteAsync(ct);
+            var removed = await db.GroupMemberships.Where(x => x.CommunityId == communityId && x.GroupId == groupId && x.CharacterId == actor).ExecuteDeleteAsync(ct);
+            if (removed > 0) await SeasonClassService.RevokeGroupClassesAsync(db, communityId, groupId, actor, ct);
         }, ct);
 
     public Task<IResult> FavoriteAsync(HttpContext h, Guid communityId, Guid groupId, bool enabled, CancellationToken ct) =>
@@ -133,6 +134,7 @@ public sealed class GroupActivityService(AmorDbContext db, SessionAccess session
             ApiFault.Require(target != null, 404, "not_found", "This character is no longer in the group.");
             CommandStore.Match(h, GroupAuthorization.ETag(target!));
             db.GroupMemberships.Remove(target!);
+            await SeasonClassService.RevokeGroupClassesAsync(db, communityId, groupId, characterId, ct);
         }, ct, subject: characterId);
 
     public Task<IResult> NoticeAsync(HttpContext h, Guid communityId, Guid groupId, NoticeWrite? body, CancellationToken ct) =>

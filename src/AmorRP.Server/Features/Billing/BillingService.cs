@@ -47,7 +47,6 @@ public sealed partial class BillingService(AmorDbContext db, SessionAccess sessi
             ApiFault.Require(bill.GroupId == groupId && bill.IssuerCharacterId == actor && bill.RequestHash == hash, 409, "bill_identity_mismatch", "That bill ID already belongs to a different charge. Refresh its receipt.");
         else
         {
-            ApiFault.Require(!group.RequireClockIn || staff.ClockedInAt != null, 403, "billing_clock_in_required", "Clock in before charging customers.");
             var payer = await communities.TargetAsync(communityId, body.CharacterId, true, ct);
             ApiFault.Require(await db.GroupTrusts.AnyAsync(x => x.CommunityId == communityId && x.GroupId == groupId && x.CharacterId == body.CharacterId && x.Trusted, ct),
                 403, "billing_not_trusted", "The customer must enable Trusted for automatic billing on this group's profile.");

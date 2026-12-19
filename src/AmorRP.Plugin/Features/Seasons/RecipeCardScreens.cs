@@ -33,7 +33,7 @@ public sealed partial class SeasonsPanel
 
         ImGui.TableNextColumn();
         if (readOnly == null) DrawRecipeAccessField(existingDraft);
-        else DrawRecipeValue("Recipe access", RecipeAccessLabel(readOnly.GroupId));
+        else DrawRecipeValue("Recipe access", RecipeAccessLabel(readOnly.GroupId, readOnly.Private));
 
         ImGui.TableNextColumn();
         if (readOnly == null)
@@ -49,18 +49,30 @@ public sealed partial class SeasonsPanel
     private void DrawRecipeAccessField(bool existingDraft)
     {
         var groups = communityGroups.Where(group => group.IsMember).ToArray();
-        var groupName = groups.FirstOrDefault(group => group.Id == definitionGroup)?.Name;
-        if (existingDraft)
+        var label = RecipeAccessLabel(definitionGroup, definitionPrivate);
+        if (existingDraft && !Owner)
         {
-            DrawRecipeValue("Recipe access", groupName ?? (definitionGroup.HasValue ? "Group members" : "Season"));
+            DrawRecipeValue("Recipe access", label);
             return;
         }
         FieldLabel("Recipe access");
-        if (!ImGui.BeginCombo("##RecipeGroup", groupName ?? "Season")) return;
-        if (ImGui.Selectable("Season", definitionGroup == null)) definitionGroup = null;
+        if (!ImGui.BeginCombo("##RecipeGroup", label)) return;
+        if (ImGui.Selectable("Global", definitionGroup == null && !definitionPrivate))
+        {
+            definitionGroup = null;
+            definitionPrivate = false;
+        }
+        if (Owner && ImGui.Selectable("Private · Tome unlock", definitionPrivate))
+        {
+            definitionGroup = null;
+            definitionPrivate = true;
+        }
         foreach (var group in groups)
             if (ImGui.Selectable(group.Name.Replace("##", "# #") + "###" + group.Id, definitionGroup == group.Id))
+            {
                 definitionGroup = group.Id;
+                definitionPrivate = false;
+            }
         ImGui.EndCombo();
     }
 

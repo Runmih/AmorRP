@@ -6,7 +6,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events, Badges }
+    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events, Badges, Gathering }
     private CommunityBrowserPage? requestedCommunityPage;
     private bool requestedManagementMembers;
     public Action<WorkspaceKind>? OpenWorkspaceWindow { get; set; }
@@ -15,7 +15,7 @@ public sealed partial class SeasonsPanel
     public void SelectGroupsPage() => requestedCommunityPage = CommunityBrowserPage.Groups;
     public bool CanOpenRecipeCreation => session != null && (CanDefinePotions || CanDefineCooking || CanDefineBlacksmith);
     public bool CanOpenCommunityManagement => CanCreateSeasons || IsSeasonAdministrator || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
-    private bool CanManageCommunityMembers => Owner || CanGeneralModerate || CanManageGameplay || CanCoins || community?.MyCapabilities.Contains("inventory.remove") == true;
+    private bool CanManageCommunityMembers => Owner || CanGeneralModerate || CanManageGameplay || CanCoins || CanGiveItemRewards || community?.MyCapabilities.Contains("inventory.remove") == true;
 
     public void OpenWorkspace(WorkspaceKind kind) => OpenWorkspaceWindow?.Invoke(kind);
 
@@ -58,8 +58,9 @@ public sealed partial class SeasonsPanel
         if (!ImGui.BeginTabBar("CommunityBrowserTabs", ImGuiTabBarFlags.FittingPolicyScroll)) return;
         foreach (var page in Enum.GetValues<CommunityBrowserPage>())
         {
+            if (page == CommunityBrowserPage.Gathering && !CanGather) continue;
             var flags = requestedCommunityPage == page ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-            if (!ImGui.BeginTabItem(page.ToString(), flags)) continue;
+            if (!ImGui.BeginTabItem(page == CommunityBrowserPage.Gathering ? "Gathering & Hunting" : page.ToString(), flags)) continue;
             activeCommunityPage = page;
             if (requestedCommunityPage == page)
             {
@@ -73,9 +74,10 @@ public sealed partial class SeasonsPanel
                 switch (page)
                 {
                     case CommunityBrowserPage.Overview:
-                        DrawHomeOverview(); DrawOwnershipOffer(); break;
+                        DrawHomeOverview(); DrawOwnPermitNotice(); DrawOwnershipOffer(); break;
                     case CommunityBrowserPage.Character: DrawCharacterPage(); break;
                     case CommunityBrowserPage.Badges: DrawBadgeWorkspace(); break;
+                    case CommunityBrowserPage.Gathering: DrawHunt(); break;
                     case CommunityBrowserPage.Members: DrawMembers(MemberView.Directory); break;
                     case CommunityBrowserPage.Groups: DrawCommunityGroups(); break;
                     case CommunityBrowserPage.Noticeboard: DrawNoticeboard(); break;
@@ -115,11 +117,18 @@ public sealed partial class SeasonsPanel
                     DrawDownedMoodleSettings();
                 }
                 if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
-                if (ImGui.CollapsingHeader("Supply packages")) DrawGatheringSettings();
                 if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
             }
             if (canManageBadges && ImGui.CollapsingHeader("Badges", Owner ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen))
                 DrawBadgeSettings();
+            ImGui.EndTabItem();
+        }
+        if (Owner && ImGui.BeginTabItem("Gathering & Hunting"))
+        {
+            DrawHuntingManagement();
+            ImGui.Separator();
+            DrawSectionHeading("Supply packages");
+            DrawGatheringSettings();
             ImGui.EndTabItem();
         }
         if (Owner && ImGui.BeginTabItem("Classes"))

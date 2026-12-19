@@ -57,6 +57,7 @@ public sealed partial class SeasonsPanel
         grantGeneralModeration = current.Capabilities.Contains("season.moderate");
         grantAnnouncements = current.Capabilities.Contains("announcements.manage");
         grantGameplayPermissions = current.Capabilities.Contains("members.gameplay.manage");
+        grantGameMaster = current.Capabilities.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission);
         grantPermitListings = current.Capabilities.Contains(ManagePermitListings);
         grantGroupCreation = current.Capabilities.Contains("groups.create"); grantGroupManagement = current.Capabilities.Contains("groups.manage");
     }

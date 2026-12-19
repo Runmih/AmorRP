@@ -13,8 +13,9 @@ using Microsoft.Extensions.Options;
 
 namespace AmorRP.Server.Features.Gathering;
 
-public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
-    CommandStore commands, InventoryService inventory, InventoryDelivery delivery, CatalogService catalog, IOptions<ServicePolicyOptions> limits)
+public sealed partial class GatheringService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
+    CommandStore commands, InventoryService inventory, InventoryDelivery delivery, CatalogService catalog, IOptions<ServicePolicyOptions> limits,
+    AmorRP.Server.Features.Combat.CombatService combat, AmorRP.Server.Features.Moodles.StatusEffectService effects)
 {
     public const string QuotaKind = "gathering_points";
 
@@ -73,7 +74,9 @@ public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, S
             ApiFault.Require(holding != null && CraftingTypes.IsSupply(holding.TypeId), 404, "not_found", "Supply package unavailable.");
             ApiFault.Require(holding!.Version == body.ExpectedHoldingVersion && holding.Quantity > holding.Reserved,
                 409, "holding_changed", "Refresh the package and check that it is not reserved for a trade.");
-            var craftType = holding.TypeId == CraftingTypes.AlchemySupplies ? "potion" : "meal";
+            var craftType = body.CraftingType ?? (holding.TypeId == CraftingTypes.AlchemySupplies ? "potion" : "meal");
+            ApiFault.Require(craftType is "potion" or "meal" or "weapon", 422, "invalid_supply_target",
+                "Choose Alchemy, Cooking or Blacksmithing.");
             SeasonAccess.Action(season, member, CraftingTypes.CraftPermission(craftType));
             var revision = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == seasonId && x.DefinitionId == holding.DefinitionId
                 && x.Revision == holding.DefinitionRevision, ct);
@@ -108,7 +111,7 @@ public sealed class GatheringService(AmorDbContext db, SessionAccess sessions, S
             definition.Revision++;
         }
         db.DefinitionRevisions.Add(new DefinitionRevisionRow { CommunityId = season, DefinitionId = definition.Id, Revision = definition.Revision,
-            Name = name, CategoryId = category, Description = $"Adds {bonus} {(type == CraftingTypes.AlchemySupplies ? "Alchemy" : "Cooking")} points until the weekly reset.",
+            Name = name, CategoryId = category, Description = $"Adds {bonus} points to a crafting discipline of your choice until the weekly reset.",
             Enabled = true, CreationCost = cost, BonusPoints = bonus });
         return new(type, name, definition.Revision, cost, bonus);
     }

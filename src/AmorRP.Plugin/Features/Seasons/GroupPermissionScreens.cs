@@ -58,12 +58,6 @@ public sealed partial class SeasonsPanel
     private void DrawGroupMemberPermissions(GroupProfile group, GroupMember selectedMember)
     {
         if (selectedMember.Etag == null) return;
-        if (selectedMember.ClockedInAt is { } clockedIn)
-        {
-            Wrapped($"Clocked in since {clockedIn.LocalDateTime:g}");
-            if (ActionButton("Clock this member out"))
-                Mutate("PUT", GroupPath(group) + "/clock-in", new AmorRP.Contracts.Currency.ClockInEdit(false, selectedMember.CharacterId));
-        }
         var key = group.Id + ":" + selectedMember.CharacterId;
         groupStaffDraft.Refresh(key, selectedMember.Etag, selectedMember.Capabilities ?? []);
         DrawGroupPermissionChoices(groupStaffDraft, GroupCapabilities.All.Where(x => GroupCapabilities.Enabled(group.EnabledFeatures ?? [], x)));

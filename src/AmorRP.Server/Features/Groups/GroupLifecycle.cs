@@ -16,6 +16,7 @@ public sealed class GroupLifecycle(TreasuryLedger ledger, GroupResources resourc
         var permits = await db.OwnershipPermits.Where(x => x.CommunityId == group.CommunityId && x.GroupId == group.Id && x.ReleasedAt == null).ToArrayAsync(ct);
         foreach (var permit in permits) await PermitService.ReleasePermitAsync(db, permit, time.GetUtcNow(), ct);
         await AmorRP.Server.Features.Discord.DiscordRewardsService.DisconnectGroupAsync(db, group.CommunityId, group.Id, ct);
+        await AmorRP.Server.Features.Seasons.SeasonClassService.RevokeGroupClassesAsync(db, group.CommunityId, group.Id, null, ct);
         group.Deleted = true;
     }
 }

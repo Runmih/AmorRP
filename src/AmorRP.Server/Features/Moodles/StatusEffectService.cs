@@ -140,6 +140,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         "display" => effect.Amount == 0 && effect.Ability == null && effect.Moodle != null,
         "ac" or "attack" => effect.Amount is >= -10 and <= 10 and not 0 && effect.Ability == null,
         "check" => effect.Amount is >= -10 and <= 10 and not 0 && CombatRules.Abilities.Contains(effect.Ability!),
+        "hunting-risk" => effect.Amount is >= -100 and <= 100 and not 0 && effect.Ability == null,
         _ => false
     };
 
@@ -183,7 +184,8 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         foreach (var grant in db.StatusGrants.Local.Where(row => row.CommunityId == season && row.CharacterId == character && row.ExpiresAt > now))
         {
             var active = Decode(grant.EffectJson)!;
-            var debuff = active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true;
+            var debuff = active.Modifier == "hunting-risk" ? active.Amount > 0
+                : active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true;
             if (dispel.Kind == "specific" ? active.Id != dispel.EffectId : debuff != (dispel.Kind == "debuffs")) continue;
             grant.ExpiresAt = now;
             removed.Add(active.Name);

@@ -30,12 +30,13 @@ public sealed partial class SeasonsPanel
         recipeDiscipline = discipline;
         NewRecipe();
     }
-    private bool definitionEnabled = true;
+    private bool definitionEnabled = true, definitionPrivate;
     private Guid? definitionEditId, definitionGroup;
     private int? definitionEditRevision;
     private void SelectRecipe(Definition recipe)
     {
         definitionGroup = recipe.GroupId;
+        definitionPrivate = recipe.Private;
         pinnedRecipeStatus = recipe.StatusEffect;
         recipeStatus = pinnedRecipeStatus?.Reference();
         recipeGear = recipe.Gear;
@@ -47,8 +48,8 @@ public sealed partial class SeasonsPanel
         definitionCategory = Math.Max(0, Array.FindIndex(categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray(), x => x.Id == recipe.CategoryId));
     }
     private void NewRecipe()
-    { recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
-    private string RecipeAccessLabel(Guid? groupId) => groupId is { } id
+    { definitionPrivate = false; recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
+    private string RecipeAccessLabel(Guid? groupId, bool privateRecipe = false) => privateRecipe ? "Private" : groupId is { } id
         ? communityGroups.FirstOrDefault(group => group.Id == id)?.Name ?? "Group"
         : "Global";
 
@@ -106,7 +107,8 @@ public sealed partial class SeasonsPanel
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .35f); if (!narrow) ImGui.TableSetupColumn("Editor", ImGuiTableColumnFlags.WidthStretch, .65f);
         ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
         if (ImGui.Button("+ New recipe")) NewRecipe();
-        var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId)).ToArray();
+        var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId) && (Owner || !recipe.Private
+            && (recipe.GroupId == null || communityGroups.Any(group => group.Id == recipe.GroupId && group.IsMember)))).ToArray();
         if (ImGui.BeginTable("RecipeRows", 5, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
@@ -124,7 +126,7 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{recipe.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();
-                ImGui.TextUnformatted(RecipeAccessLabel(recipe.GroupId));
+                ImGui.TextUnformatted(RecipeAccessLabel(recipe.GroupId, recipe.Private));
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextDisabled(recipe.Retired ? "Retired" : recipe.Enabled ? "Enabled" : "Disabled");
@@ -132,7 +134,7 @@ public sealed partial class SeasonsPanel
                 if (!recipe.Retired && RowAction(FontAwesomeIcon.PowerOff, recipe.Enabled ? "Disable recipe" : "Enable recipe", active: recipe.Enabled))
                 {
                     var body = new DefinitionWrite(recipe.TypeId, recipe.Name, recipe.CategoryId, recipe.Description,
-                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, MaxStackSize: recipe.MaxStackSize, TomeSkillId: recipe.Lesson?.SkillId);
+                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, MaxStackSize: recipe.MaxStackSize, TomeSkillId: LessonSkill(recipe.Lesson), Private: recipe.Private, TomeClassId: recipe.Lesson?.ClassId, TomeRecipeId: recipe.Lesson?.RecipeId);
                     Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{recipe.Id}", body,
                         ETag("definition", recipe.Id, recipe.Revision));
                     if (definitionEditId == recipe.Id) definitionEnabled = body.Enabled;
@@ -205,7 +207,9 @@ public sealed partial class SeasonsPanel
             var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,
                 isGear || RecipeType == CraftingTypes.Tome ? null : recipeStatus, recipeGear,
                 MaxStackSize: CraftingTypes.Alchemy.Contains(RecipeType) ? recipeStackSize : null,
-                TomeSkillId: RecipeType == CraftingTypes.Tome ? recipeLesson?.SkillId : null);
+                TomeSkillId: RecipeType == CraftingTypes.Tome ? LessonSkill(recipeLesson) : null, Private: definitionPrivate,
+                TomeClassId: RecipeType == CraftingTypes.Tome ? recipeLesson?.ClassId : null,
+                TomeRecipeId: RecipeType == CraftingTypes.Tome ? recipeLesson?.RecipeId : null);
             if (definitionEditId.HasValue) Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{definitionEditId}", body, ETag("definition", definitionEditId.Value, definitionEditRevision ?? 0));
             else Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions", body);
         }
@@ -224,10 +228,18 @@ public sealed partial class SeasonsPanel
     {
         ReadSkillLibrary();
         FieldLabel("Teaches");
-        if (!ImGui.BeginCombo("##TomeLesson", recipeLesson?.Name.Replace("##", "# #") ?? "Choose a skill or spell")) return;
+        if (!ImGui.BeginCombo("##TomeLesson", recipeLesson?.Name.Replace("##", "# #") ?? "Choose a lesson")) return;
         foreach (var skill in skillLibrary?.Skills ?? [])
             if (ImGui.Selectable(SkillLabel(skill) + "###TomeLesson" + skill.Id, recipeLesson?.SkillId == skill.Id))
                 recipeLesson = new(skill.Id, skill.Name);
+        foreach (var entry in (classState?.Policy.Classes ?? []).Where(entry => entry.Visibility == "private"))
+            if (ImGui.Selectable($"Class · {entry.Name}###LessonClass{entry.Id}", recipeLesson?.ClassId == entry.Id))
+                recipeLesson = new(Guid.Empty, entry.Name, ClassId: entry.Id);
+        foreach (var recipe in definitions.Where(entry => entry.Private && !entry.Retired && entry.Id != definitionEditId))
+            if (ImGui.Selectable($"Recipe · {recipe.Name}###LessonRecipe{recipe.Id}", recipeLesson?.RecipeId == recipe.Id))
+                recipeLesson = new(Guid.Empty, recipe.Name, RecipeId: recipe.Id);
         ImGui.EndCombo();
     }
+
+    private static Guid? LessonSkill(TomeLesson? lesson) => lesson is { SkillId: var id } && id != Guid.Empty ? id : null;
 }

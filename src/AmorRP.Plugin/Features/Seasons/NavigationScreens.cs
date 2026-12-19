@@ -57,14 +57,6 @@ public sealed partial class SeasonsPanel
         DrawCraftingTab("Alchemy", CanCraftPotions, CraftingDiscipline.Alchemy, "potion_points");
         DrawCraftingTab("Cooking", CanCraftCooking, CraftingDiscipline.Cooking, "cooking_points");
         DrawCraftingTab("Blacksmithing", CanBlacksmith, CraftingDiscipline.Blacksmithing, CombatRules.BlacksmithingQuota);
-        if (CanGather && ImGui.BeginTabItem("Gathering and Hunting"))
-        {
-            craftingQuotaKind = "gathering_points";
-            BeginCraftingBody("GatheringBody");
-            DrawGathering();
-            ImGui.EndChild();
-            ImGui.EndTabItem();
-        }
         DrawCraftingTab("Tomes", CanCraft(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes, "letters");
         ImGui.EndTabBar();
     }

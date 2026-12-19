@@ -119,9 +119,8 @@ or right-clicking. Pick a quantity for stacks. Your partner's grid is read-only.
 Hover over offer slots for item details. The final prompt asks for confirmation
 of the visible offer. Both approval stages are revision-bound, and closing the
 exchange cancels it.
-With billing enabled, Home → Groups → Billing contains clock-in and charges.
-Group owners set commission and can require clock-in there. Select a staff member
-in Members to clock them out. Right-click a character and choose ♥ Amor RP →
+With billing enabled, Home → Groups → Billing contains charges and commission
+settings. Authorized staff can bill trusted customers. Right-click a character and choose ♥ Amor RP →
 Billing to enter the amount and what they were billed for. Pick the issuing group
 if you have billing access for multiple groups. Return reopens the character's
 context menu. Season Management → Economy contains the tax rate and season
@@ -160,3 +159,27 @@ The Skills & Spells editor uses a visual icon picker and an effect card for each
 damage roll, heal, or status. Effects resolve in their displayed order after a
 successful roll. A Dispel status can remove all buffs, all debuffs, or a selected
 status. Assign it to a potion or ability from the same effect library.
+
+## Gathering, rewards and access
+
+Home → Gathering & Hunting resolves a hunt immediately and spends Gathering &
+Hunting points. A successful hunt delivers one reward from the season's weighted
+table. The weight is relative to all eligible rewards. Season Management →
+Gathering & Hunting sets risk, point cost, reward quantities and weights, HP loss
+and timed effects on failure. Hunting Risk effects adjust the failure chance
+in percentage points.
+
+Use a supply package in the character inventory to choose Alchemy, Cooking or
+Blacksmithing. Dragging the package onto an eligible resource bar does the same.
+Bonus points last until the weekly reset.
+
+Season Management → Members gives the GM item rewards permission access to a
+selected member's reward form. Global classes and recipes are public. Group
+classes and recipes require current group membership. A Tome unlocks a private
+class or recipe for the character who reads it. Private recipes still require
+the normal crafting permission and points. GMs can distribute the items directly.
+
+A listing moderator can publish a Slave shop listing directly from Members.
+The Amor RP character context menu opens a private purchase for eligible group
+owners. It displays the base price, total including debt, and affordability.
+Home Overview displays the registration and terms to the registered character.

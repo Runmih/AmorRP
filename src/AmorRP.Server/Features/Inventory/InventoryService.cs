@@ -150,6 +150,8 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             ApiFault.Require(productionDefinition != null, 404, "not_found", "Recipe unavailable.");
             ApiFault.Require(CraftingTypes.IsRecipe(productionDefinition!.TypeId), 422, "invalid_type", "Gather supply packages from Gathering and Hunting.");
             await GroupRecipes.RequireAsync(db, communityId, actor, productionDefinition.GroupId, ct);
+            ApiFault.Require(!productionDefinition.Private || member.LearnedRecipeIds.Contains(productionDefinition.Id),
+                403, "recipe_not_learned", "Learn this private recipe from a Tome before crafting it.");
             if (productionDefinition.TypeId != CraftingTypes.Tome)
                 SeasonAccess.Action(community, member, CraftingTypes.CraftPermission(productionDefinition.TypeId));
         }
@@ -214,8 +216,8 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
             if (holding.TypeId == CraftingTypes.Tome)
             {
-                ApiFault.Require(community.SeasonState == "active" && revision.TomeSkillId.HasValue, 409, "tome_skill_unavailable", "Choose a tome from the active season.");
-                statusOutcome = await progression.LearnAsync(community, actor, revision.TomeSkillId!.Value, ct);
+                ApiFault.Require(community.SeasonState == "active", 409, "tome_skill_unavailable", "Choose a tome from the active season.");
+                statusOutcome = await LearnTomeAsync(community, member, revision, ct);
             }
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);
             if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect)

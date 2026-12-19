@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
@@ -19,7 +20,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
     public static Category View(CategoryRow row) => new(row.Id, row.CommunityId, row.Name, row.AllowedTypeIds, row.Retired, row.Version);
     public static Definition View(DefinitionRow row, DefinitionRevisionRow rev) => new(row.Id, row.CommunityId, row.TypeId,
         rev.Revision, rev.TypeDataVersion, rev.Name, rev.CategoryId, rev.Description, rev.Enabled, row.Retired, new(rev.CreationCost, rev.UseMessage), rev.BonusPoints, row.GroupId, StatusEffectService.Decode(rev.StatusEffectJson), CombatService.Gear(rev.GearJson), rev.StatPoints, rev.MaxStackSize,
-        rev.TomeSkillId is { } skill ? new(skill, rev.TomeSkillName ?? rev.Name) : null);
+        rev.TomeUnlockJson != null ? JsonSerializer.Deserialize<TomeLesson>(rev.TomeUnlockJson)
+            : rev.TomeSkillId is { } skill ? new(skill, rev.TomeSkillName ?? rev.Name) : null, row.Private);
     public static void Seed(AmorDbContext db, Guid communityId)
     {
         db.Categories.AddRange(new CategoryRow { CommunityId = communityId, Name = "Alchemy", AllowedTypeIds = CraftingTypes.Alchemy },
@@ -75,24 +77,28 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (community, member) = await communities.RequireAsync(communityId, actor, ct);
-        var groups = GroupRecipes.Memberships(db, communityId, actor);
+        var groupIds = await GroupRecipes.Memberships(db, communityId, actor).ToArrayAsync(ct);
+        var canSeeAll = SeasonAccess.HasAction(community, member, ItemReward.Permission);
+        bool CanCraft(DefinitionRow row) => (!row.Private || member.LearnedRecipeIds.Contains(row.Id))
+            && (row.GroupId == null || groupIds.Contains(row.GroupId.Value));
         var visibleTypes = CraftingTypes.All.Where(CraftingTypes.IsRecipe).Where(type =>
             type == CraftingTypes.Tome || SeasonAccess.HasAction(community, member, CraftingTypes.CraftPermission(type)) ||
             SeasonAccess.HasAction(community, member, CraftingTypes.RecipePermission(type))).ToArray();
         var query = db.Definitions.Where(x => x.CommunityId == communityId &&
-            (x.GroupId == null || (groups.Contains(x.GroupId.Value) && visibleTypes.Contains(x.TypeId))));
+            (canSeeAll || ((!x.Private || member.LearnedRecipeIds.Contains(x.Id))
+                && (x.GroupId == null || (groupIds.Contains(x.GroupId.Value) && visibleTypes.Contains(x.TypeId))))));
         if (id.HasValue)
         {
             var row = await query.SingleOrDefaultAsync(x => x.Id == id, ct);
             ApiFault.Require(row != null, 404, "not_found", "Definition not found.");
             var rev = await db.DefinitionRevisions.SingleOrDefaultAsync(x => x.CommunityId == communityId && x.DefinitionId == id && x.Revision == (revision ?? row!.Revision), ct);
             ApiFault.Require(rev != null, 404, "not_found", "Definition revision not found.");
-            h.Response.Headers.ETag = CommandStore.ETag("definition", row!.Id, row.Revision); return Results.Json(View(row, rev!));
+            h.Response.Headers.ETag = CommandStore.ETag("definition", row!.Id, row.Revision); return Results.Json(View(row, rev!) with { CanCraft = CanCraft(row) });
         }
         var scope = $"definitions:{communityId}:{actor}"; var (limit, after) = cursors.Read(h, scope);
         if (after.HasValue) query = query.Where(x => x.Id.CompareTo(after.Value) > 0);
         var rows = await query.OrderBy(x => x.Id).Take(limit + 1).ToArrayAsync(ct); var items = new List<Definition>();
-        foreach (var row in rows.Take(limit)) items.Add(View(row, await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct)));
+        foreach (var row in rows.Take(limit)) items.Add(View(row, await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct)) with { CanCraft = CanCraft(row) });
         return Results.Json(new DefinitionPage(items.ToArray(), rows.Length > limit ? cursors.Write(rows[limit - 1].Id, scope) : null, community.InventoryVersion.ToString()));
     }
     public async Task<IResult> DefinitionCommandAsync(HttpContext h, Guid communityId, Guid? id, DefinitionWrite? body, CancellationToken ct)
@@ -104,7 +110,12 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         ApiFault.Require(row != null, 404, "not_found", "Definition not found.");
         var groupId = id.HasValue ? row!.GroupId : body?.GroupId;
         await GroupRecipes.RequireAsync(db, communityId, actor, groupId, ct);
-        ApiFault.Require(body == null || !id.HasValue || body.GroupId == row!.GroupId, 422, "recipe_scope", "A recipe's group cannot change.");
+        if (row!.Private || body?.Private == true) SeasonAccess.Owner(community, actor);
+        if (body != null && id.HasValue && body.GroupId != row.GroupId)
+            SeasonAccess.Owner(community, actor);
+        ApiFault.Require(body is not { Private: true, GroupId: not null }, 422, "recipe_scope", "Choose either private or group recipe access.");
+        if (body != null && body.GroupId != groupId)
+            await GroupRecipes.RequireAsync(db, communityId, actor, body.GroupId, ct);
         ApiFault.Require(row == null || !CraftingTypes.IsSupply(row.TypeId), 422, "invalid_type", "Use Gathering settings for supply packages.");
         var type = id.HasValue ? row!.TypeId : body?.TypeId ?? "potion";
         if (type == CraftingTypes.Tome) SeasonAccess.Owner(community, actor);
@@ -133,28 +144,27 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             ApiFault.Require(body.StatPoints == 0 || body.StatPoints == previous?.StatPoints,
                 422, "invalid_stat_effect", "Use a permanent upgrade effect for new stat grants.");
             var tome = body.TypeId == CraftingTypes.Tome;
-            var lesson = tome && body.TomeSkillId is { } skillId ? CombatService.Library(community).Skills.FirstOrDefault(skill => skill.Id == skillId) : null;
-            ApiFault.Require(tome ? lesson != null && body.StatusEffect == null : body.TomeSkillId == null,
-                422, "invalid_tome_lesson", "Choose one saved skill or spell for this tome.");
+            var lesson = await ResolveTomeLessonAsync(community, row.Id, body, tome, ct);
             ApiFault.Require(!CraftingTypes.IsGear(body.TypeId) || body.StatusEffect == null, 422,
                 "invalid_gear_effect", "Only consumable recipes can apply a status effect.");
             var previousStackSize = CraftingTypes.Alchemy.Contains(body.TypeId) ? previous?.MaxStackSize : null;
             var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
             await RequireCategoryAsync(communityId, body.CategoryId, body.TypeId, ct);
-            if (!id.HasValue && groupId is { } group)
+            if ((!id.HasValue || row.GroupId != body.GroupId) && body.GroupId is { } group)
                 ApiFault.Require(await db.Definitions.CountAsync(x => x.CommunityId == communityId && x.GroupId == group && !x.Retired, ct) < community.GroupRecipeLimit,
                     409, "group_recipe_limit", "This group has reached its recipe limit.");
-            row.GroupId = groupId;
+            row.GroupId = body.GroupId;
+            row.Private = body.Private;
             row.TypeId = body.TypeId;
             if (id.HasValue) row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = body.Potion!.CreationCost, UseMessage = optionalMessage ? "" : body.Potion.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = lesson?.Id, TomeSkillName = lesson?.Name };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = body.Potion!.CreationCost, UseMessage = optionalMessage ? "" : body.Potion.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
             db.DefinitionRevisions.Add(rev); if (!id.HasValue) db.Definitions.Add(row);
         }
         else
         {
             var previous = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct);
             row.Retired = true; row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName, TomeUnlockJson = previous.TomeUnlockJson };
             db.DefinitionRevisions.Add(rev);
         }
         community.InventoryVersion++;
@@ -162,4 +172,26 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         op.Summary = row.GroupId != null ? $"{op.Kind}: group recipe, revision {rev.Revision}." : $"{op.Kind}: {rev.Name}, revision {rev.Revision}."; h.Response.Headers.ETag = CommandStore.ETag("definition", row.Id, row.Revision);
         var result = await commands.SaveAsync(h, op, new CommandResult<Definition>(op.Id, View(row, rev)), ct); await tx.CommitAsync(ct); return result;
     }
+    private async Task<TomeLesson?> ResolveTomeLessonAsync(CommunityRow season, Guid selfId, DefinitionWrite body, bool tome, CancellationToken ct)
+    {
+        var count = (body.TomeSkillId.HasValue ? 1 : 0) + (body.TomeClassId.HasValue ? 1 : 0) + (body.TomeRecipeId.HasValue ? 1 : 0);
+        ApiFault.Require(tome ? count == 1 && body.StatusEffect == null : count == 0,
+            422, "invalid_tome_lesson", "Choose one skill, spell, private class or private recipe for the tome.");
+        if (!tome) return null;
+        if (body.TomeSkillId is { } skillId && CombatService.Library(season).Skills.FirstOrDefault(skill => skill.Id == skillId) is { } skill)
+            return new(skill.Id, skill.Name);
+        if (body.TomeClassId is { } classId && SeasonClassService.Classes(season).FirstOrDefault(c => c.Id == classId && c.Visibility == "private") is { } characterClass)
+            return new(Guid.Empty, characterClass.Name, ClassId: classId);
+        if (body.TomeRecipeId is { } recipeId && recipeId != selfId)
+        {
+            var name = await (from definition in db.Definitions
+                join revision in db.DefinitionRevisions on new { definition.CommunityId, DefinitionId = definition.Id, definition.Revision }
+                    equals new { revision.CommunityId, revision.DefinitionId, revision.Revision }
+                where definition.CommunityId == season.Id && definition.Id == recipeId && definition.Private && !definition.Retired
+                select revision.Name).SingleOrDefaultAsync(ct);
+            if (name != null) return new(Guid.Empty, name, RecipeId: recipeId);
+        }
+        throw new ApiFault(422, "invalid_tome_lesson", "The chosen lesson is unavailable in this season.");
+    }
+
 }

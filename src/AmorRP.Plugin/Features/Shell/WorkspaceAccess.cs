@@ -9,7 +9,7 @@ public enum WorkspaceKind { Crafting, Groups, CommunityManagement, Season, Writi
 internal static class WorkspaceAccess
 {
     private static readonly string[] CommunityActions =
-        ["season.moderate", "announcements.manage", "members.gameplay.manage", "currency.manage", "inventory.remove", "groups.manage"];
+        ["season.moderate", "announcements.manage", "members.gameplay.manage", "currency.manage", "inventory.remove", "groups.manage", AmorRP.Contracts.Inventory.ItemReward.Permission];
 
     public static bool CommunityManagement(Season? community, Guid? actor) => community != null && actor.HasValue
         && (community.OwnerCharacterId == actor || community.MyCapabilities.Any(CommunityActions.Contains));

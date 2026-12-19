@@ -13,8 +13,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel", "upgrade", "recover"];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel", "Permanent upgrade", "Recovery"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel", "upgrade", "recover", "hunting-risk"];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -116,7 +116,7 @@ public sealed partial class SeasonsPanel
                     ImGui.InputInt("Duration (seconds)", ref duration);
                     duration = Math.Clamp(duration, 15, 86400);
                     if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
-                    if (modifier != 0) ImGui.InputInt("Bonus or penalty", ref amount);
+                    if (modifier != 0) ImGui.InputInt(type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
                     DrawSectionHeading("Moodle");
                     valid = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
                         && (modifier == 0 ? moodle != null : amount != 0);
@@ -126,7 +126,7 @@ public sealed partial class SeasonsPanel
                 statusDraft = draft with
                 {
                     Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
-                    Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : Math.Clamp(amount, -10, 10),
+                    Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : (type == "hunting-risk" ? Math.Clamp(amount, -100, 100) : Math.Clamp(amount, -10, 10)),
                     Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel || instant ? null : moodle, Dispel = dispel,
                     Resource = resource, RestoreFull = restoreFull
                 };
@@ -199,6 +199,7 @@ public sealed partial class SeasonsPanel
             "ac" => $"{Signed(effect.Amount)} AC",
             "attack" => $"{Signed(effect.Amount)} to attack rolls",
             "check" => $"{Signed(effect.Amount)} to {effect.Ability} checks",
+            "hunting-risk" => $"{Signed(effect.Amount)} percentage points to Hunting Risk",
             _ => "Moodle only"
         };
         return $"{modifier} · {TimeSpan.FromSeconds(effect.DurationSeconds):g}"

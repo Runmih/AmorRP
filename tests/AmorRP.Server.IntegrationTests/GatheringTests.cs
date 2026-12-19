@@ -49,6 +49,10 @@ public sealed partial class FoundationTests
 
         var crafted = await Command<ProductionResult>(owner, HttpMethod.Post, prefix + "/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, 1));
         Assert.Equal(7, crafted.Quota.Remaining);
+        var redirected = await Command<ProductionResult>(owner, HttpMethod.Post, usePath, new UseSupplies(consumed.Holding.Version, "weapon"));
+        Assert.Equal("blacksmithing_points", redirected.Quota.Kind);
+        Assert.Equal(20, redirected.Quota.Bonus);
+        Assert.Equal(0, redirected.Holding.Quantity);
 
         clock.UtcNow = crafted.Quota.ResetAt.AddMinutes(1);
         Assert.Equal(ownerId, (await Login(owner, "21321", known: ownerId)).Character.Id);

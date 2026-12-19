@@ -61,6 +61,15 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     private Task<CombatSheetRow> SheetAsync(Guid season, Guid character, bool write, CancellationToken ct) =>
         CharacterProgression.SheetAsync(db, season, character, write, ct);
 
+    internal async Task<int> HuntInjuryAsync(CommunityRow season, MembershipRow member, int damage, CancellationToken ct)
+    {
+        if (damage == 0) return 0;
+        var sheet = await SheetAsync(season.Id, member.CharacterId, true, ct);
+        var before = sheet.HitPoints;
+        if (before > 0) ApplyDamage(season, member, sheet, damage);
+        return before - sheet.HitPoints;
+    }
+
     public async Task GrantPointsAsync(Guid season, Guid character, int amount, CancellationToken ct)
     {
         var sheet = await SheetAsync(season, character, true, ct);

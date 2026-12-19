@@ -336,12 +336,6 @@ public sealed partial class SeasonsPanel
                 }
                 break;
             case GroupDetail.Schedule:
-                if (CanGroupAction(group, GroupCapabilities.Billing))
-                {
-                    DrawSectionHeading("Staff schedule");
-                    DrawGroupShifts(group);
-                }
-                DrawSectionHeading("Events");
                 DrawGroupEvents(group);
                 break;
             case GroupDetail.Notice:

@@ -13,7 +13,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
-    public async Task Public_permit_buys_after_one_approval_and_settles_debt_once()
+    public async Task Moderator_listing_is_immediately_buyable_and_settles_debt_once()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -37,20 +37,13 @@ public sealed partial class FoundationTests
         await Enroll(subject, season);
         await TrustBilling(subject, season, creditor);
         await Charge(owner, season, creditor, subjectId, "15");
-        var pending = await Command<PermitListing>(owner, HttpMethod.Post, path + "/listings", new PermitListingEdit(subjectId));
-        Assert.Empty((await owner.GetFromJsonAsync<PermitShop>(path, ct))!.Listings);
+        var listing = await Command<PermitListing>(owner, HttpMethod.Post, path + "/listings", new PermitListingEdit(subjectId));
         var purchasePath = path + "/purchases";
         var purchase = new PermitPurchase(subjectId, buyerGroup.Id, "35");
-        using (var req = Request(HttpMethod.Post, purchasePath, purchase, etag: pending.Etag))
-        using (var denied = await owner.SendAsync(req, ct))
-            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
-
-        var listing = await Command<PermitListing>(subject, HttpMethod.Put, path + "/listings/mine",
-            new PermitListingConsent(true, pending.Total), pending.Etag);
+        Assert.Equal("listed", listing.Status);
         Assert.Equal("35", listing.Total);
         Assert.Equal(listing, Assert.Single((await owner.GetFromJsonAsync<PermitShop>(path, ct))!.Listings));
-
-        using (var req = Request(HttpMethod.Post, purchasePath, purchase, etag: pending.Etag))
+        using (var req = Request(HttpMethod.Post, purchasePath, purchase, etag: "\"outdated\""))
         using (var denied = await owner.SendAsync(req, ct))
             Assert.Equal(HttpStatusCode.PreconditionFailed, denied.StatusCode);
         using (var req = Request(HttpMethod.Post, purchasePath, purchase with { ExpectedTotal = "20" }, etag: listing.Etag))

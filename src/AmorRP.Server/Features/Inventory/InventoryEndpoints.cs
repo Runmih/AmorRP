@@ -17,6 +17,7 @@ public static class InventoryEndpoints
         app.MapPatch("/api/v2/seasons/{seasonId}/letters/{letterId}", (HttpContext h, Guid seasonId, Guid letterId, LetterEdit b, InventoryService s, CancellationToken ct) => s.LetterAsync(h, seasonId, letterId, b, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/inventory/{holdingId}/use", (HttpContext h, Guid seasonId, Guid holdingId, ConsumptionRequest b, InventoryService s, CancellationToken ct) => s.ChangeAsync(h, seasonId, holdingId, b, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/inventory/{holdingId}/discard", (HttpContext h, Guid seasonId, Guid holdingId, DiscardRequest b, InventoryService s, CancellationToken ct) => s.ChangeAsync(h, seasonId, holdingId, b, ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/inventory/rewards", (HttpContext h, Guid seasonId, ItemReward b, InventoryService s, CancellationToken ct) => s.RewardAsync(h, seasonId, b, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/inventory/removals", (HttpContext h, Guid seasonId, InventoryRemoval b, InventoryService s, CancellationToken ct) => s.ChangeAsync(h, seasonId, null, b, ct));
     }
 }

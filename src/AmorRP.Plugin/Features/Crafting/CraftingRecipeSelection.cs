@@ -9,7 +9,7 @@ internal sealed class CraftingRecipeSelection
     public static Definition[] View(IEnumerable<Definition> definitions, CraftingDiscipline discipline, string search)
     {
         var types = CraftingTypes.Types(discipline);
-        return definitions.Where(x => !x.Retired && x.Enabled && types.Contains(x.TypeId)
+        return definitions.Where(x => !x.Retired && x.Enabled && x.CanCraft && types.Contains(x.TypeId)
                 && x.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase))
             .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToArray();
     }
