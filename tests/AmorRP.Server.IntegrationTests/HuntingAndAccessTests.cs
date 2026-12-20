@@ -8,6 +8,7 @@ using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Permits;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
+using AmorRP.Server.Infrastructure.Persistence;
 using Xunit;
 using GroupProfile = AmorRP.Contracts.Groups.Group;
 
@@ -15,6 +16,92 @@ namespace AmorRP.Server.IntegrationTests;
 
 public sealed partial class FoundationTests
 {
+    [Fact]
+    public async Task Private_reward_items_apply_only_their_pinned_consumable_or_carried_effect()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "74200");
+        var season = await Create(owner);
+        using var player = factory.CreateClient();
+        var actor = (await Login(player, "74201")).Character.Id;
+        await Enroll(player, season);
+        await ChangeCraftingLimits(owner, season, actor, new(Alchemy: 4));
+        var root = $"/api/v2/seasons/{season.Id}";
+        var categories = (await owner.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items;
+        Guid Category(string type) => Assert.Single(categories, category => category.AllowedTypeIds.Contains(type)).Id;
+        Task<StatusEffect> SaveEffect(StatusEffect effect) =>
+            Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + effect.Id, effect);
+        Task<Definition> Define(DefinitionWrite body) =>
+            Command<Definition>(owner, HttpMethod.Post, root + "/item-definitions", body);
+        Task<Holding> Award(Definition definition, int quantity) =>
+            Command<Holding>(owner, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(actor, definition.Id, definition.Revision, quantity));
+        Task<CombatRoll> Check() =>
+            Command<CombatRoll>(player, HttpMethod.Post, root + "/combat/checks", new CombatCheck("STR"));
+        Task<Holding> Discard(Holding holding) =>
+            Command<Holding>(player, HttpMethod.Post, root + $"/inventory/{holding.Id}/discard", new DiscardRequest(holding.Quantity, holding.Version));
+
+        var recovery = await SaveEffect(new(Guid.NewGuid(), 0, "Replenish supplies", 0, "recover", 3, null, null,
+            Resource: "potion_points", AllowOverflow: true));
+        var supplyDraft = new DefinitionWrite(CraftingTypes.RewardSupply, "Supply crate", Category(CraftingTypes.RewardSupply), "", true,
+            new(1, ""), StatusEffect: recovery.Reference());
+        using (var invalid = Request(HttpMethod.Post, root + "/item-definitions", supplyDraft with { AppliesWhileCarried = true }))
+        using (var response = await owner.SendAsync(invalid, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using (var invalid = Request(HttpMethod.Post, root + "/item-definitions", supplyDraft with { StatusEffect = null }))
+        using (var response = await owner.SendAsync(invalid, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var supply = await Define(supplyDraft);
+        Assert.True(supply.Private);
+        Assert.False(supply.CanCraft);
+        Assert.False(supply.AppliesWhileCarried);
+        Assert.DoesNotContain((await player.GetFromJsonAsync<DefinitionPage>(root + "/item-definitions", ct))!.Items, item => item.Id == supply.Id);
+        using (var craft = Request(HttpMethod.Post, root + "/inventory/potions", new PotionCreate(supply.Id, supply.Revision, 1)))
+        using (var response = await owner.SendAsync(craft, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var crate = await Award(supply, 1);
+        var result = await Command<ConsumptionResult>(player, HttpMethod.Post, root + $"/inventory/{crate.Id}/use",
+            new ConsumptionRequest(crate.Version, false, ""));
+        Assert.Equal(0, result.Holding.Quantity);
+        Assert.Equal(7, Assert.Single((await player.GetFromJsonAsync<Quotas>(root + "/quotas", ct))!.Items,
+            quota => quota.Kind == "potion_points").Remaining);
+        var heal = await SaveEffect(new(Guid.NewGuid(), 0, "Overflow healing", 0, "recover", 2, null, null,
+            Resource: "hp", AllowOverflow: true));
+        var healingSupply = await Define(supplyDraft with { Name = "Health supplies", StatusEffect = heal.Reference() });
+        var healingCrate = await Award(healingSupply, 1);
+        await Command<ConsumptionResult>(player, HttpMethod.Post, root + $"/inventory/{healingCrate.Id}/use",
+            new ConsumptionRequest(healingCrate.Version, false, ""));
+        var vitals = (await player.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Equal(vitals.MaxHitPoints + 2, vitals.HitPoints);
+
+        var focus = await SaveEffect(new(Guid.NewGuid(), 0, "Focus", 30, "check", 2, "STR",
+            new("Focused", "Carrying a charm.", 200001, 30, false)));
+        var charmDraft = new DefinitionWrite(CraftingTypes.OtherItem, "Charm", Category(CraftingTypes.OtherItem), "", true,
+            new(1, ""), StatusEffect: focus.Reference(), AppliesWhileCarried: true);
+        var charm = await Define(charmDraft);
+        var original = await Award(charm, 2);
+        Assert.Equal(2, (await Check()).StatusModifier);
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        Assert.Equal(2, (await Check()).StatusModifier);
+        Assert.Null(Assert.Single((await player.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active).ExpiresAt);
+        using (var use = Request(HttpMethod.Post, root + $"/inventory/{original.Id}/use", new ConsumptionRequest(original.Version, false, "")))
+        using (var response = await player.SendAsync(use, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+
+        focus = await SaveEffect(focus with { Amount = 3 });
+        var revised = await Command<Definition>(owner, HttpMethod.Patch, root + "/item-definitions/" + charm.Id,
+            charmDraft with { StatusEffect = focus.Reference() }, CommandStore.ETag("definition", charm.Id, charm.Revision));
+        Assert.Equal(2, (await Check()).StatusModifier);
+        var newest = await Award(revised, 1);
+        var sheet = (await player.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        var carried = Assert.Single(sheet.ActiveEffects!);
+        Assert.True(carried.WhileCarried);
+        Assert.Equal(3, carried.Amount);
+        await Discard(newest);
+        Assert.Equal(2, (await Check()).StatusModifier);
+        await Discard(original);
+        Assert.Equal(0, (await Check()).StatusModifier);
+        Assert.Empty((await player.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+    }
+
     [Fact]
     public async Task Staged_hunts_keep_rewards_on_injury_and_charge_once()
     {
@@ -63,6 +150,25 @@ public sealed partial class FoundationTests
         Assert.Equal(3, longHunt.Quota.Remaining);
         var holdings = (await gm.GetFromJsonAsync<HoldingPage>(root + "/inventory", ct))!;
         Assert.Equal(4, Assert.Single(holdings.Items, item => item.DefinitionId == recipe.Id).Quantity);
+
+        var currencyStage = firstStage with { Rewards = [new(Guid.Empty, 1, CurrencyAmount: 25)] };
+        saved = await Command<HuntingSettings>(gm, HttpMethod.Put, root + "/hunting",
+            new HuntingSettingsEdit(saved.Version, new([currencyStage])));
+        var ownBalancePath = root + $"/members/{id}/balances";
+        var before = Assert.Single((await gm.GetFromJsonAsync<BalancePage>(ownBalancePath, ct))!.Items);
+        var currencyKey = Guid.CreateVersion7(clock.GetUtcNow());
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var hunt = Request(HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version, 1), currencyKey);
+            using var response = await gm.SendAsync(hunt, ct);
+            response.EnsureSuccessStatusCode();
+            var outcome = (await response.Content.ReadFromJsonAsync<CommandResult<HuntOutcome>>(ct))!.Result;
+            Assert.Equal(25, Assert.Single(outcome.Rewards).CurrencyAmount);
+            Assert.Equal(1, outcome.InjuredAtStage);
+            Assert.Equal(2, outcome.Quota.Remaining);
+        }
+        var after = Assert.Single((await gm.GetFromJsonAsync<BalancePage>(ownBalancePath, ct))!.Items);
+        Assert.Equal(long.Parse(before.Owned) + 25, long.Parse(after.Owned));
     }
 
     [Fact]

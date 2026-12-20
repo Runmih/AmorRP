@@ -11797,6 +11797,13 @@ components:
         definitionId:
           type: string
           format: uuid
+          description: Use the zero UUID for a currency reward.
+        currencyAmount:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: Positive whole season currency units for a currency reward.
         weight:
           type: integer
           minimum: 1
@@ -11835,7 +11842,7 @@ components:
           type: array
           minItems: 1
           maxItems: 50
-          description: Award one item from this pool before checking for injury.
+          description: Award one item or currency entry from this pool before checking for injury.
           items:
             $ref: '#/components/schemas/HuntingReward'
         injuries:
@@ -11908,6 +11915,12 @@ components:
                 format: uuid
               name:
                 type: string
+              currencyAmount:
+                type: integer
+                format: int32
+                minimum: 0
+                default: 0
+                description: Amount earned when the reward is currency. Name is the season currency name.
         reward:
           allOf:
           - $ref: '#/components/schemas/Holding'
@@ -15222,6 +15235,10 @@ components:
           type: boolean
         canCraft:
           type: boolean
+        appliesWhileCarried:
+          type: boolean
+          default: false
+          description: A passive reward item applies its saved modifier while a copy is carried.
         lesson:
           $ref: '#/components/schemas/TomeLesson'
         maxStackSize:
@@ -15263,6 +15280,8 @@ components:
           - weapon
           - armor
           - shield
+          - other
+          - supply
         revision: *id010
         typeDataVersion: *id010
         name: *id009
@@ -15285,8 +15304,7 @@ components:
       - retired
       - potion
       additionalProperties: true
-      description: Potion definitions are authored by the owner or a member authorized for items.potion.define;
-        future types use versioned typed payloads.
+      description: Reward item definitions are private and rewardable. Crafting permissions apply to recipe definitions.
     PotionDataWrite:
       type: object
       properties:
@@ -15306,6 +15324,10 @@ components:
       properties:
         private:
           type: boolean
+        appliesWhileCarried:
+          type: boolean
+          default: false
+          description: Reward items can apply an ongoing status modifier while carried. Each reward item requires a status effect.
         tomeClassId:
           type: string
           format: uuid
@@ -15347,6 +15369,8 @@ components:
           - weapon
           - armor
           - shield
+          - other
+          - supply
         name: *id009
         categoryId: *id002
         description:
@@ -15383,6 +15407,8 @@ components:
           - weapon
           - armor
           - shield
+          - other
+          - supply
           - book
           - letter
           - note

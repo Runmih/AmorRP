@@ -29,7 +29,8 @@ public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Moveme
     public const int DefaultAbilityPoints = 10;
 }
 public sealed record ActiveCombatEffect(string Name, string Kind, int Amount, string? Ability, DateTimeOffset ExpiresAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Proximity = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Proximity = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool WhileCarried = false);
 public sealed record CombatAllocation(int Version, int[] Points);
 public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 {

@@ -154,8 +154,9 @@ public sealed partial class SeasonsPanel
         ImGui.TextUnformatted($"{label} total {Signed(ProgressionRules.StatusTotal(active.Select(effect => effect.Amount)))}");
         foreach (var effect in active)
         {
-            var left = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds)));
-            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {(effect.Proximity ? "Nearby" : left.ToString("g"))}");
+            var duration = effect.WhileCarried ? "While carried" : effect.Proximity ? "Nearby"
+                : TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds))).ToString("g");
+            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {duration}");
         }
         ImGui.EndTooltip();
     }

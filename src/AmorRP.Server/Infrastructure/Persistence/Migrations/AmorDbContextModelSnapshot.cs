@@ -423,9 +423,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_combat_allocated", "cardinality(\"Allocated\") = 6 AND 0 <= ALL(\"Allocated\") AND 12 >= ALL(\"Allocated\")");
 
-                            t.HasCheckConstraint("ck_combat_ap", "\"AbilityPoints\" BETWEEN 0 AND 10 + \"BonusAbilityPoints\"");
+                            t.HasCheckConstraint("ck_combat_ap", "\"AbilityPoints\" >= 0");
 
-                            t.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] + \"PermanentScores\"[3] - 2) / 2.0) + \"BonusHitPoints\"");
+                            t.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" >= 0");
 
                             t.HasCheckConstraint("ck_combat_permanent_scores", "cardinality(\"PermanentScores\") = 6 AND 0 <= ALL(\"PermanentScores\") AND 12 >= ALL(\"PermanentScores\")");
 
@@ -685,6 +685,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Revision")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("AppliesWhileCarried")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("BonusPoints")
                         .HasColumnType("integer");
@@ -1303,7 +1306,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.ToTable("holdings", null, t =>
                         {
-                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','tome') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
+                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','tome','other','supply') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
 
                             t.HasCheckConstraint("ck_holding_quantity", "\"Quantity\" >= 0 AND \"Reserved\" >= 0 AND \"Reserved\" <= \"Quantity\"");
                         });

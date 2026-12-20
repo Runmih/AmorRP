@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Inventory;
+using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -17,6 +18,7 @@ public sealed partial class SeasonsPanel
         "shield" => FontAwesomeIcon.ShieldAlt,
         "book" or "tome" => FontAwesomeIcon.Book,
         "letter" => FontAwesomeIcon.Envelope,
+        CraftingTypes.RewardSupply or CraftingTypes.OtherItem => FontAwesomeIcon.Box,
         _ => FontAwesomeIcon.StickyNote
     };
 

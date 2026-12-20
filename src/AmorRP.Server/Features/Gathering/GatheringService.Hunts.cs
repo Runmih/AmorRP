@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
+using AmorRP.Server.Features.Currency;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -65,7 +66,7 @@ public sealed partial class GatheringService
                 "Each stage needs a name, a positive point cost, and a weighted reward pool. Set up injuries for stages that can cause injury.");
             foreach (var reference in rules!.Stages.SelectMany(stage => stage.Injuries).SelectMany(injury => injury.Effects).Distinct())
                 await InjuryEffectAsync(seasonId, reference, ct);
-            var ids = rules.Stages.SelectMany(stage => stage.Rewards).Select(reward => reward.DefinitionId).Distinct().ToArray();
+            var ids = RewardDefinitionIds(rules.Stages);
             var itemCount = await db.Definitions.CountAsync(item => item.CommunityId == seasonId && !item.Retired
                 && ids.Contains(item.Id) && item.TypeId != CraftingTypes.AlchemySupplies && item.TypeId != CraftingTypes.CookingSupplies, ct);
             ApiFault.Require(itemCount == ids.Length, 422, "invalid_hunt_reward", "Choose saved, active items from this season.");
@@ -82,7 +83,8 @@ public sealed partial class GatheringService
         stage != null && PlainText.Error(stage.Name, HuntingPolicy.MaximumNameLength) == null
         && stage.Cost > 0 && stage.Cost <= limits.Value.MaxWeeklyPotionPoints && stage.InjuryChance is >= 0 and <= 100
         && stage.Rewards is { Length: >= 1 and <= HuntingPolicy.MaximumRewards }
-        && stage.Rewards.All(reward => reward != null && reward.Weight is >= 1 and <= HuntingPolicy.MaximumWeight)
+        && stage.Rewards.All(reward => reward != null && reward.Weight is >= 1 and <= HuntingPolicy.MaximumWeight
+            && (reward.DefinitionId == Guid.Empty ? reward.CurrencyAmount > 0 : reward.CurrencyAmount == 0))
         && stage.Injuries is { Length: <= HuntingPolicy.MaximumInjuries }
         && (stage.InjuryChance == 0 || stage.Injuries.Length > 0)
         && stage.Injuries.All(injury => injury != null && injury.HpLoss is >= 0 and <= 999
@@ -102,10 +104,11 @@ public sealed partial class GatheringService
             ApiFault.Require(body.StageCount >= 1 && body.StageCount <= rules!.Stages.Length, 422,
                 "invalid_hunting_route", "Choose an available hunting route.");
             var stages = rules!.Stages[..body.StageCount];
-            var ids = stages.SelectMany(stage => stage.Rewards).Select(reward => reward.DefinitionId).Distinct().ToArray();
+            var ids = RewardDefinitionIds(stages);
             var definitions = await db.Definitions.Where(item => item.CommunityId == seasonId && !item.Retired && ids.Contains(item.Id)
                 && item.TypeId != CraftingTypes.AlchemySupplies && item.TypeId != CraftingTypes.CookingSupplies).ToDictionaryAsync(item => item.Id, ct);
-            var pools = stages.Select(stage => stage.Rewards.Where(reward => definitions.ContainsKey(reward.DefinitionId)).ToArray()).ToArray();
+            var pools = stages.Select(stage => stage.Rewards.Where(reward => reward.CurrencyAmount > 0
+                || definitions.ContainsKey(reward.DefinitionId)).ToArray()).ToArray();
             ApiFault.Require(pools.All(pool => pool.Length > 0), 409, "hunt_unavailable", "A reward pool on this route is empty.");
             var modifier = await effects.ModifierAsync(season.Id, member.CharacterId, "hunting-risk", ct);
             var quota = await inventory.SpendAsync(season, member, QuotaKind, stages[^1].Cost, ct);
@@ -119,11 +122,15 @@ public sealed partial class GatheringService
                 // while both awards and the point spend remain in the same transaction.
                 if (index > 0) await db.SaveChangesAsync(ct);
                 var selected = PickWeighted(pools[index], reward => reward.Weight);
-                var definition = definitions[selected.DefinitionId];
-                var revision = await db.DefinitionRevisions.SingleAsync(row => row.CommunityId == seasonId
-                    && row.DefinitionId == definition.Id && row.Revision == definition.Revision, ct);
-                await delivery.AddAsync(seasonId, member.CharacterId, definition, revision, 1, ct);
-                rewards.Add(new(definition.Id, revision.Name));
+                if (selected.CurrencyAmount > 0) rewards.Add(new(Guid.Empty, season.CurrencyName, selected.CurrencyAmount));
+                else
+                {
+                    var definition = definitions[selected.DefinitionId];
+                    var revision = await db.DefinitionRevisions.SingleAsync(row => row.CommunityId == seasonId
+                        && row.DefinitionId == definition.Id && row.Revision == definition.Revision, ct);
+                    await delivery.AddAsync(seasonId, member.CharacterId, definition, revision, 1, ct);
+                    rewards.Add(new(definition.Id, revision.Name));
+                }
 
                 var stage = stages[index];
                 if (RandomNumberGenerator.GetInt32(100) >= InjuryChance(stage, modifier)) continue;
@@ -138,14 +145,28 @@ public sealed partial class GatheringService
                 break;
             }
 
-            season.InventoryVersion++;
+            if (rewards.Any(reward => reward.DefinitionId != Guid.Empty)) season.InventoryVersion++;
             op.SubjectCharacterId = member.CharacterId;
-            var summary = $"Found {string.Join(", ", rewards.Select(reward => reward.Name))}";
+            var currency = rewards.Sum(reward => (long)reward.CurrencyAmount);
+            if (currency > 0)
+            {
+                op.Delta = currency;
+                op.BeforeBalance = member.Owned;
+                CurrencyAccounts.Apply(member, currency);
+                await settlement.CollectAsync(member, "hunting.run", op.Id, ct);
+                op.AfterBalance = member.Owned;
+            }
+            var summary = $"Found {string.Join(", ", rewards.Select(reward => reward.CurrencyAmount > 0
+                ? $"{reward.CurrencyAmount} {reward.Name}" : reward.Name))}";
             if (injuredAt is { } stageNumber) summary += $" and was injured at stage {stageNumber}";
             if (hp > 0) summary += $" (lost {hp} HP)";
             op.Summary = summary + ".";
             return new HuntOutcome(rewards.ToArray(), quota, hp, applied.ToArray(), injuredAt);
         }, ct);
+
+    private static Guid[] RewardDefinitionIds(HuntingStage[] stages) =>
+        stages.SelectMany(stage => stage.Rewards).Where(reward => reward.DefinitionId != Guid.Empty)
+            .Select(reward => reward.DefinitionId).Distinct().ToArray();
 
     private static T PickWeighted<T>(T[] pool, Func<T, int> weight)
     {

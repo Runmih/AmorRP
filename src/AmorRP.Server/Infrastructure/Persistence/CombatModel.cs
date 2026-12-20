@@ -51,8 +51,8 @@ public sealed partial class AmorDbContext
         {
             e.ToTable("combat_sheets", checks =>
             {
-                checks.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" BETWEEN 0 AND 20 + floor((\"Allocated\"[3] + \"PermanentScores\"[3] - 2) / 2.0) + \"BonusHitPoints\"");
-                checks.HasCheckConstraint("ck_combat_ap", $"\"AbilityPoints\" BETWEEN 0 AND {CharacterVitals.DefaultAbilityPoints} + \"BonusAbilityPoints\"");
+                checks.HasCheckConstraint("ck_combat_hp", "\"HitPoints\" >= 0");
+                checks.HasCheckConstraint("ck_combat_ap", "\"AbilityPoints\" >= 0");
                 checks.HasCheckConstraint("ck_combat_permanent_scores", "cardinality(\"PermanentScores\") = 6 AND 0 <= ALL(\"PermanentScores\") AND 12 >= ALL(\"PermanentScores\")");
                 checks.HasCheckConstraint("ck_combat_allocated", "cardinality(\"Allocated\") = 6 AND 0 <= ALL(\"Allocated\") AND 12 >= ALL(\"Allocated\")");
                 checks.HasCheckConstraint("ck_combat_potion_slots",

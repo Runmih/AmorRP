@@ -177,7 +177,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         {
             productionDefinition = await db.Definitions.SingleOrDefaultAsync(x => x.CommunityId == communityId && x.Id == requested.DefinitionId, ct);
             ApiFault.Require(productionDefinition != null, 404, "not_found", "Recipe unavailable.");
-            ApiFault.Require(CraftingTypes.IsRecipe(productionDefinition!.TypeId), 422, "invalid_type", "Gather supply packages from Gathering and Hunting.");
+            ApiFault.Require(CraftingTypes.IsRecipe(productionDefinition!.TypeId), 422, "invalid_type", "Choose a craftable recipe.");
             await GroupRecipes.RequireAsync(db, communityId, actor, productionDefinition.GroupId, ct);
             ApiFault.Require(!productionDefinition.Private || member.LearnedRecipeIds.Contains(productionDefinition.Id),
                 403, "recipe_not_learned", "Learn this private recipe from a Tome before crafting it.");
@@ -235,10 +235,12 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         if (body is ConsumptionRequest use)
         {
             var validChat = use.ChatConsent ? ItemText.Destination(use.Destination) : use.Destination == "";
-            ApiFault.Require(CraftingTypes.IsRecipe(holding.TypeId) && !CraftingTypes.IsGear(holding.TypeId) && validChat, 422, "invalid_use",
+            ApiFault.Require(validChat, 422, "invalid_use",
                 "Leave the destination blank or choose a supported destination with chat permission.");
             ApiFault.Require(target == actor, 403, "invalid_use", "You may only use your own items.");
+            ApiFault.Require(CraftingTypes.CanUse(holding.TypeId, appliesWhileCarried: false), 422, "invalid_use", "Choose a consumable item.");
             var revision = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == holding.DefinitionId && x.Revision == holding.DefinitionRevision, ct);
+            ApiFault.Require(!revision.AppliesWhileCarried, 422, "carried_item", "This item's effect applies while you carry it.");
             if (use.PotionSlot is { } slot)
                 await combat.RequirePotionSlotAsync(community, member, slot, holding.Id, ct);
             message = revision.UseMessage;

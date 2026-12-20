@@ -21,14 +21,17 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
     public static Definition View(DefinitionRow row, DefinitionRevisionRow rev) => new(row.Id, row.CommunityId, row.TypeId,
         rev.Revision, rev.TypeDataVersion, rev.Name, rev.CategoryId, rev.Description, rev.Enabled, row.Retired, new(rev.CreationCost, rev.UseMessage), rev.BonusPoints, row.GroupId, StatusEffectService.Decode(rev.StatusEffectJson), CombatService.Gear(rev.GearJson), rev.StatPoints, rev.MaxStackSize,
         rev.TomeUnlockJson != null ? JsonSerializer.Deserialize<TomeLesson>(rev.TomeUnlockJson)
-            : rev.TomeSkillId is { } skill ? new(skill, rev.TomeSkillName ?? rev.Name) : null, row.Private);
+            : rev.TomeSkillId is { } skill ? new(skill, rev.TomeSkillName ?? rev.Name) : null, row.Private,
+        CanCraft: !CraftingTypes.IsRewardItem(row.TypeId), AppliesWhileCarried: rev.AppliesWhileCarried);
     public static void Seed(AmorDbContext db, Guid communityId)
     {
         db.Categories.AddRange(new CategoryRow { CommunityId = communityId, Name = "Alchemy", AllowedTypeIds = CraftingTypes.Alchemy },
             new CategoryRow { CommunityId = communityId, Name = "Cooking", AllowedTypeIds = CraftingTypes.Cooking },
             new CategoryRow { CommunityId = communityId, Name = "Blacksmithing", AllowedTypeIds = CraftingTypes.Blacksmithing },
             new CategoryRow { CommunityId = communityId, Name = "Books", AllowedTypeIds = ["book", "letter", "note"] },
-            new CategoryRow { CommunityId = communityId, Name = "Tomes", AllowedTypeIds = [CraftingTypes.Tome] });
+            new CategoryRow { CommunityId = communityId, Name = "Tomes", AllowedTypeIds = [CraftingTypes.Tome] },
+            new CategoryRow { CommunityId = communityId, Name = "Other", AllowedTypeIds = [CraftingTypes.OtherItem] },
+            new CategoryRow { CommunityId = communityId, Name = "Supply", AllowedTypeIds = [CraftingTypes.RewardSupply] });
     }
     public async Task<CategoryRow> RequireCategoryAsync(Guid communityId, Guid id, string type, CancellationToken ct)
     {
@@ -79,13 +82,14 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         var (community, member) = await communities.RequireAsync(communityId, actor, ct);
         var groupIds = await GroupRecipes.Memberships(db, communityId, actor).ToArrayAsync(ct);
         var canSeeAll = SeasonAccess.HasAction(community, member, ItemReward.Permission);
-        bool CanCraft(DefinitionRow row) => (!row.Private || member.LearnedRecipeIds.Contains(row.Id))
+        bool CanCraft(DefinitionRow row) => !CraftingTypes.IsRewardItem(row.TypeId)
+            && (!row.Private || member.LearnedRecipeIds.Contains(row.Id))
             && (row.GroupId == null || groupIds.Contains(row.GroupId.Value));
         var visibleTypes = CraftingTypes.All.Where(CraftingTypes.IsRecipe).Where(type =>
             type == CraftingTypes.Tome || SeasonAccess.HasAction(community, member, CraftingTypes.CraftPermission(type)) ||
             SeasonAccess.HasAction(community, member, CraftingTypes.RecipePermission(type))).ToArray();
         var query = db.Definitions.Where(x => x.CommunityId == communityId &&
-            (canSeeAll || ((!x.Private || member.LearnedRecipeIds.Contains(x.Id))
+            (canSeeAll || (!CraftingTypes.RewardItems.Contains(x.TypeId) && (!x.Private || member.LearnedRecipeIds.Contains(x.Id))
                 && (x.GroupId == null || (groupIds.Contains(x.GroupId.Value) && visibleTypes.Contains(x.TypeId))))));
         if (id.HasValue)
         {
@@ -108,6 +112,13 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         var (community, member) = await communities.RequireAsync(communityId, actor, ct);
         var row = id.HasValue ? await db.Definitions.SingleOrDefaultAsync(x => x.CommunityId == communityId && x.Id == id, ct) : new DefinitionRow { CommunityId = communityId };
         ApiFault.Require(row != null, 404, "not_found", "Definition not found.");
+        var type = id.HasValue ? row!.TypeId : body?.TypeId ?? "potion";
+        var rewardItem = CraftingTypes.IsRewardItem(type);
+        if (rewardItem)
+        {
+            SeasonAccess.Owner(community, actor);
+            ApiFault.Require(body?.GroupId == null, 422, "reward_item_scope", "Reward items are private to the season.");
+        }
         var groupId = id.HasValue ? row!.GroupId : body?.GroupId;
         await GroupRecipes.RequireAsync(db, communityId, actor, groupId, ct);
         if (row!.Private || body?.Private == true) SeasonAccess.Owner(community, actor);
@@ -117,9 +128,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         if (body != null && body.GroupId != groupId)
             await GroupRecipes.RequireAsync(db, communityId, actor, body.GroupId, ct);
         ApiFault.Require(row == null || !CraftingTypes.IsSupply(row.TypeId), 422, "invalid_type", "Use Gathering settings for supply packages.");
-        var type = id.HasValue ? row!.TypeId : body?.TypeId ?? "potion";
         if (type == CraftingTypes.Tome) SeasonAccess.Owner(community, actor);
-        else SeasonAccess.Action(community, member, CraftingTypes.RecipePermission(type));
+        else if (!rewardItem) SeasonAccess.Action(community, member, CraftingTypes.RecipePermission(type));
         var scope = "character:" + actor; var replay = await commands.ReplayAsync(h, scope, body, ct); if (replay != null) return commands.Replay(replay);
         ApiFault.Require(id.HasValue || await db.Definitions.CountAsync(x => x.CommunityId == communityId, ct) < policy.Value.MaxDefinitionsPerCommunity, 409, "catalog_full", "Definition limit reached.");
         if (id.HasValue) CommandStore.Match(h, CommandStore.ETag("definition", row!.Id, row.Revision));
@@ -127,13 +137,17 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         DefinitionRevisionRow rev;
         if (body != null)
         {
-            ApiFault.Require(CraftingTypes.IsRecipe(body.TypeId) && (!id.HasValue || row!.TypeId == body.TypeId) && body.Potion != null && body.Potion.CreationCost > 0, 422, "invalid_request", "Choose a recipe item type and a positive point cost.");
+            ApiFault.Require((rewardItem || CraftingTypes.IsRecipe(body.TypeId)) && body.TypeId == type
+                && body.Potion != null && (rewardItem || body.Potion.CreationCost > 0),
+                422, "invalid_request", "Choose an item type and a positive point cost for craftable items.");
+            ApiFault.Require(rewardItem || !body.AppliesWhileCarried, 422, "invalid_item_effect", "Only reward items can apply effects while carried.");
             var nameError = AmorRP.Core.Items.PlainText.Error(body.Name, policy.Value.DefinitionNameTextElements);
             ApiFault.Require(!string.Equals(body.Name?.Trim(), "Character Reset Potion", StringComparison.OrdinalIgnoreCase),
                 422, "reserved_item_name", "Character Reset Potion is a built-in shop product.");
             var descriptionError = AmorRP.Core.Items.PlainText.Error(body.Description, policy.Value.DefinitionDescriptionTextElements, multiline: true, required: false);
             ApiFault.Require(nameError == null && descriptionError == null, 422, "invalid_request", nameError != null ? "Item name: " + nameError : "Item description: " + descriptionError);
-            var optionalMessage = CraftingTypes.IsGear(body.TypeId) || body.TypeId == CraftingTypes.Tome && string.IsNullOrWhiteSpace(body.Potion!.UseMessage);
+            var optionalMessage = CraftingTypes.IsGear(body.TypeId) || body.AppliesWhileCarried
+                || (rewardItem || body.TypeId == CraftingTypes.Tome) && string.IsNullOrWhiteSpace(body.Potion!.UseMessage);
             var messageError = optionalMessage ? null : LiteralChatText.Error(body.Potion!.UseMessage, policy.Value.ChatMessageTextElements);
             ApiFault.Require(messageError == null, 422, "invalid_message", messageError ?? "Invalid potion message.");
             ApiFault.Require(body.MaxStackSize == null || (CraftingTypes.Alchemy.Contains(body.TypeId) && body.MaxStackSize is >= 1 and <= 9999),
@@ -149,22 +163,25 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
                 "invalid_gear_effect", "Only consumable recipes can apply a status effect.");
             var previousStackSize = CraftingTypes.Alchemy.Contains(body.TypeId) ? previous?.MaxStackSize : null;
             var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
+            ApiFault.Require(!rewardItem || effect != null, 422, "reward_effect_required", "Choose a status effect for this item.");
+            ApiFault.Require(!body.AppliesWhileCarried || effect is { CanApplyWhileCarried: true },
+                422, "invalid_carried_effect", "Choose an ongoing modifier for an item that applies while carried.");
             await RequireCategoryAsync(communityId, body.CategoryId, body.TypeId, ct);
             if ((!id.HasValue || row.GroupId != body.GroupId) && body.GroupId is { } group)
                 ApiFault.Require(await db.Definitions.CountAsync(x => x.CommunityId == communityId && x.GroupId == group && !x.Retired, ct) < community.GroupRecipeLimit,
                     409, "group_recipe_limit", "This group has reached its recipe limit.");
             row.GroupId = body.GroupId;
-            row.Private = body.Private;
+            row.Private = rewardItem || body.Private;
             row.TypeId = body.TypeId;
             if (id.HasValue) row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = body.Potion!.CreationCost, UseMessage = optionalMessage ? "" : body.Potion.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = rewardItem ? 1 : body.Potion!.CreationCost, UseMessage = optionalMessage ? "" : body.Potion!.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), AppliesWhileCarried = body.AppliesWhileCarried, GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
             db.DefinitionRevisions.Add(rev); if (!id.HasValue) db.Definitions.Add(row);
         }
         else
         {
             var previous = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct);
             row.Retired = true; row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName, TomeUnlockJson = previous.TomeUnlockJson };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, AppliesWhileCarried = previous.AppliesWhileCarried, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName, TomeUnlockJson = previous.TomeUnlockJson };
             db.DefinitionRevisions.Add(rev);
         }
         community.InventoryVersion++;
@@ -188,6 +205,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
                 join revision in db.DefinitionRevisions on new { definition.CommunityId, DefinitionId = definition.Id, definition.Revision }
                     equals new { revision.CommunityId, revision.DefinitionId, revision.Revision }
                 where definition.CommunityId == season.Id && definition.Id == recipeId && definition.Private && !definition.Retired
+                    && !CraftingTypes.RewardItems.Contains(definition.TypeId)
                 select revision.Name).SingleOrDefaultAsync(ct);
             if (name != null) return new(Guid.Empty, name, RecipeId: recipeId);
         }

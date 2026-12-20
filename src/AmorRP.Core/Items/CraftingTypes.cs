@@ -11,13 +11,16 @@ public static class CraftingTypes
     public const string AlchemySupplies = "alchemy-supplies";
     public const string CookingSupplies = "cooking-supplies";
     public const string Tome = "tome";
+    public const string OtherItem = "other";
+    public const string RewardSupply = "supply";
     public static readonly string[] Alchemy = ["potion", "poison", "explosive", "drug", "medicine"];
     public static readonly string[] Cooking = ["meal", "drink", "dessert"];
     public static readonly string[] Blacksmithing = ["weapon", "armor", "shield"];
     private static readonly string[] TomeRecipes = [Tome];
     public static readonly string[] Writing = ["book", "letter", "note"];
+    public static readonly string[] RewardItems = [OtherItem, RewardSupply];
     public static readonly string[] Consumables = [..Alchemy, ..Cooking, AlchemySupplies, CookingSupplies, Tome];
-    public static readonly string[] Stackable = [..Consumables, ..Blacksmithing];
+    public static readonly string[] Stackable = [..Consumables, ..Blacksmithing, ..RewardItems];
     public static readonly string[] All = [..Stackable, ..Writing];
 
     public static string[] Types(CraftingDiscipline discipline) => discipline switch
@@ -35,6 +38,9 @@ public static class CraftingTypes
     public static bool IsSupply(string type) => type is AlchemySupplies or CookingSupplies;
     public static bool IsGear(string type) => Blacksmithing.Contains(type);
     public static bool IsRecipe(string type) => Alchemy.Contains(type) || Cooking.Contains(type) || IsGear(type) || type == Tome;
+    public static bool IsRewardItem(string type) => type is OtherItem or RewardSupply;
+    public static bool CanUse(string type, bool appliesWhileCarried) => !appliesWhileCarried
+        && (Alchemy.Contains(type) || Cooking.Contains(type) || type == Tome || IsRewardItem(type));
     public static bool IsCooking(string type) => Cooking.Contains(type);
     public static string CraftPermission(string type) => IsGear(type) ? BlacksmithPermission : IsCooking(type) ? "items.cooking.create" : "items.potion.create";
     public static string RecipePermission(string type) => IsGear(type) ? BlacksmithRecipePermission : IsCooking(type) ? "items.cooking.define" : "items.potion.define";

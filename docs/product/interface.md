@@ -170,14 +170,20 @@ relative distances for that Session, and those observations expire after 12 seco
 
 Home → Gathering & Hunting offers a choice of named routes and shows each
 route's total point cost and overall chance of injury. Hunts resolve immediately.
-Each reached stage grants one item before rolling for injury. An injury ends the
-hunt, and the player keeps the items already found.
+Each reached stage grants one item or currency reward before rolling for injury.
+An injury ends the hunt, and the player keeps the rewards already earned. Currency
+goes to the character's season balance and follows normal bill repayments.
 
 Season Management → Gathering & Hunting configures up to two stages. Each stage
 has weighted reward and injury pools. An injury can remove HP, apply timed
 effects, or both. Hunting Risk modifiers adjust each stage's injury chance in
 percentage points. Recovery effects replenish crafting resources, and overflow
 on weekly resources lasts until the shared reset.
+
+Recipe Creation → Other defines private **Other** and **Supply** items for GM
+rewards and hunting pools. Every item has a saved status effect. Consumables
+spend one copy on use. Passive items apply one modifier per design while the
+character carries a copy, using the newest carried passive revision.
 
 Season Management → Members gives the GM item rewards permission access to a
 selected member's reward form. Global classes and recipes are public. Group

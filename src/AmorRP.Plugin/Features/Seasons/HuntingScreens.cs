@@ -105,7 +105,7 @@ public sealed partial class SeasonsPanel
         }
         huntDraft = new(stages.ToArray());
         ImGui.BeginDisabled(stages.Any(stage => PlainText.Error(stage.Name, HuntingPolicy.MaximumNameLength) != null
-            || stage.Rewards.Length == 0 || stage.Rewards.Any(reward => reward.DefinitionId == Guid.Empty)
+            || stage.Rewards.Length == 0 || stage.Rewards.Any(reward => reward.DefinitionId == Guid.Empty && reward.CurrencyAmount <= 0)
             || (stage.InjuryChance > 0 && stage.Injuries.Length == 0)
             || stage.Injuries.Any(injury => injury.HpLoss == 0 && injury.Effects.Length == 0)));
         if (ActionButton("Save hunt")) Mutate("PUT", HuntingPath, new HuntingSettingsEdit(huntDraftVersion, huntDraft));
@@ -133,12 +133,16 @@ public sealed partial class SeasonsPanel
         {
             var reward = rewards[index];
             ImGui.PushID(index);
-            var item = DrawRewardItemPicker("Item", reward.DefinitionId);
+            var currency = reward.CurrencyAmount > 0 ? 1 : 0;
+            ImGui.Combo("Reward type", ref currency, ["Item", "Currency"], 2);
+            var item = currency == 0 ? DrawRewardItemPicker("Item", reward.DefinitionId) : Guid.Empty;
+            var amount = Math.Max(1, reward.CurrencyAmount);
+            if (currency == 1) ImGui.InputInt($"Amount ({community!.Currency.Name})###HuntCurrency", ref amount);
             var weight = reward.Weight;
             ImGui.InputInt("Drop weight", ref weight);
             ImGui.TextDisabled($"{100d * reward.Weight / total:0.#}% when this stage is reached");
             if (ImGui.SmallButton("Remove reward")) rewards.RemoveAt(index--);
-            else rewards[index] = new(item, Math.Clamp(weight, 1, HuntingPolicy.MaximumWeight));
+            else rewards[index] = new(item, Math.Clamp(weight, 1, HuntingPolicy.MaximumWeight), currency == 1 ? Math.Max(1, amount) : 0);
             ImGui.Separator();
             ImGui.PopID();
         }
@@ -200,7 +204,8 @@ public sealed partial class SeasonsPanel
         else
         {
             var result = ReadCommand<HuntOutcome>(json);
-            var rewards = result.Rewards?.Select(reward => reward.Name).ToArray() ?? [];
+            var rewards = result.Rewards?.Select(reward => reward.CurrencyAmount > 0
+                ? $"{reward.CurrencyAmount:N0} {reward.Name}" : reward.Name).ToArray() ?? [];
             huntResult = rewards.Length > 0 ? $"Found {string.Join(", ", rewards)}."
                 : result.Reward is { } reward ? $"Found {reward.Name}." : "Hunt resolved.";
             if (result.InjuredAtStage is { } stage) huntResult += $" Injured at stage {stage}.";

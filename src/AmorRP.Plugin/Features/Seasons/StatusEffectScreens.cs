@@ -233,7 +233,7 @@ public sealed partial class SeasonsPanel
 
     private static string StatusLabel(StatusEffect effect) => effect.Name.Replace("##", "# #");
 
-    private static string StatusSummary(StatusEffect effect)
+    private static string StatusSummary(StatusEffect effect, bool whileCarried = false)
     {
         if (effect.Dispel is { } dispel)
             return dispel.Kind switch
@@ -258,11 +258,15 @@ public sealed partial class SeasonsPanel
         };
         if (effect.Proximity is { } nearby)
             return $"{modifier} · {(nearby.Mode == "pack" ? $"Pack · up to {nearby.MaximumStacks} stacks" : "Aura")} · {nearby.Radius} yalms";
-        return $"{modifier} · {TimeSpan.FromSeconds(effect.DurationSeconds):g}"
+        return (whileCarried ? $"{modifier} · While carried" : $"{modifier} · {TimeSpan.FromSeconds(effect.DurationSeconds):g}")
             + (effect.Moodle is { } visual ? $" · {visual.Name} Moodle" : "");
     }
 
-    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, StatusEffect? pinned = null, bool allowUpgrade = true)
+    private StatusEffect? StatusRevision(StatusEffectReference? selected, StatusEffect? pinned) =>
+        statusEffects.FirstOrDefault(effect => effect.Reference() == selected) ?? (pinned?.Reference() == selected ? pinned : null);
+
+    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, StatusEffect? pinned = null,
+        bool allowUpgrade = true, bool whileCarried = false)
     {
         ReadStatusEffects();
         var published = statusEffects.FirstOrDefault(effect => effect.Id == selected?.Id);
@@ -271,14 +275,13 @@ public sealed partial class SeasonsPanel
         if (ImGui.BeginCombo("Status effect", label))
         {
             if (ImGui.Selectable("None", selected == null)) selected = null;
-            foreach (var effect in statusEffects.Where(effect => effect.Proximity == null && (allowUpgrade || effect.Modifier != "upgrade")))
+            foreach (var effect in statusEffects.Where(effect => effect.Proximity == null
+                         && (allowUpgrade || effect.Modifier != "upgrade") && (!whileCarried || effect.CanApplyWhileCarried)))
                 if (ImGui.Selectable(StatusLabel(effect) + "###PickStatus_" + effect.Id, effect.Reference() == selected))
                     selected = effect.Reference();
             ImGui.EndCombo();
         }
-        var preview = statusEffects.FirstOrDefault(effect => effect.Reference() == selected)
-            ?? (pinned?.Reference() == selected ? pinned : null);
-        if (preview != null) ImGui.TextDisabled(StatusSummary(preview));
+        if (StatusRevision(selected, pinned) is { } preview) ImGui.TextDisabled(StatusSummary(preview, whileCarried));
         return selected;
     }
 }

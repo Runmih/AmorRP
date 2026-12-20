@@ -9,6 +9,7 @@ public sealed class DefinitionRevisionRow
     public Guid? TomeSkillId { get; set; }
     public string? TomeSkillName { get; set; }
     public string? StatusEffectJson { get; set; }
+    public bool AppliesWhileCarried { get; set; }
     public Guid CommunityId { get; set; }
     public Guid DefinitionId { get; set; }
     public int Revision { get; set; }

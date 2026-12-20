@@ -101,6 +101,11 @@ public sealed partial class SeasonsPanel
         DrawRecipeEditorTab("Cooking recipes", CanDefineCooking, CraftingDiscipline.Cooking);
         DrawRecipeEditorTab("Blacksmithing recipes", CanDefineBlacksmith, CraftingDiscipline.Blacksmithing);
         DrawRecipeEditorTab("Tomes", CanDefine(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes);
+        if (Owner && ImGui.BeginTabItem("Other"))
+        {
+            DrawRewardItemEditor();
+            ImGui.EndTabItem();
+        }
         ImGui.EndTabBar();
     }
 }

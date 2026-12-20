@@ -19,4 +19,8 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Proximity = null)
 {
     public StatusEffectReference Reference() => new(Id, Revision);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanApplyWhileCarried => DurationSeconds > 0 && Proximity == null
+        && Modifier is "ac" or "attack" or "check" or "hunting-risk";
 }

@@ -217,7 +217,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             && row.CharacterId == character && row.ExpiresAt > now).Select(row => new { row.EffectJson, row.ExpiresAt }).ToArrayAsync(ct);
         var timed = rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0)
             .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt));
-        return [.. timed, .. await proximity.EffectsAsync(season, character, ct)];
+        var carried = (await CarriedItemEffects.ReadAsync(db, season, character, ct)).Select(item =>
+            new AmorRP.Contracts.Combat.ActiveCombatEffect(item.Effect.Name, item.Effect.Modifier, item.Effect.Amount,
+                item.Effect.Ability, DateTimeOffset.MaxValue, WhileCarried: true));
+        return [.. timed, .. carried, .. await proximity.EffectsAsync(season, character, ct)];
     }
 
     internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null) =>

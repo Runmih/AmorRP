@@ -56,6 +56,12 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
                 active.Add(new(row.Id, moodle, row.ExpiresAt));
             else remove.Add(row.Id);
         }
+        if (season != null)
+        {
+            foreach (var item in await CarriedItemEffects.ReadAsync(db, season.Id, actor, ct))
+                if (item.Effect.Moodle is { } visual)
+                    active.Add(new(EffectId(season.Id, actor, "carried-item", item.DefinitionId.ToString("N")), visual, null));
+        }
         var ownershipEffect = EnslavementEffect(season?.OwnershipEffectJson);
         foreach (var permit in permits)
         {

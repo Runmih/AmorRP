@@ -237,7 +237,7 @@ public sealed partial class SeasonsPanel
         foreach (var entry in (classState?.Policy.Classes ?? []).Where(entry => entry.Visibility == "private"))
             if (ImGui.Selectable($"Class · {entry.Name}###LessonClass{entry.Id}", recipeLesson?.ClassId == entry.Id))
                 recipeLesson = new(Guid.Empty, entry.Name, ClassId: entry.Id);
-        foreach (var recipe in definitions.Where(entry => entry.Private && !entry.Retired && entry.Id != definitionEditId))
+        foreach (var recipe in definitions.Where(entry => entry.Private && CraftingTypes.IsRecipe(entry.TypeId) && !entry.Retired && entry.Id != definitionEditId))
             if (ImGui.Selectable($"Recipe · {recipe.Name}###LessonRecipe{recipe.Id}", recipeLesson?.RecipeId == recipe.Id))
                 recipeLesson = new(Guid.Empty, recipe.Name, RecipeId: recipe.Id);
         ImGui.EndCombo();

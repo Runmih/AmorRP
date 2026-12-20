@@ -2,6 +2,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Billing;
 using AmorRP.Server.Features.Catalog;
 using AmorRP.Server.Features.Inventory;
 using AmorRP.Server.Features.Seasons;
@@ -15,7 +16,7 @@ namespace AmorRP.Server.Features.Gathering;
 
 public sealed partial class GatheringService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
     CommandStore commands, InventoryService inventory, InventoryDelivery delivery, CatalogService catalog, IOptions<ServicePolicyOptions> limits,
-    AmorRP.Server.Features.Combat.CombatService combat, AmorRP.Server.Features.Moodles.StatusEffectService effects)
+    AmorRP.Server.Features.Combat.CombatService combat, AmorRP.Server.Features.Moodles.StatusEffectService effects, DebtSettlement settlement)
 {
     public const string QuotaKind = "gathering_points";
 

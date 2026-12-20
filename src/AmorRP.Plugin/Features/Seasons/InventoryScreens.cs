@@ -72,7 +72,7 @@ public sealed partial class SeasonsPanel
         holdingSelection = memberInventoryFor = memberInventoryRequestedFor = null; compactCursor = memberHoldingCursor = null;
         memberHoldingSelection = null;
         discardTarget = null; removeItemsConfirmed = false; discardQuantity = removeQuantity = 1; itemRemovalReason = "";
-        ClearCreationDrafts(); destination = -1;
+        ClearCreationDrafts(); NewRewardItem(); destination = -1;
     }
     private void ReadHolding(Holding row)
     {
@@ -102,8 +102,9 @@ public sealed partial class SeasonsPanel
         if (selectedItem == null) return false;
         var item = selectedItem.Holding;
         var definition = selectedItem.Definition;
+        var canUse = definition != null && CraftingTypes.CanUse(item.TypeId, definition.AppliesWhileCarried);
         ImGui.PushID(item.Id.ToString());
-        if (definition != null && CraftingTypes.IsRecipe(item.TypeId) && !CraftingTypes.IsGear(item.TypeId))
+        if (canUse)
         {
             DrawConsumeButton(selectedItem);
             ImGui.SameLine();
@@ -115,7 +116,8 @@ public sealed partial class SeasonsPanel
         Wrapped(item.Name);
         ImGui.PopStyleColor();
         if (definition != null && definition.Description.Length > 0) Wrapped(definition.Description);
-        if (definition != null && CraftingTypes.IsRecipe(item.TypeId) && !CraftingTypes.IsGear(item.TypeId)) DrawConsumptionDetails(definition);
+        if (definition != null && canUse) DrawConsumptionDetails(definition);
+        else if (definition is { AppliesWhileCarried: true, StatusEffect: { } effect }) DrawRecipeValue("Effect", effect.Name + " · " + StatusSummary(effect, whileCarried: true));
         else if (definition?.Gear is { } gear) ImGui.TextUnformatted(GearLabel(gear));
         if (selectedItem.Letter != null && ImGui.SmallButton("Read in Writing Log")) OpenWritingLog(item);
         ImGui.PopID();
@@ -157,14 +159,17 @@ public sealed partial class SeasonsPanel
             var recipe = JsonSerializer.Deserialize<CommandResult<Definition>>(response.Json, FoundationClient.Json)!.Result;
             // Binding the receipt must not redirect a new/different draft that
             // the player opened while the request was in flight.
-            if (definitionEditId == null && RecipeType == recipe.TypeId && definitionName.Trim() == recipe.Name && definitionDescription == recipe.Description
+            if (CraftingTypes.IsRewardItem(recipe.TypeId)) AcceptRewardItemSave(recipe, request, created: true);
+            else if (definitionEditId == null && RecipeType == recipe.TypeId && definitionName.Trim() == recipe.Name && definitionDescription == recipe.Description
                 && definitionMessage == recipe.Potion.UseMessage && definitionCost == recipe.Potion.CreationCost && definitionEnabled == recipe.Enabled)
             { definitionEditId = recipe.Id; definitionEditRevision = recipe.Revision; }
         }
-        if (request.Operation.Kind == CommandKind.EditRecipe)
+        if (request.Operation.Kind is CommandKind.EditRecipe or CommandKind.RetireRecipe)
         {
             var recipe = JsonSerializer.Deserialize<CommandResult<Definition>>(response.Json, FoundationClient.Json)!.Result;
-            if (definitionEditId == recipe.Id) definitionEditRevision = Math.Max(definitionEditRevision ?? 0, recipe.Revision);
+            if (CraftingTypes.IsRewardItem(recipe.TypeId)) AcceptRewardItemSave(recipe, request, created: false);
+            else if (request.Operation.Kind == CommandKind.EditRecipe && definitionEditId == recipe.Id)
+                definitionEditRevision = Math.Max(definitionEditRevision ?? 0, recipe.Revision);
         }
         if (request.Operation.Kind == CommandKind.EditWriting)
         {
@@ -198,6 +203,12 @@ public sealed partial class SeasonsPanel
             compact = Apply(compact); memberHoldings = Apply(memberHoldings);
             if (details?.Holding.Id == h.Id) details = h.Quantity == 0 ? null : details with { Holding = h };
             ApplyCharacterInventoryChange(h);
+            if (CraftingTypes.IsRewardItem(h.TypeId))
+            {
+                combatRefresh.Invalidate();
+                playSessionRefresh.Invalidate();
+                moodleRefresh.Invalidate();
+            }
             if (request.Operation.Kind is CommandKind.ChangeHolding or CommandKind.DeleteHolding or CommandKind.DiscardHolding or CommandKind.RemoveInventory)
             removeItemsConfirmed = false;
         }

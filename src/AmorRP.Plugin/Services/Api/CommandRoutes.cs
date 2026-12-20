@@ -163,7 +163,7 @@ internal static class CommandRoutes
         new("POST", "api/v2/seasons/{seasonId}/gathering/packages", new(CommandKind.GatherSupplies, CommandHandler.Gathering, RefreshTargets.Inventory)),
         new("POST", "api/v2/seasons/{seasonId}/inventory/{holdingId}/use-supplies", new(CommandKind.UseSupplies, CommandHandler.Gathering, RefreshTargets.Inventory)),
         new("PUT", "api/v2/seasons/{seasonId}/hunting", new(CommandKind.SaveHuntingSettings, CommandHandler.Gathering, RefreshTargets.None)),
-        new("POST", "api/v2/seasons/{seasonId}/hunting/runs", new(CommandKind.StartHunt, CommandHandler.Gathering, RefreshTargets.Inventory | RefreshTargets.Effects)),
+        new("POST", "api/v2/seasons/{seasonId}/hunting/runs", new(CommandKind.StartHunt, CommandHandler.Gathering, RefreshTargets.Season | RefreshTargets.Inventory | RefreshTargets.Effects)),
         new("POST", "api/v2/seasons/{seasonId}/inventory/rewards", new(CommandKind.GiveItemReward, CommandHandler.None, RefreshTargets.Inventory)),
         new("PUT", "api/v2/seasons/{seasonId}/permits/policy", new(CommandKind.EditPermitPolicy, CommandHandler.Permit, RefreshTargets.None)),
         new("POST", "api/v2/seasons/{seasonId}/permits/listings", new(CommandKind.NominatePermit, CommandHandler.Permit, RefreshTargets.None)),

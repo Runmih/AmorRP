@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AmorRP.Contracts.Inventory;
+using AmorRP.Core.Items;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -23,7 +24,8 @@ public sealed partial class InventoryService
             return $"Unlocked the {characterClass.Name} class.";
         }
         if (lesson?.RecipeId is { } recipeId && await db.Definitions.AnyAsync(definition =>
-                definition.CommunityId == season.Id && definition.Id == recipeId && definition.Private && !definition.Retired, ct))
+                definition.CommunityId == season.Id && definition.Id == recipeId && definition.Private && !definition.Retired
+                && !CraftingTypes.RewardItems.Contains(definition.TypeId), ct))
         {
             ApiFault.Require(!member.LearnedRecipeIds.Contains(recipeId), 409, "recipe_known", "You already know that recipe.");
             member.LearnedRecipeIds = [..member.LearnedRecipeIds, recipeId];
