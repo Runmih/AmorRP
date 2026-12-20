@@ -110,9 +110,10 @@ public sealed partial class SeasonsPanel
     {
         var count = rows.FirstOrDefault()?.Potions?.Count(item => item != null) ?? 0;
         var slot = PotionIconSize(layout.Width);
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var width = count == 0 ? ImGui.CalcTextSize("No potions equipped").X : slot * count + spacing * (count - 1);
-        var height = count == 0 ? ImGui.GetTextLineHeight() : slot;
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        var columns = PotionColumns(count);
+        var width = count == 0 ? ImGui.CalcTextSize("No potions equipped").X : slot * columns + spacing.X * (columns - 1);
+        var height = count > columns ? 2 * slot + spacing.Y : count == 0 ? ImGui.GetTextLineHeight() : slot;
         if (layout.ShowHeader)
         {
             width = Math.Max(width, ImGui.CalcTextSize("Potions").X);
@@ -120,6 +121,8 @@ public sealed partial class SeasonsPanel
         }
         return new((float)Math.Ceiling(width), (float)Math.Ceiling(height));
     }
+
+    private static int PotionColumns(int count) => Math.Min(5, count);
 
     public void DrawPotionHud(CombatSheet[] rows)
     {
@@ -135,14 +138,15 @@ public sealed partial class SeasonsPanel
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var visible = hudIconSize.HasValue ? slots.Count(item => item != null) : slots.Length;
         if (visible == 0) return;
-        var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (visible - 1)) / visible;
+        var columns = PotionColumns(visible);
+        var widthPerSlot = (ImGui.GetContentRegionAvail().X - spacing * (columns - 1)) / columns;
         var cell = Math.Clamp(widthPerSlot, 1, hudIconSize ?? ImGui.GetFrameHeight() * 1.65f);
         var drawn = 0;
         for (var index = 0; index < slots.Length; index++)
         {
             var item = slots[index];
             if (hudIconSize.HasValue && item == null) continue;
-            StartTradeCell(drawn++, visible);
+            StartTradeCell(drawn++, columns);
             ImGui.PushID(index);
             var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonReadOnly;
             ImGui.BeginDisabled(!editLoadout && !canConsume);

@@ -59,7 +59,8 @@ public sealed partial class AmorDbContext
                     $"cardinality(\"EquippedPotionIds\") = {AmorRP.Contracts.Combat.CombatEquip.MaximumPotionSlots}");
                 checks.HasCheckConstraint("ck_combat_points_and_potions", "\"BonusPoints\" BETWEEN 0 AND 60 AND \"ResetPurchases\" >= \"ResetPotions\" AND \"ResetPotions\" >= 0");
             });
-            e.Property(x => x.EquippedPotionIds).HasDefaultValueSql("ARRAY[NULL, NULL, NULL]::uuid[]");
+            e.Property(x => x.EquippedPotionIds).HasDefaultValueSql(
+                $"array_fill(NULL::uuid, ARRAY[{AmorRP.Contracts.Combat.CombatEquip.MaximumPotionSlots}])");
             e.Property(x => x.PermanentScores).HasDefaultValueSql("ARRAY[0, 0, 0, 0, 0, 0]");
             e.Property(x => x.AppliedUpgrades).HasDefaultValueSql("ARRAY[]::uuid[]");
             e.Property(x => x.LearnedSkills).HasDefaultValueSql("ARRAY[]::uuid[]");

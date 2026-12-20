@@ -53,6 +53,27 @@ concurrent create/use, duplicate consumption, trading reservations, reset bounda
 full bonuses above the base weekly maximum, crafting a recipe above that maximum,
 bonus expiry, old snapshots and no budget refill through identity/group changes.
 
+### Staged hunting
+
+Keep hunts instant. Players pick a named risk option with an injury percentage
+and the Gathering and Hunting point cost. Season Management defines a weighted
+reward pool and an injury pool for each stage. Reward and injury pool contents
+stay in Season Management.
+
+Each reached stage awards exactly one item from its reward pool before rolling
+for injury. An injury ends the hunt and applies its outcome. The character keeps
+every item won during the hunt.
+
+- Risk 1 awards one item from Reward Pool 1, rolls against Injury Pool 1, and ends.
+- Risk 2 starts the same way. An injury at stage 1 ends the hunt with one item.
+  Otherwise the player gets one item from Reward Pool 2, rolls against Injury
+  Pool 2, and ends with both items.
+
+The player sees the overall chance of injury anywhere on the selected route and
+pays the configured total cost for that route upfront. Hunting Risk effects
+adjust each stage's injury chance in percentage points. Existing hunts with
+one reward pool become one-stage routes with their saved weights, cost and injury.
+
 ## S08 — Classes and reset potion
 
 Season owners configure available classes, their gameplay grants and class-slot

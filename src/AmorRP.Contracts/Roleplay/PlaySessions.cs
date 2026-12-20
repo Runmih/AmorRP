@@ -6,6 +6,11 @@ namespace AmorRP.Contracts.Roleplay;
 
 public sealed record PlaySessionInvite(Guid Id, string Title, string Host);
 public sealed record PlaySessionListing(Guid Id, string Title, bool Hosted);
+public sealed record PlaySessionDistance(Guid CharacterId, float Distance);
+public sealed record PlaySessionPresence(Guid SessionId, PlaySessionDistance[] Nearby)
+{
+    public const int MaximumParticipants = 24;
+}
 public sealed record PlaySessionPlayer(Guid Id, string Name, string WorldId, bool Online, bool Invited,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CharacterVitals? Vitals = null);
 public sealed record PlaySessionCell(int Index, int Color, string Text);
@@ -40,7 +45,8 @@ public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int Bo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionNotes? PrivateHostNotes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SkillLibraryVersion = null,
     CombatSkill[]? Skills = null, CombatAttackProfile? Attack = null, bool CanAct = false, int? Rows = null,
-    int AbilityPoints = CharacterVitals.DefaultAbilityPoints)
+    int AbilityPoints = CharacterVitals.DefaultAbilityPoints,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ProximityEnabled = false)
 {
     [JsonIgnore] public PlaySessionBoardLayout Layout => new(GridSize, CellSize, Rows ?? GridSize);
 }

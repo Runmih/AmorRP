@@ -28,6 +28,7 @@ public sealed partial class SeasonsPanel
     private int boardIndex, boardDraftVersion;
     private Guid? boardDraftRoom;
     private string playSessionError = "";
+    public Func<PlaySessionView, AmorRP.Contracts.Auth.Character, PlaySessionPresence?>? ObserveSessionProximity { private get; set; }
     private Guid? layoutDraftRoom;
     private PlaySessionBoardLayout? layoutSaved, layoutDraft;
     private PlaySessionBoardLayout? boardDraftLayout;
@@ -60,7 +61,11 @@ public sealed partial class SeasonsPanel
         }
         SaveSessionNotes(now);
         var endpoint = PlaySessionPath + "/presence";
-        playSessionRefresh.Start(now, dataGeneration, requests.Token, ct => client.PostPresenceAsync<PlaySessionState>(uri, endpoint, actor.AccessToken, ct));
+        playSessionRefresh.Start(now, dataGeneration, requests.Token, ct =>
+        {
+            var sample = playSession.Current is { ProximityEnabled: true } room ? ObserveSessionProximity?.Invoke(room, actor.Character) : null;
+            return client.PostPresenceAsync<PlaySessionState>(uri, endpoint, actor.AccessToken, ct, sample);
+        });
     }
 
     private void ChangePlaySession(PlaySessionEdit change, string activity)

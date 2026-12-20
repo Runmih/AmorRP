@@ -30,12 +30,13 @@ public sealed partial class SeasonsPanel
         recipeDiscipline = discipline;
         NewRecipe();
     }
-    private bool definitionEnabled = true, definitionPrivate;
+    private bool definitionEnabled = true, definitionPrivate, definitionGroupOnly;
     private Guid? definitionEditId, definitionGroup;
     private int? definitionEditRevision;
     private void SelectRecipe(Definition recipe)
     {
         definitionGroup = recipe.GroupId;
+        definitionGroupOnly = recipe.GroupId.HasValue;
         definitionPrivate = recipe.Private;
         pinnedRecipeStatus = recipe.StatusEffect;
         recipeStatus = pinnedRecipeStatus?.Reference();
@@ -48,7 +49,7 @@ public sealed partial class SeasonsPanel
         definitionCategory = Math.Max(0, Array.FindIndex(categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray(), x => x.Id == recipe.CategoryId));
     }
     private void NewRecipe()
-    { definitionPrivate = false; recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
+    { definitionPrivate = definitionGroupOnly = false; recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
     private string RecipeAccessLabel(Guid? groupId, bool privateRecipe = false) => privateRecipe ? "Private" : groupId is { } id
         ? communityGroups.FirstOrDefault(group => group.Id == id)?.Name ?? "Group"
         : "Global";
@@ -201,7 +202,8 @@ public sealed partial class SeasonsPanel
         var stale = editing != null && editing.Revision != definitionEditRevision;
         if (stale) { Wrapped("This recipe changed on the server. Reload it before saving a new revision."); if (ImGui.Button("Reload saved recipe")) SelectRecipe(editing!); }
         if (editing?.Retired == true) Wrapped("This recipe is retired. Its existing copies still work. Select New recipe to define another.");
-        ImGui.BeginDisabled(choices.Length == 0 || nameError != null || descriptionError != null || messageError != null || !costValid || (RecipeType == CraftingTypes.Tome && recipeLesson == null) || stale || editing?.Retired == true);
+        ImGui.BeginDisabled(choices.Length == 0 || nameError != null || descriptionError != null || messageError != null || !costValid
+            || definitionGroupOnly && !definitionGroup.HasValue || RecipeType == CraftingTypes.Tome && recipeLesson == null || stale || editing?.Retired == true);
         if (ActionButton(definitionEditId == null ? "Define recipe" : "Save recipe revision"))
         {
             var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,

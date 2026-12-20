@@ -28,11 +28,12 @@ public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Moveme
 {
     public const int DefaultAbilityPoints = 10;
 }
-public sealed record ActiveCombatEffect(string Name, string Kind, int Amount, string? Ability, DateTimeOffset ExpiresAt);
+public sealed record ActiveCombatEffect(string Name, string Kind, int Amount, string? Ability, DateTimeOffset ExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Proximity = false);
 public sealed record CombatAllocation(int Version, int[] Points);
 public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 {
-    public const int MaximumPotionSlots = 3;
+    public const int MaximumPotionSlots = 10;
     public static string PotionSlot(int index) => "potion" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 public sealed record CombatAttack(Guid TargetId, string Destination = "",

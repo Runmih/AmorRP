@@ -12,15 +12,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Roleplay;
 
-public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time, CombatService combat)
+public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands,
+    TimeProvider time, CombatService combat, SessionProximity proximity)
 {
-    private const int PlayerLimit = 24;
+    private const int PlayerLimit = PlaySessionPresence.MaximumParticipants;
     private const int RollLimit = 100;
     private static readonly TimeSpan OfflineAfter = TimeSpan.FromSeconds(30);
 
     public static void Map(WebApplication app)
     {
-        app.MapPost("/api/v2/seasons/{seasonId}/play-session/presence", (HttpContext h, Guid seasonId, PlaySessionService service, CancellationToken ct) => service.Presence(h, seasonId, ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/play-session/presence", (HttpContext h, Guid seasonId, PlaySessionPresence? body,
+            PlaySessionService service, CancellationToken ct) => service.Presence(h, seasonId, body, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/play-session/commands", (HttpContext h, Guid seasonId, PlaySessionEdit body, PlaySessionService service, CancellationToken ct) => service.Edit(h, seasonId, body, ct));
     }
 
@@ -40,7 +42,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             room.HostId = online.FirstOrDefault()?.CharacterId;
     }
 
-    private async Task<IResult> Presence(HttpContext h, Guid seasonId, CancellationToken ct)
+    private async Task<IResult> Presence(HttpContext h, Guid seasonId, PlaySessionPresence? body, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
@@ -60,6 +62,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .ToDictionaryAsync(room => room.Id, ct);
         var players = await db.PlaySessionPlayers.Where(row => row.SeasonId == seasonId && ids.Contains(row.SessionId)).ToArrayAsync(ct);
         var rosters = players.ToLookup(row => row.SessionId);
+        var proximityEnabled = active != null && await proximity.EnabledAsync(seasonId, ct);
+        proximity.Observe(seasonId, actor, active?.SessionId, proximityEnabled ? body : null, players);
         PlaySessionView? view = null;
         var listings = new List<PlaySessionListing>(seats.Length);
         foreach (var seat in seats)
@@ -107,7 +111,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             ReadFigurines(room).Select(figure => figure with { Effects = null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
             host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
-            libraryVersion, skills, attack, canAct, room.GridRows, ap);
+            libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct));
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)

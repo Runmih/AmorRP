@@ -355,6 +355,12 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       description: Repeatable presence renewal. This call does not create a command receipt.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaySessionPresence'
   /api/v2/seasons/{seasonId}/play-session/commands:
     post:
       operationId: editPlaySession
@@ -11537,7 +11543,7 @@ paths:
       operationId: readHunting
       tags:
       - Season Gameplay
-      summary: Read hunting risk and cost
+      summary: Read available routes, point costs, and overall injury chances
       security:
       - Session: []
       parameters:
@@ -11566,7 +11572,7 @@ paths:
       operationId: editHunting
       tags:
       - Season Gameplay
-      summary: Configure hunting rewards and injuries
+      summary: Configure hunting stages and their weighted reward and injury pools
       security:
       - Session: []
       parameters:
@@ -11791,27 +11797,75 @@ components:
         definitionId:
           type: string
           format: uuid
-        quantity:
-          type: integer
         weight:
           type: integer
+          minimum: 1
+          maximum: 10000
+    HuntingInjury:
+      type: object
+      properties:
+        hpLoss:
+          type: integer
+          minimum: 0
+          maximum: 999
+        weight:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        effects:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/StatusEffectReference'
+    HuntingStage:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 40
+        cost:
+          type: integer
+          minimum: 1
+          description: Total upfront cost of the route ending at this stage.
+        injuryChance:
+          type: integer
+          minimum: 0
+          maximum: 100
+        rewards:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Award one item from this pool before checking for injury.
+          items:
+            $ref: '#/components/schemas/HuntingReward'
+        injuries:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HuntingInjury'
     HuntingPolicy:
       type: object
       properties:
-        risk:
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/HuntingStage'
+    HuntingRoute:
+      type: object
+      properties:
+        stageCount:
           type: integer
+          minimum: 1
+          maximum: 2
+        name:
+          type: string
         cost:
           type: integer
-        failureDamage:
-          type: integer
-        failureEffects:
-          type: array
-          items:
-            $ref: '#/components/schemas/StatusEffectReference'
-        rewards:
-          type: array
-          items:
-            $ref: '#/components/schemas/HuntingReward'
+        injuryChance:
+          type: number
+          description: Overall percentage chance of an injury on the selected route.
     HuntingSettings:
       type: object
       properties:
@@ -11819,10 +11873,10 @@ components:
           type: integer
         policy:
           $ref: '#/components/schemas/HuntingPolicy'
-        effectiveRisk:
-          type: integer
-        cost:
-          type: integer
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/HuntingRoute'
     HuntingSettingsEdit:
       type: object
       properties:
@@ -11835,17 +11889,37 @@ components:
       properties:
         expectedVersion:
           type: integer
+        stageCount:
+          type: integer
+          minimum: 1
+          maximum: 2
     HuntOutcome:
       type: object
       properties:
-        success:
-          type: boolean
+        rewards:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: object
+            properties:
+              definitionId:
+                type: string
+                format: uuid
+              name:
+                type: string
         reward:
-          $ref: '#/components/schemas/Holding'
+          allOf:
+          - $ref: '#/components/schemas/Holding'
+          deprecated: true
+          description: Present on historical hunt receipts.
         quota:
           $ref: '#/components/schemas/Quota'
         hpLost:
           type: integer
+        injuredAtStage:
+          type: integer
+          nullable: true
         effects:
           type: array
           items:
@@ -12262,6 +12336,9 @@ components:
           type: integer
           minimum: 20
           maximum: 80
+        proximityEnabled:
+          type: boolean
+          default: false
       required:
       - gridSize
       - cellSize
@@ -12274,6 +12351,27 @@ components:
       - players
       - cells
       - rolls
+    PlaySessionPresence:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        nearby:
+          type: array
+          maxItems: 24
+          description: Short-lived observations of visible participants in the selected room.
+          items:
+            type: object
+            properties:
+              characterId:
+                type: string
+                format: uuid
+              distance:
+                type: number
+                minimum: 0
+                maximum: 30
+      required: [sessionId, nearby]
     PlaySessionState:
       type: object
       properties:
@@ -12386,6 +12484,30 @@ components:
           type: boolean
           default: false
           description: Allow fixed recovery to exceed the player's normal maximum. Weekly resource overflow resets with its allowance.
+        proximity:
+          type: object
+          nullable: true
+          description: Passive modifier for nearby participants in the same selected session. Choose one group or class as the source.
+          properties:
+            mode:
+              type: string
+              enum: [pack, aura]
+            groupId:
+              type: string
+              format: uuid
+              nullable: true
+            classId:
+              type: string
+              format: uuid
+              nullable: true
+            radius:
+              type: integer
+              minimum: 1
+              maximum: 30
+            maximumStacks:
+              type: integer
+              minimum: 1
+              maximum: 10
       required:
       - id
       - revision
@@ -12848,6 +12970,13 @@ components:
           - potion1
           - potion2
           - potion3
+          - potion4
+          - potion5
+          - potion6
+          - potion7
+          - potion8
+          - potion9
+          - potion10
         holdingId:
           type: string
           format: uuid
@@ -13492,7 +13621,7 @@ components:
         potionSlots:
           type: integer
           minimum: 0
-          maximum: 3
+          maximum: 10
           default: 0
         weaponProficiencies:
           type: array

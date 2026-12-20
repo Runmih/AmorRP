@@ -52,7 +52,7 @@ public sealed partial class FoundationTests
         using (var locked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "potion1", potion.Id)))
         using (var response = await client.SendAsync(locked, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var trainee = new SeasonClass(Guid.NewGuid(), "Trainee", "", [], PotionSlots: 1);
-        var medic = new SeasonClass(Guid.NewGuid(), "Medic", "", [], PotionSlots: 2);
+        var medic = new SeasonClass(Guid.NewGuid(), "Medic", "", [], PotionSlots: 10);
         var settings = new ClassPolicy(2, 1000, [trainee, medic]);
         var policyPath = root + "/classes/policy";
         using (var invalid = Request(HttpMethod.Put, policyPath,
@@ -62,31 +62,31 @@ public sealed partial class FoundationTests
         await Command<ClassSelection>(client, HttpMethod.Put, root + "/classes/selection",
             new ClassSelectionEdit(policy.PolicyVersion, policy.SelectionVersion, [trainee.Id, medic.Id], 0));
         sheet = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
-        Assert.Equal(2, sheet.Potions!.Length);
-        using (var locked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "potion3", potion.Id)))
-        using (var response = await client.SendAsync(locked, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(10, sheet.Potions!.Length);
+        using (var locked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "potion11", potion.Id)))
+        using (var response = await client.SendAsync(locked, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
 
         sheet = await Equip("potion1", potion);
         Assert.Equal(potion.Id, sheet.Potions![0]!.Id);
-        sheet = await Equip("potion2", potion);
+        sheet = await Equip("potion10", potion);
         Assert.Null(sheet.Potions![0]);
-        Assert.Equal(potion.Id, sheet.Potions[1]!.Id);
+        Assert.Equal(potion.Id, sheet.Potions[9]!.Id);
         var usePath = root + $"/inventory/{potion.Id}/use";
         using (var stale = Request(HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 0)))
         using (var response = await client.SendAsync(stale, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        var used = await Command<ConsumptionResult>(client, HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 1));
+        var used = await Command<ConsumptionResult>(client, HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 9));
         Assert.Equal(1, used.Holding.Available);
         var persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
-        Assert.Equal(1, persisted.Potions![1]!.Available);
+        Assert.Equal(1, persisted.Potions![9]!.Available);
         policy = await Command<ClassSelection>(client, HttpMethod.Put, policyPath,
             new ClassPolicyEdit(policy.PolicyVersion, settings with { Classes = [trainee, medic with { PotionSlots = 0 }] }));
         persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
         Assert.Null(Assert.Single(persisted.Potions!));
-        using (var removed = Request(HttpMethod.Post, usePath, new ConsumptionRequest(used.Holding.Version, false, "", 1)))
+        using (var removed = Request(HttpMethod.Post, usePath, new ConsumptionRequest(used.Holding.Version, false, "", 9)))
         using (var response = await client.SendAsync(removed, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await Command<ClassSelection>(client, HttpMethod.Put, policyPath, new ClassPolicyEdit(policy.PolicyVersion, settings));
         persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
-        Assert.Equal(2, persisted.Potions!.Length);
+        Assert.Equal(10, persisted.Potions!.Length);
         Assert.All(persisted.Potions, Assert.Null);
         Assert.Equal(1, (await CurrentHolding(client, season, potion.Id)).Available);
     }

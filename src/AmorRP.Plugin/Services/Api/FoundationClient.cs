@@ -32,10 +32,11 @@ public sealed class FoundationClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, path));
         request.Headers.Authorization = new("Bearer", token); return await SendAsync<T>(request, ct);
     }
-    public async Task<T> PostPresenceAsync<T>(Uri origin, string path, string token, CancellationToken ct)
+    public async Task<T> PostPresenceAsync<T>(Uri origin, string path, string token, CancellationToken ct, object? body = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, path));
         request.Headers.Authorization = new("Bearer", token);
+        if (body != null) request.Content = JsonContent.Create(body, options: Json);
         return await SendAsync<T>(request, ct);
     }
 

@@ -40,6 +40,7 @@ public sealed class MainWindow : Window, IDisposable
     }
 
     public MoodleAdapter Moodles { set => communities.Moodles = value; }
+    public SessionProximityReader SessionProximity { set => communities.ObserveSessionProximity = value.Read; }
     public void Tick() { communities.EnsureScope(ProductServer.Origin); communities.Tick(); }
     public void SaveUnfocusedBadgeDesigns() => communities.SaveUnfocusedBadgeDesigns();
     public void RefreshData() => communities.RefreshData();

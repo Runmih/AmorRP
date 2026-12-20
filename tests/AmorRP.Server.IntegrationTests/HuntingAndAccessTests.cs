@@ -16,39 +16,53 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
-    public async Task Hunts_charge_once_and_either_award_an_item_or_apply_configured_injuries()
+    public async Task Staged_hunts_keep_rewards_on_injury_and_charge_once()
     {
         var ct = TestContext.Current.CancellationToken;
         using var f = Factory(); await Migrate(f);
         using var gm = f.CreateClient(); var id = (await Login(gm, "74100")).Character.Id; var season = await Create(gm);
         var root = $"/api/v2/seasons/{season.Id}";
-        await ChangeCraftingLimits(gm, season, id, new(Gathering: 4));
+        await ChangeCraftingLimits(gm, season, id, new(Gathering: 8));
         var recipe = await Recipe(gm, season);
         var status = new StatusEffect(Guid.NewGuid(), 0, "Sprain", 300, "hunting-risk", 20, null, null);
         status = await Command<StatusEffect>(gm, HttpMethod.Put, root + "/status-effects/" + status.Id, status);
-        var policy = new HuntingPolicy(100, 1, 3, [status.Reference()], [new(recipe.Id, 2, 5)]);
+        var firstStage = new HuntingStage("Meadow", 1, 100, [new(recipe.Id, 5)], [new(3, [status.Reference()], 1)]);
+        var secondStage = new HuntingStage("Deep woods", 2, 100, [new(recipe.Id, 1)], [new(2, [], 1)]);
+        var policy = new HuntingPolicy([firstStage, secondStage]);
         var saved = await Command<HuntingSettings>(gm, HttpMethod.Put, root + "/hunting", new HuntingSettingsEdit(0, policy));
         var key = Guid.CreateVersion7(clock.GetUtcNow());
         for (var i = 0; i < 2; i++)
         {
-            using var hunt = Request(HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version), key);
+            using var hunt = Request(HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version, 2), key);
             using var result = await gm.SendAsync(hunt, ct);
             Assert.Equal(HttpStatusCode.OK, result.StatusCode);
             var outcome = (await result.Content.ReadFromJsonAsync<CommandResult<HuntOutcome>>(ct))!.Result;
-            Assert.False(outcome.Success);
+            Assert.Equal(1, outcome.InjuredAtStage);
+            Assert.Equal(recipe.Id, Assert.Single(outcome.Rewards).DefinitionId);
             Assert.Equal(3, outcome.HpLost);
             Assert.Equal(new[] { "Sprain" }, outcome.Effects);
-            Assert.Equal(3, outcome.Quota.Remaining);
+            Assert.Equal(6, outcome.Quota.Remaining);
         }
         saved = await Command<HuntingSettings>(gm, HttpMethod.Put, root + "/hunting",
-            new HuntingSettingsEdit(saved.Version, policy with { Risk = 0 }));
-        Assert.Equal(20, saved.EffectiveRisk);
+            new HuntingSettingsEdit(saved.Version, new([firstStage with { InjuryChance = 0 }, secondStage with { InjuryChance = 30 }])));
+        Assert.Equal(20m, saved.Routes[0].InjuryChance);
+        Assert.Equal(60m, saved.Routes[1].InjuryChance);
         clock.UtcNow = clock.UtcNow.AddMinutes(6);
-        var success = await Command<HuntOutcome>(gm, HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version));
-        Assert.True(success.Success);
-        Assert.Equal(2, success.Reward!.Quantity);
-        Assert.Equal(recipe.Id, success.Reward.DefinitionId);
-        Assert.Equal(2, success.Quota.Remaining);
+        var shortHunt = await Command<HuntOutcome>(gm, HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version, 1));
+        Assert.Null(shortHunt.InjuredAtStage);
+        Assert.Single(shortHunt.Rewards);
+        Assert.Equal(5, shortHunt.Quota.Remaining);
+
+        saved = await Command<HuntingSettings>(gm, HttpMethod.Put, root + "/hunting",
+            new HuntingSettingsEdit(saved.Version, new([firstStage with { InjuryChance = 0 }, secondStage])));
+        var longHunt = await Command<HuntOutcome>(gm, HttpMethod.Post, root + "/hunting/runs", new HuntStart(saved.Version, 2));
+        Assert.Equal(2, longHunt.InjuredAtStage);
+        Assert.Equal(2, longHunt.HpLost);
+        Assert.Equal(2, longHunt.Rewards.Length);
+        Assert.All(longHunt.Rewards, reward => Assert.Equal(recipe.Id, reward.DefinitionId));
+        Assert.Equal(3, longHunt.Quota.Remaining);
+        var holdings = (await gm.GetFromJsonAsync<HoldingPage>(root + "/inventory", ct))!;
+        Assert.Equal(4, Assert.Single(holdings.Items, item => item.DefinitionId == recipe.Id).Quantity);
     }
 
     [Fact]

@@ -70,6 +70,7 @@ public sealed class Plugin : IDalamudPlugin
         if (configuration.Version < 4) { configuration.Version = 4; pluginInterface.SavePluginConfig(configuration); }
         mainWindow = new MainWindow(playerState, party, configuration, () => pluginInterface.SavePluginConfig(configuration), textures, pluginInterface.UiBuilder.FontAtlas, targets);
         mainWindow.Moodles = new MoodleAdapter(pluginInterface, objects);
+        mainWindow.SessionProximity = new SessionProximityReader(objects);
         mainWindow.CheckForPluginUpdates = CheckForUpdates;
         hub = new(() => InterfaceSettings, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints,
             () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation);

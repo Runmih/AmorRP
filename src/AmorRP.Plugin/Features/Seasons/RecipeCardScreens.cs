@@ -49,31 +49,28 @@ public sealed partial class SeasonsPanel
     private void DrawRecipeAccessField(bool existingDraft)
     {
         var groups = communityGroups.Where(group => group.IsMember).ToArray();
-        var label = RecipeAccessLabel(definitionGroup, definitionPrivate);
-        if (existingDraft && !Owner)
-        {
-            DrawRecipeValue("Recipe access", label);
-            return;
-        }
+        var locked = existingDraft && !Owner;
         FieldLabel("Recipe access");
-        if (!ImGui.BeginCombo("##RecipeGroup", label)) return;
-        if (ImGui.Selectable("Global", definitionGroup == null && !definitionPrivate))
+        var access = definitionPrivate ? 2 : definitionGroupOnly ? 1 : 0;
+        ImGui.BeginDisabled(locked);
+        if (ImGui.Combo("##RecipeGroup", ref access, ["Global", "Group only", "Private · Tome unlock"], Owner || definitionPrivate ? 3 : 2))
         {
             definitionGroup = null;
-            definitionPrivate = false;
+            definitionGroupOnly = access == 1;
+            definitionPrivate = access == 2;
         }
-        if (Owner && ImGui.Selectable("Private · Tome unlock", definitionPrivate))
+        FieldLabel("Group");
+        ImGui.BeginDisabled(!definitionGroupOnly);
+        var groupLabel = definitionGroup.HasValue ? RecipeAccessLabel(definitionGroup) : definitionGroupOnly ? "Choose a group" : "—";
+        if (ImGui.BeginCombo("##RecipeAccessGroup", groupLabel))
         {
-            definitionGroup = null;
-            definitionPrivate = true;
+            foreach (var group in groups.OrderBy(group => group.Name, StringComparer.OrdinalIgnoreCase))
+                if (ImGui.Selectable(group.Name.Replace("##", "# #") + "###" + group.Id, definitionGroup == group.Id))
+                    definitionGroup = group.Id;
+            ImGui.EndCombo();
         }
-        foreach (var group in groups)
-            if (ImGui.Selectable(group.Name.Replace("##", "# #") + "###" + group.Id, definitionGroup == group.Id))
-            {
-                definitionGroup = group.Id;
-                definitionPrivate = false;
-            }
-        ImGui.EndCombo();
+        ImGui.EndDisabled();
+        ImGui.EndDisabled();
     }
 
     private static void DrawRecipeNote(string? error, string hint = "")

@@ -65,6 +65,21 @@ encounters, and Mana remain future work.
 4. Continue 1.0 readiness work on account moderation, data export and deletion,
    and backup restore testing.
 
+## 0.25 gameplay update
+
+- **Potion slots.** Raise the class-granted maximum from 3 to 10. The potion HUD
+  uses one row for up to five slots and two rows from six through ten.
+- **Recipe access.** Use the class editor's access pattern in every recipe
+  crafting tab. Keep the group picker in the same place for every access type and
+  enable it only for Group access.
+- **Proximity effects.** Pack buffs scale with nearby class or group members.
+  Aura effects apply to participants near an eligible source. Both players use
+  the same selected Session and must observe each other in game.
+
+[Staged hunting](gameplay.md#staged-hunting) awards an item before each injury roll.
+In-game acceptance includes potion HUD wrapping, nearby-player detection and
+live transitions in and out of effect range.
+
 ## Expansion dependencies
 
 | ID | Work | Requires | Completion evidence |

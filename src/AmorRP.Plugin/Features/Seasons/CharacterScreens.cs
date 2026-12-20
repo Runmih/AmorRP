@@ -106,6 +106,7 @@ public sealed partial class SeasonsPanel
         if (wide) ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch, .6f);
         ImGui.TableNextColumn();
         var summaryHeight = frame * (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 25 ? 16.5f : 22f);
+        if (combatSheet?.Potions is { Length: > 5 }) summaryHeight += ImGui.GetFrameHeight() * 1.65f + ImGui.GetStyle().ItemSpacing.Y;
         BeginCharacterPanel("CharacterEquipment", summaryHeight);
         DrawCharacterSummary();
         EndCharacterPanel();

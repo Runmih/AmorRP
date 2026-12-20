@@ -4,6 +4,7 @@ using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AmorRP.Server.Features.Moodles;
 
 public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time,
-    AmorRP.Server.Features.Combat.CharacterProgression progression)
+    AmorRP.Server.Features.Combat.CharacterProgression progression, SessionProximity proximity)
 {
     public static void Map(WebApplication app)
     {
@@ -50,6 +51,11 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(id != Guid.Empty && id == body.Id && PlainText.Error(body.Name, 80) == null &&
             ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
+        if (body.Proximity is { } rule)
+            ApiFault.Require(rule.GroupId is { } groupId
+                    ? await db.Groups.AnyAsync(group => group.Id == groupId && group.CommunityId == seasonId && !group.Deleted, ct)
+                    : SeasonClassService.Classes(season).Any(entry => entry.Id == rule.ClassId),
+                422, "invalid_proximity_source", "Choose an existing group or class from this season.");
         if (body.Dispel?.EffectId is { } target)
             ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
                 && Decode(saved.EffectJson) is { DurationSeconds: > 0 }, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
@@ -95,6 +101,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         var op = commands.New(http, scope, null, actor, seasonId, test ? "status_effect.test" : "status_effect.delete");
         if (test)
         {
+            ApiFault.Require(effect.Proximity == null, 422, "proximity_requires_session", "Test a proximity effect with nearby participants in a shared Session.");
             ApiFault.Require(season.SeasonState == "active", 409, "status_effect_test_inactive", "Select the active season to test the effect.");
             var applied = await ApplyAsync(seasonId, actor, effect, ct);
             RequireApplied(applied.Applied);
@@ -118,6 +125,14 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     private static bool ValidEffect(StatusEffect effect)
     {
+        if (effect.Proximity is { } rule)
+            return (rule.Mode is "pack" or "aura") && (rule.GroupId.HasValue != rule.ClassId.HasValue)
+                && rule.Radius is >= 1 and <= StatusProximity.MaximumRadius
+                && rule.MaximumStacks is >= 1 and <= StatusProximity.StackLimit
+                && (rule.Mode == "pack" || rule.MaximumStacks == 1)
+                && effect.DurationSeconds == 0 && effect.Moodle == null && effect.Resource == null
+                && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null
+                && effect.Modifier is "ac" or "attack" or "check" or "hunting-risk" && ValidModifier(effect);
         if (effect.Modifier is "upgrade" or "recover")
             return effect.DurationSeconds == 0 && effect.Moodle == null && effect.Dispel == null && effect.Ability == null
                 && (effect.RestoreFull ? effect.Modifier == "recover" && effect.Amount == 0 : effect.Amount is >= 1 and <= ProgressionRules.MaximumUpgradeAmount)
@@ -151,7 +166,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             .Where(row => row.CommunityId == season && row.Id == reference.Id && row.Revision == reference.Revision)
             .Select(row => row.EffectJson).SingleOrDefaultAsync(ct);
         ApiFault.Require(json != null, 422, "unknown_status_effect", "Choose a saved status effect from this season.");
-        return Decode(json);
+        var effect = Decode(json);
+        ApiFault.Require(effect?.Proximity == null, 422, "invalid_direct_effect", "Proximity effects activate in Sessions.");
+        return effect;
     }
 
     internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
@@ -198,8 +215,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         var now = time.GetUtcNow();
         var rows = await db.StatusGrants.AsNoTracking().Where(row => row.CommunityId == season
             && row.CharacterId == character && row.ExpiresAt > now).Select(row => new { row.EffectJson, row.ExpiresAt }).ToArrayAsync(ct);
-        return rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0)
-            .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt)).ToArray();
+        var timed = rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0)
+            .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt));
+        return [.. timed, .. await proximity.EffectsAsync(season, character, ct)];
     }
 
     internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null) =>

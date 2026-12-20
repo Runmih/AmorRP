@@ -155,7 +155,7 @@ public sealed partial class SeasonsPanel
         foreach (var effect in active)
         {
             var left = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds)));
-            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {left:g}");
+            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {(effect.Proximity ? "Nearby" : left.ToString("g"))}");
         }
         ImGui.EndTooltip();
     }

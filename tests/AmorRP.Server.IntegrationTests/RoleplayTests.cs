@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
+using AmorRP.Contracts.Groups;
+using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Combat;
@@ -16,6 +18,62 @@ namespace AmorRP.Server.IntegrationTests;
 
 public sealed partial class FoundationTests
 {
+    [Fact]
+    public async Task Proximity_effects_require_matching_session_reports_and_refresh_as_players_move()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        using var ally = factory.CreateClient();
+        using var secondAlly = factory.CreateClient();
+        var hostId = (await Login(host, "65531")).Character.Id;
+        var allyId = (await Login(ally, "65532")).Character.Id;
+        var secondId = (await Login(secondAlly, "65533")).Character.Id;
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var group = await Command<AmorRP.Contracts.Groups.Group>(host, HttpMethod.Post, root + "/groups", new GroupWrite("Pack", ""));
+        await Command<Receipt>(ally, HttpMethod.Post, root + $"/groups/{group.Id}/join", new GroupJoin());
+        await Command<Receipt>(secondAlly, HttpMethod.Post, root + $"/groups/{group.Id}/join", new GroupJoin());
+        var pack = new StatusEffect(Guid.NewGuid(), 0, "Pack strength", 0, "check", 2, "STR", null,
+            Proximity: new("pack", group.Id, null, 5, 2));
+        await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + pack.Id, pack);
+        var aura = new StatusEffect(Guid.NewGuid(), 0, "Miasma", 0, "check", -1, "CON", null,
+            Proximity: new("aura", group.Id, null, 5, 1));
+        await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + aura.Id, aura);
+
+        Task<Guid> Edit(HttpClient client, PlaySessionEdit change) =>
+            Command<Guid>(client, HttpMethod.Post, root + "/play-session/commands", change);
+        var room = await Edit(host, new("start", Title: "Auras"));
+        await Edit(host, new("invite", room, allyId));
+        await Edit(host, new("invite", room, secondId));
+        await Edit(ally, new("accept", room));
+        await Edit(secondAlly, new("accept", room));
+        async Task Observe(HttpClient client, Guid sessionId, params PlaySessionDistance[] distances)
+        {
+            using var response = await client.PostAsJsonAsync(root + "/play-session/presence", new PlaySessionPresence(sessionId, distances), ct);
+            response.EnsureSuccessStatusCode();
+            Assert.True((await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!.ProximityEnabled);
+        }
+        Task<CombatRoll> Check(string ability) => Command<CombatRoll>(host, HttpMethod.Post, root + "/combat/checks", new CombatCheck(ability));
+
+        await Observe(host, room, new(allyId, 2), new(secondId, 4));
+        Assert.Equal(0, (await Check("STR")).StatusModifier);
+        await Observe(ally, room, new PlaySessionDistance(hostId, 3));
+        Assert.Equal(2, (await Check("STR")).StatusModifier);
+        Assert.Equal(-1, (await Check("CON")).StatusModifier);
+        await Observe(secondAlly, Guid.NewGuid(), new PlaySessionDistance(hostId, 4));
+        Assert.Equal(2, (await Check("STR")).StatusModifier);
+        await Observe(secondAlly, room, new PlaySessionDistance(hostId, 4));
+        Assert.Equal(4, (await Check("STR")).StatusModifier);
+        Assert.Equal(-1, (await Check("CON")).StatusModifier);
+        await Observe(ally, room, new PlaySessionDistance(hostId, 8));
+        Assert.Equal(2, (await Check("STR")).StatusModifier);
+        clock.UtcNow = clock.UtcNow.AddSeconds(13);
+        Assert.Equal(0, (await Check("STR")).StatusModifier);
+        Assert.Equal(0, (await Check("CON")).StatusModifier);
+    }
+
     [Fact]
     public async Task Badge_designs_stay_with_the_creator_while_gifts_and_collections_follow_the_active_season()
     {

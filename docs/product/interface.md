@@ -133,9 +133,7 @@ receipt and accurate available/reserved balances.
 Shop offers personal purchases and authorized group treasury purchases. The
 Slave tab holds listings, private requests, and registered permits. Players
 explicitly consent to publication and to the specific registration quote.
-The Crafting workspace includes Gathering and Hunting for authorized players.
-Use supply packs from Home → Character to get crafting points until the next weekly
-reset.
+Home includes Gathering & Hunting for authorized players.
 
 ## Shared theme
 
@@ -147,7 +145,8 @@ stack restores after drawing and does not restyle other plugins.
 ## Classes and effects
 
 Class cards show potion slots, abilities, and weapon proficiencies. A class can
-assign up to five abilities. An equipped weapon adds +2 to accuracy when a
+grant up to ten potion slots and assign up to five abilities. The potion HUD wraps
+to two rows once six or more potions are equipped. An equipped weapon adds +2 to accuracy when a
 selected class grants proficiency in its type. Proficiency is shared across
 selected classes and does not stack. Unarmed attacks are always proficient.
 The season sets base movement. Selected class modifiers add together, with a
@@ -160,18 +159,25 @@ damage roll, heal, or status. Effects resolve in their displayed order after a
 successful roll. A Dispel status can remove all buffs, all debuffs, or a selected
 status. Assign it to a potion or ability from the same effect library.
 
+Season Management → Status Effects can make check, attack, armor class, and
+Hunting Risk modifiers depend on proximity. A Pack rule grants a stack for each
+nearby eligible ally up to its cap. An Aura rule affects participants near any
+eligible source. Eligibility is based on a configured class or group. Both players
+must select the same Session and see one another in game. The plugin sends
+relative distances for that Session, and those observations expire after 12 seconds.
+
 ## Gathering, rewards and access
 
-Home → Gathering & Hunting resolves a hunt immediately and spends Gathering &
-Hunting points. A successful hunt delivers one reward from the season's weighted
-table. The weight is relative to all eligible rewards. Season Management →
-Gathering & Hunting sets risk, point cost, reward quantities and weights, HP loss
-and timed effects on failure. Hunting Risk effects adjust the failure chance
-in percentage points.
+Home → Gathering & Hunting offers a choice of named routes and shows each
+route's total point cost and overall chance of injury. Hunts resolve immediately.
+Each reached stage grants one item before rolling for injury. An injury ends the
+hunt, and the player keeps the items already found.
 
-Use a supply package in the character inventory to choose Alchemy, Cooking or
-Blacksmithing. Dragging the package onto an eligible resource bar does the same.
-Bonus points last until the weekly reset.
+Season Management → Gathering & Hunting configures up to two stages. Each stage
+has weighted reward and injury pools. An injury can remove HP, apply timed
+effects, or both. Hunting Risk modifiers adjust each stage's injury chance in
+percentage points. Recovery effects replenish crafting resources, and overflow
+on weekly resources lasts until the shared reset.
 
 Season Management → Members gives the GM item rewards permission access to a
 selected member's reward form. Global classes and recipes are public. Group

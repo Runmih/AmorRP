@@ -382,7 +382,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid[]")
-                        .HasDefaultValueSql("ARRAY[NULL, NULL, NULL]::uuid[]");
+                        .HasDefaultValueSql("array_fill(NULL::uuid, ARRAY[10])");
 
                     b.Property<int>("HitPoints")
                         .HasColumnType("integer");
@@ -431,7 +431,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_combat_points_and_potions", "\"BonusPoints\" BETWEEN 0 AND 60 AND \"ResetPurchases\" >= \"ResetPotions\" AND \"ResetPotions\" >= 0");
 
-                            t.HasCheckConstraint("ck_combat_potion_slots", "cardinality(\"EquippedPotionIds\") = 3");
+                            t.HasCheckConstraint("ck_combat_potion_slots", "cardinality(\"EquippedPotionIds\") = 10");
                         });
                 });
 

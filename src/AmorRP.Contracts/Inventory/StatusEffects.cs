@@ -4,12 +4,19 @@ public sealed record StatusEffectReference(Guid Id, int Revision);
 
 public sealed record StatusDispel(string Kind, Guid? EffectId = null);
 
+public sealed record StatusProximity(string Mode, Guid? GroupId, Guid? ClassId, int Radius, int MaximumStacks)
+{
+    public const int MaximumRadius = 30;
+    public const int StackLimit = 10;
+}
+
 public sealed record StatusEffect(Guid Id, int Revision, string Name, int DurationSeconds,
     string Modifier, int Amount, string? Ability, MoodleEffect? Moodle,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusDispel? Dispel = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Resource = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool RestoreFull = false,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AllowOverflow = false)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AllowOverflow = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Proximity = null)
 {
     public StatusEffectReference Reference() => new(Id, Revision);
 }
