@@ -92,6 +92,8 @@ public sealed class MainWindow : Window, IDisposable
     public bool HasDiscordInvite => communities.HasDiscordInvite;
     public IDalamudTextureWrap? DiscordIcon() => communities.DiscordIcon();
     public void OpenDiscordInvite() => communities.OpenDiscordInvite();
+    internal string DiscordInviteTooltip() => communities.DiscordInviteTooltip();
+    internal Vector4 DiscordInviteTint(Vector4 normal) => communities.DiscordInviteTint(normal);
     public Action<bool>? SetHealthHudVisible { get; set; }
     public Action<bool>? SetCoinHudVisible { get; set; }
     public Action<bool>? SetFavoriteEventsVisible { get; set; }

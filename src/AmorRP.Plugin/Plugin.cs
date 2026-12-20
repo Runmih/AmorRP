@@ -8,6 +8,7 @@ using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Game;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Game.Command;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
@@ -206,7 +207,7 @@ public sealed class Plugin : IDalamudPlugin
             if (visible) actionsWindow.Reveal();
         };
         AddHud(OnboardingStep.Actions, actionsWindow, () => configuration.ActionsHud.Visible);
-        discordButton = MenuWindowButtons.Discord(mainWindow.OpenDiscordInvite);
+        discordButton = MenuWindowButtons.Discord(mainWindow.OpenDiscordInvite, mainWindow.DiscordInviteTooltip);
         menuWindows = [mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, activityLogWindow, .. workspaceWindows.Values];
         foreach (var menu in menuWindows)
         {
@@ -240,14 +241,15 @@ public sealed class Plugin : IDalamudPlugin
             foreach (var button in logButtons)
                 button.IconColor = mainWindow.HasPendingAction ? PluginTheme.Accent : null;
             var discord = discordButtonVisible ? mainWindow.DiscordIcon() : null;
-            discordButton.IconColor = discord == null ? null : System.Numerics.Vector4.Zero;
+            var discordIconColor = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+            discordButton.IconColor = discord == null ? mainWindow.DiscordInviteTint(discordIconColor) : System.Numerics.Vector4.Zero;
             var step = Onboarding;
             if (step == null) windows.Draw();
             if (step is null or OnboardingStep.Walkthrough) playerWindows.Draw();
             foreach (var update in updateHudVisibility) update(Onboarding);
             hudWindows.Draw();
             onboardingWindows.Draw();
-            if (discord != null) MenuWindowButtons.DrawDiscordIcon(menuWindows, discordButton, discord);
+            if (discord != null) MenuWindowButtons.DrawDiscordIcon(menuWindows, discordButton, discord, mainWindow.DiscordInviteTint(discordIconColor));
         }
         var launcherStep = GameplayAvailable ? Onboarding : null;
         launcherWindow.Preview = launcherStep >= OnboardingStep.QuickBar;

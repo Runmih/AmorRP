@@ -20,9 +20,14 @@ internal static class MenuWindowButtons
         return log;
     }
 
-    public static TitleBarButton Discord(Action join) => Button(FontAwesomeIcon.Gamepad, "Join Discord", -3, join);
+    public static TitleBarButton Discord(Action join, Func<string> tooltip)
+    {
+        var button = Button(FontAwesomeIcon.Gamepad, "Join Discord", -3, join);
+        button.ShowTooltip = () => ImGui.SetTooltip(tooltip());
+        return button;
+    }
 
-    public static unsafe void DrawDiscordIcon(IEnumerable<Window> windows, TitleBarButton button, IDalamudTextureWrap icon)
+    public static unsafe void DrawDiscordIcon(IEnumerable<Window> windows, TitleBarButton button, IDalamudTextureWrap icon, Vector4 tint)
     {
         // Dalamud owns the button and its hit box. Its title bar accepts glyphs only, so
         // draw the Discord texture over that same slot in each window's draw list.
@@ -47,7 +52,7 @@ internal static class MenuWindowButtons
             var inset = new Vector2(buttonSize * .08f);
             var draw = window.DrawList;
             draw.PushClipRect(Vector2.Max(title.Min, slotMin), Vector2.Min(title.Max, slotMax), false);
-            draw.AddImage(icon.Handle, slotMin + inset, slotMax - inset, Vector2.Zero, Vector2.One, ImGui.GetColorU32(ImGuiCol.Text));
+            draw.AddImage(icon.Handle, slotMin + inset, slotMax - inset, Vector2.Zero, Vector2.One, ImGui.GetColorU32(tint));
             draw.PopClipRect();
         }
     }

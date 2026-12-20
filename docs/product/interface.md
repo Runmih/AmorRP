@@ -99,8 +99,11 @@ Keep the original operation key and request for recovery. Checking/retrying a sa
 operation never repeats game chat. Do not reinterpret an unknown old command as a
 new action. Authentication mismatch blocks feature use while preserving assets.
 
-Account uses verified XIVAuth browser pairing. Interface preferences work while
-signed out. About reports installed/last-connected versions without credentials.
+Account uses verified XIVAuth browser pairing. Open XIVAuth from the sign-in
+button or copy the sign-in link into a browser. Both actions use the same
+pairing attempt. The Discord invite button copies the link on Wine and opens
+the default browser on Windows. Interface preferences work while signed out.
+About reports installed/last-connected versions without credentials.
 The release endpoint is fixed in ProductServer; players do not edit hosting URLs.
 
 ## Feature details

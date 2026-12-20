@@ -1,8 +1,9 @@
 using AmorRP.Contracts.Inventory;
 using AmorRP.Plugin.Services.Game;
 using AmorRP.Plugin.Services.Media;
-using System.Diagnostics;
+using System.Numerics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using AmorRP.Contracts.Auth;
 using AmorRP.Contracts.Seasons;
@@ -11,6 +12,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Identity;
 using AmorRP.Plugin.Features.Shell;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Plugin.Services;
@@ -117,14 +119,22 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         }
     }
     private string loginFeedback = "", loginDiagnostic = "";
+    private readonly LinkCopyFeedback loginLinkCopy = new();
+    private bool showManualSignInLink;
     private bool waitingForBrowser;
     private LoginAttemptCreated? loginAttempt;
     private string loginPairingCode = "";
     private bool loginPairingReady;
     private Guid loginExchangeKey;
     private void ResetLogin()
-    { loginAttempt = null; loginPairingCode = ""; loginPairingReady = waitingForBrowser = false; loginExchangeKey = default; }
-    private void BeginLogin(string localName, string localWorld, uint worldId)
+    {
+        loginAttempt = null;
+        loginPairingCode = "";
+        loginPairingReady = waitingForBrowser = showManualSignInLink = false;
+        loginExchangeKey = default;
+        loginLinkCopy.Reset();
+    }
+    private void BeginLogin(string localName, string localWorld, uint worldId, bool copy)
     {
         loginFeedback = loginDiagnostic = ""; ResetLogin();
         var body = new LoginStart(localName, worldId.ToString(System.Globalization.CultureInfo.InvariantCulture), localWorld, saved?.CharacterId);
@@ -133,13 +143,61 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             var created = await client.StartAsync(uri, body, ct);
             return () => {
                 if (!XivAuthAuthorization.IsTrusted(created.AuthorizationUrl)) throw new InvalidOperationException("The server returned an untrusted login page.");
-                try { Process.Start(new ProcessStartInfo(created.AuthorizationUrl) { UseShellExecute = true }); }
-                catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
-                { loginFeedback = "Could not open your browser. Set a default browser and try logging in again."; return; }
                 loginAttempt = created; loginExchangeKey = Guid.CreateVersion7(); waitingForBrowser = true;
                 Start(async token => { await client.WaitForVerificationAsync(uri, created, token); return () => { waitingForBrowser = false; loginPairingReady = true; }; }, "Waiting for XIVAuth…");
+                ShowLoginLink(created.AuthorizationUrl, copy);
             };
         }, "Signing in…");
+    }
+
+    private void ShowLoginLink(string url, bool copy)
+    {
+        loginFeedback = loginDiagnostic = "";
+        if (copy)
+        {
+            showManualSignInLink = !loginLinkCopy.Copy(url);
+            return;
+        }
+        if (!BrowserLinks.TryOpen(url)) loginFeedback = "Could not open your browser. Use Copy sign-in link.";
+    }
+
+    private void DrawLoginLinkActions(string localName, string localWorld, uint worldId)
+    {
+        const string copyLabel = "Copy sign-in link";
+        var availableAttempt = waitingForBrowser && loginAttempt is { } attempt && attempt.ExpiresAt > DateTimeOffset.UtcNow
+            ? loginAttempt
+            : null;
+        var openLabel = availableAttempt == null ? "Sign in with XIVAuth" : "Open browser";
+        var style = ImGui.GetStyle();
+        var available = ImGui.GetContentRegionAvail().X;
+        var copyWidth = ImGui.CalcTextSize(copyLabel).X + 2 * style.FramePadding.X;
+        var sideBySide = available >= ImGui.CalcTextSize(openLabel).X + 2 * style.FramePadding.X + style.ItemSpacing.X + copyWidth;
+        var height = ImGui.GetFrameHeight() * 1.45f;
+        var openSize = new Vector2(sideBySide ? available - copyWidth - style.ItemSpacing.X : -1, height);
+
+        ImGui.BeginDisabled(availableAttempt == null && (Busy || origin == null || localName.Length == 0 || localWorld.Length == 0));
+        if (LoginAction(openLabel + "###Sign in with XIVAuth", openSize)) UseLink(copy: false);
+        if (sideBySide) ImGui.SameLine();
+        if (UiPanels.TintedButton(copyLabel, new Vector2(sideBySide ? copyWidth : -1, height),
+            loginLinkCopy.Highlight(PluginTheme.SelectedButton))) UseLink(copy: true);
+        ImGui.EndDisabled();
+
+        if (loginLinkCopy.IsVisible)
+            ImGui.TextColored(LinkCopyFeedback.Green, "Link copied. Paste it into your browser.");
+        if (showManualSignInLink && availableAttempt != null)
+        {
+            Wrapped("Select the link and copy it into your browser.");
+            var url = availableAttempt.AuthorizationUrl;
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputText("##ManualSignInLink", ref url, Encoding.UTF8.GetByteCount(url) + 1,
+                ImGuiInputTextFlags.ReadOnly | ImGuiInputTextFlags.AutoSelectAll);
+        }
+
+        void UseLink(bool copy)
+        {
+            if (availableAttempt != null) ShowLoginLink(availableAttempt.AuthorizationUrl, copy);
+            else if (!Busy) BeginLogin(localName, localWorld, worldId, copy);
+        }
     }
     private void DrawLogin(bool busy, string localName, string localWorld, uint worldId)
     {
@@ -161,7 +219,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         var font = ImGui.GetFontSize();
         var available = ImGui.GetContentRegionAvail();
         var width = Math.Min(available.X, font * 30);
-        var height = font * 15;
+        var height = font * 17;
         ImGui.SetCursorPos(ImGui.GetCursorPos() + new System.Numerics.Vector2(
             Math.Max(0, (available.X - width) / 2), Math.Max(0, (available.Y - height) / 2)));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new System.Numerics.Vector2(font));
@@ -178,6 +236,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             if (busy)
             {
                 Wrapped(waitingForBrowser ? "Complete sign-in in your browser." : pairing ? "Pairing your character…" : "Signing in…");
+                if (waitingForBrowser) DrawLoginLinkActions(localName, localWorld, worldId);
                 DrawCancelLogin();
             }
             else if (pairing && loginAttempt is { } attempt)
@@ -187,7 +246,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                 var submitted = ImGui.InputTextWithHint("##PairingCode", "Paste the code from your browser", ref loginPairingCode, 64, ImGuiInputTextFlags.EnterReturnsTrue);
                 var canSubmit = !string.IsNullOrWhiteSpace(loginPairingCode);
                 ImGui.BeginDisabled(!canSubmit);
-                if ((LoginAction("Finish login") || submitted) && canSubmit)
+                if ((LoginAction("Finish login", new Vector2(-1, ImGui.GetFrameHeight() * 1.45f)) || submitted) && canSubmit)
                 {
                     var code = loginPairingCode;
                     var key = loginExchangeKey;
@@ -204,9 +263,7 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             else
             {
                 var characterLoaded = localName.Length > 0 && localWorld.Length > 0;
-                ImGui.BeginDisabled(origin == null || !characterLoaded);
-                if (LoginAction("Sign in with XIVAuth")) BeginLogin(localName, localWorld, worldId);
-                ImGui.EndDisabled();
+                DrawLoginLinkActions(localName, localWorld, worldId);
                 if (!characterLoaded) Wrapped("Log into your FFXIV character first.");
             }
             DrawLoginFeedback();
@@ -216,13 +273,13 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         ImGui.PopStyleVar(2);
     }
 
-    private static bool LoginAction(string label)
+    private static bool LoginAction(string label, Vector2 size)
     {
         ImGui.PushStyleColor(ImGuiCol.Button, InventoryGold);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new System.Numerics.Vector4(.96f, .84f, .61f, 1));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, new System.Numerics.Vector4(.76f, .63f, .36f, 1));
         ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(.15f, .12f, .08f, 1));
-        var clicked = ImGui.Button(label, new System.Numerics.Vector2(-1, ImGui.GetFrameHeight() * 1.45f));
+        var clicked = ImGui.Button(label, size);
         ImGui.PopStyleColor(4);
         return clicked;
     }
@@ -322,8 +379,8 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
             var failure = finished.Exception?.GetBaseException();
             if (session == null)
             {
-                waitingForBrowser = false;
-                if (failure is FoundationApiException { Code: "login_pairing_locked" or "login_not_ready" or "login_expired" }) ResetLogin();
+                if (waitingForBrowser || failure is FoundationApiException { Code: "login_pairing_locked" or "login_not_ready" or "login_expired" })
+                    ResetLogin();
                 loginFeedback = failure is FoundationApiException or InvalidOperationException ? failure.Message : "Could not reach Amor RP. Wait a moment and try logging in again.";
                 loginDiagnostic = UserFeedback.Details(failure);
             }

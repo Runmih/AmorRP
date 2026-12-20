@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Numerics;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
@@ -7,6 +5,7 @@ using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Utility;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -15,29 +14,32 @@ public sealed partial class SeasonsPanel
     private readonly ISharedImmediateTexture discordIcon =
         textures.GetFromManifestResource(typeof(Plugin).Assembly, "AmorRP.Plugin.Assets.Branding.discord.png");
     private string discordInviteDraft = "", savedDiscordInvite = "";
+    private readonly LinkCopyFeedback discordLinkCopy = new();
+    private const string DiscordInviteCopied = "Discord invite copied. Paste it into your browser.";
+    private static string DiscordInviteLabel => Util.IsWine() ? "Copy Discord invite" : "Join Discord";
 
     private string ActiveDiscordInvite =>
         communities.FirstOrDefault(season => season.SeasonState == "active")?.DiscordInviteUrl ?? "";
 
     public bool HasDiscordInvite => ActiveDiscordInvite.Length > 0;
     public IDalamudTextureWrap? DiscordIcon() => discordIcon.TryGetWrap(out var icon, out _) ? icon : null;
+    internal string DiscordInviteTooltip() => discordLinkCopy.IsVisible ? DiscordInviteCopied : DiscordInviteLabel;
+    internal Vector4 DiscordInviteTint(Vector4 normal) => discordLinkCopy.Highlight(normal);
 
     public void OpenDiscordInvite()
     {
         if (!DiscordInvite.TryNormalize(ActiveDiscordInvite, out var invite) || invite.Length == 0) return;
-        try { Process.Start(new ProcessStartInfo(invite) { UseShellExecute = true }); }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-        {
-            feedback.AddHistory("Discord", "Could not open the Discord invite in your browser.",
-                DateTimeOffset.UtcNow, error.Message, isError: true);
-        }
+        if (!Util.IsWine() && BrowserLinks.TryOpen(invite)) return;
+        if (discordLinkCopy.Copy(invite)) return;
+        feedback.AddHistory("Discord", "Could not copy the Discord invite to your clipboard.",
+            DateTimeOffset.UtcNow, "", isError: true);
     }
 
     private void DrawJoinDiscordButton()
     {
         if (!HasDiscordInvite) return;
-        const string label = "Join Discord";
-        ImGui.PushStyleColor(ImGuiCol.Button, PluginTheme.SelectedButton);
+        var label = DiscordInviteLabel;
+        var color = DiscordInviteTint(PluginTheme.SelectedButton);
         if (DiscordIcon() is { } icon)
         {
             var style = ImGui.GetStyle();
@@ -45,15 +47,15 @@ public sealed partial class SeasonsPanel
             var height = ImGui.GetFrameHeight();
             var width = side + style.ItemInnerSpacing.X + style.FramePadding.X * 2 + ImGui.CalcTextSize(label).X;
             ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(1, .5f));
-            var clicked = ImGui.Button(label, new Vector2(width, height));
+            var clicked = UiPanels.TintedButton(label + "###Join Discord", new Vector2(width, height), color);
             ImGui.PopStyleVar();
             var top = ImGui.GetItemRectMin() + new Vector2(style.FramePadding.X, (height - side) / 2);
             ImGui.GetWindowDrawList().AddImage(icon.Handle, top, top + new Vector2(side), Vector2.Zero, Vector2.One,
                 ImGui.GetColorU32(ImGuiCol.Text));
             if (clicked) OpenDiscordInvite();
         }
-        else if (ImGui.Button(label)) OpenDiscordInvite();
-        ImGui.PopStyleColor();
+        else if (UiPanels.TintedButton(label + "###Join Discord", Vector2.Zero, color)) OpenDiscordInvite();
+        if (discordLinkCopy.IsVisible) ImGui.TextColored(LinkCopyFeedback.Green, DiscordInviteCopied);
     }
 
     private void DrawDiscordInviteEditor()
