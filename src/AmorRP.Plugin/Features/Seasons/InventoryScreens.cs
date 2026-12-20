@@ -16,7 +16,7 @@ public sealed partial class SeasonsPanel
     private Category[] categories = [];
     private Definition[] definitions = [];
     private static readonly Vector4 InventoryGold = PluginTheme.Accent;
-    private static readonly string ConsumableQuery = "typeIds=" + string.Join(",", CraftingTypes.Consumables) + "&sort=name";
+    private static readonly string ConsumableQuery = "typeIds=" + string.Join(",", CraftingTypes.Consumables.Where(type => !CraftingTypes.IsSupply(type))) + "&sort=name";
     private Holding[] compact = [], memberHoldings = [];
     private Quotas? quotas;
     private HoldingDetails? details;
@@ -27,7 +27,6 @@ public sealed partial class SeasonsPanel
     private int discardQuantity = 1, removeQuantity = 1;
     private string itemRemovalReason = "";
     private bool removeItemsConfirmed;
-    private HashSet<Guid> pinned = [];
     private sealed record InventoryState(Category[] Categories, Definition[] Definitions, HoldingPage Compact, Quotas Quotas, HoldingDetails? Details);
     private async Task<InventoryState> LoadInventoryAsync(Uri uri, string token, Guid id, Guid? requestedSelection, int requestedCount, CancellationToken ct)
     {
@@ -35,7 +34,7 @@ public sealed partial class SeasonsPanel
         var cats = new List<Category>(); string? cursor = null;
         do { var page = await client.GetAsync<CategoryPage>(uri, prefix + "categories" + (cursor == null ? "" : "?cursor=" + Uri.EscapeDataString(cursor)), token, ct); cats.AddRange(page.Items); cursor = page.NextCursor; } while (cursor != null);
         var recipes = new List<Definition>(); cursor = null;
-        do { var page = await client.GetAsync<DefinitionPage>(uri, prefix + "item-definitions" + (cursor == null ? "" : "?cursor=" + Uri.EscapeDataString(cursor)), token, ct); recipes.AddRange(page.Items); cursor = page.NextCursor; } while (cursor != null);
+        do { var page = await client.GetAsync<DefinitionPage>(uri, prefix + "item-definitions" + (cursor == null ? "" : "?cursor=" + Uri.EscapeDataString(cursor)), token, ct); recipes.AddRange(page.Items.Where(item => !CraftingTypes.IsSupply(item.TypeId))); cursor = page.NextCursor; } while (cursor != null);
         var potions = await client.GetAsync<HoldingPage>(uri, prefix + "inventory?" + ConsumableQuery, token, ct);
         var rows = potions.Items.ToList();
         while (rows.Count < requestedCount && potions.NextCursor is { } next)
@@ -65,14 +64,12 @@ public sealed partial class SeasonsPanel
         if (state.Details?.Holding.Id == holdingSelection) details = state.Details;
         else if (holdingSelection.HasValue && !compact.Any(x => x.Id == holdingSelection)) { details = null; holdingSelection = null; }
 
-        LoadPins();
     }
     private void ClearInventoryViews()
     {
         textEditor.Clear();
         categories = []; definitions = []; compact = []; memberHoldings = []; quotas = null; details = null;
         holdingSelection = memberInventoryFor = memberInventoryRequestedFor = null; compactCursor = memberHoldingCursor = null;
-        pinned = [];
         memberHoldingSelection = null;
         discardTarget = null; removeItemsConfirmed = false; discardQuantity = removeQuantity = 1; itemRemovalReason = "";
         ClearCreationDrafts(); destination = -1;
@@ -111,24 +108,16 @@ public sealed partial class SeasonsPanel
             DrawConsumeButton(selectedItem);
             ImGui.SameLine();
         }
-        else if (definition != null && CraftingTypes.IsSupply(item.TypeId))
-        {
-            DrawSupplyUseButton(selectedItem);
-            ImGui.SameLine();
-        }
         ImGui.BeginDisabled(item.Available < 1);
         var openDiscard = ActionButton("Discard", mutation: false);
         ImGui.EndDisabled();
         ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
         Wrapped(item.Name);
         ImGui.PopStyleColor();
-        if (definition != null && definition.Description.Length > 0 && !CraftingTypes.IsSupply(item.TypeId)) Wrapped(definition.Description);
+        if (definition != null && definition.Description.Length > 0) Wrapped(definition.Description);
         if (definition != null && CraftingTypes.IsRecipe(item.TypeId) && !CraftingTypes.IsGear(item.TypeId)) DrawConsumptionDetails(definition);
         else if (definition?.Gear is { } gear) ImGui.TextUnformatted(GearLabel(gear));
-        else if (definition != null && CraftingTypes.IsSupply(item.TypeId))
-            Wrapped($"Adds {definition.BonusPoints} points to a crafting resource of your choice until the weekly reset.");
         if (selectedItem.Letter != null && ImGui.SmallButton("Read in Writing Log")) OpenWritingLog(item);
-        if (definition != null && CraftingTypes.IsConsumable(item.TypeId) && ImGui.SmallButton(pinned.Contains(item.Id) ? "Unpin from consumables" : "Pin to consumables")) TogglePin(item.Id);
         ImGui.PopID();
         return openDiscard;
     }
@@ -160,9 +149,6 @@ public sealed partial class SeasonsPanel
         if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
         ImGui.EndPopup();
     }
-    private string PinScope => origin!.AbsoluteUri + "|" + session!.Character.Id + "|" + community!.Id;
-    private void LoadPins() { if (community != null) pinned = configuration.PinnedHoldings.TryGetValue(PinScope, out var pins) ? pins.ToHashSet() : []; }
-    private void TogglePin(Guid id) { if (!pinned.Add(id)) pinned.Remove(id); configuration.PinnedHoldings[PinScope] = pinned.ToArray(); save(); }
     private void ApplyInventorySuccess(CommandRequest request, CommandResponse response, bool recovering)
     {
         NoteWritingLogCompletion(request, response);

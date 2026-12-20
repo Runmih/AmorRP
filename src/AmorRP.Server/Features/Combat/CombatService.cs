@@ -124,7 +124,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     {
         if (sheet.HitPoints == 0) return;
         var maximum = MaximumHp(sheet);
-        sheet.HitPoints = Math.Clamp(sheet.HitPoints + maximum - oldMaximum, 1, maximum);
+        sheet.HitPoints = (int)Math.Clamp((long)sheet.HitPoints + maximum - oldMaximum, 1, int.MaxValue);
     }
 
     private async Task<int> ArmorClassAsync(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, CancellationToken ct) =>

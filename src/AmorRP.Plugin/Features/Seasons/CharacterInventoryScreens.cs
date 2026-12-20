@@ -2,6 +2,7 @@ using System.Net;
 using System.Numerics;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
+using AmorRP.Plugin.Features.Inventory;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
@@ -55,7 +56,7 @@ public sealed partial class SeasonsPanel
         int limit, string? cursor, Guid? selectedItem, CancellationToken ct)
     {
         var path = $"api/v2/seasons/{seasonId}/inventory";
-        var query = "?sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory);
+        var query = "?sort=name&typeIds=" + string.Join(",", InventoryCompanionQuery.VisibleInventoryTypes);
         var rows = new List<Holding>(InventorySlots.Capacity);
         HoldingPage page;
         do
@@ -103,7 +104,7 @@ public sealed partial class SeasonsPanel
 
         var available = ImGui.GetContentRegionAvail();
         var spacing = ImGui.GetStyle().ItemSpacing;
-        var gridWidth = MathF.Floor((available.X - spacing.X) * .53f);
+        var gridWidth = MathF.Floor((available.X - spacing.X) * .45f);
         if (ImGui.BeginChild("CharacterInventoryGrid", new(Math.Max(1, gridWidth), 0), false))
         {
             DrawCharacterInventoryGrid();
@@ -152,8 +153,6 @@ public sealed partial class SeasonsPanel
                 var hovered = ImGui.IsItemHovered();
                 var potion = CraftingTypes.Alchemy.Contains(item.TypeId);
                 if (potion || CraftingTypes.IsGear(item.TypeId)) DrawLoadoutSource(item, potion);
-                if (CraftingTypes.IsSupply(item.TypeId) && item.Available > 0 && !WriteBlocked && !SeasonReadOnly)
-                    DrawInventoryDragSource(item, SupplyDrag);
                 if (hovered) ImGui.SetTooltip($"{item.Name}\nAvailable: {item.Available}");
                 if (clicked)
                 {

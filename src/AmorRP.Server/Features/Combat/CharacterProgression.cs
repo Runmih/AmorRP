@@ -1,13 +1,14 @@
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Combat;
+using AmorRP.Server.Features.Inventory;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Combat;
 
-public sealed class CharacterProgression(AmorDbContext db)
+public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
 {
     internal static async Task<CombatSheetRow> SheetAsync(AmorDbContext db, Guid season, Guid character, bool write, CancellationToken ct)
     {
@@ -24,19 +25,9 @@ public sealed class CharacterProgression(AmorDbContext db)
 
     internal async Task<string> ApplyInstantAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
     {
-        var sheet = await SheetAsync(db, season, character, true, ct);
-        if (effect.Modifier == "recover")
-        {
-            var hp = effect.Resource == ProgressionRules.Health;
-            var before = hp ? sheet.HitPoints : sheet.AbilityPoints;
-            var missing = (hp ? MaximumHp(sheet) : MaximumAp(sheet)) - before;
-            var restored = effect.RestoreFull ? missing : Math.Min(effect.Amount, missing);
-            if (hp) sheet.HitPoints += restored;
-            else sheet.AbilityPoints += restored;
-            if (restored > 0) sheet.Version++;
-            return $"Restored {restored} {ProgressionRules.ResourceName(effect.Resource)}";
-        }
+        if (effect.Modifier == "recover") return await RecoverAsync(season, character, effect, ct);
 
+        var sheet = await SheetAsync(db, season, character, true, ct);
         ApiFault.Require(!sheet.AppliedUpgrades.Contains(effect.Id), 409, "upgrade_already_used", "This character already received that permanent upgrade this season.");
         var beforeMaxHp = MaximumHp(sheet);
         switch (effect.Resource)
@@ -49,7 +40,7 @@ public sealed class CharacterProgression(AmorDbContext db)
                 break;
             case ProgressionRules.AbilityPoints:
                 sheet.BonusAbilityPoints = Increase(sheet.BonusAbilityPoints, effect.Amount);
-                sheet.AbilityPoints += effect.Amount;
+                sheet.AbilityPoints = (int)Math.Min(int.MaxValue, (long)sheet.AbilityPoints + effect.Amount);
                 break;
             case ProgressionRules.Movement:
                 sheet.BonusMovement = Increase(sheet.BonusMovement, effect.Amount);
@@ -73,10 +64,33 @@ public sealed class CharacterProgression(AmorDbContext db)
                 }
                 break;
         }
-        if (sheet.HitPoints > 0) sheet.HitPoints += MaximumHp(sheet) - beforeMaxHp;
+        if (sheet.HitPoints > 0) sheet.HitPoints = (int)Math.Min(int.MaxValue, (long)sheet.HitPoints + MaximumHp(sheet) - beforeMaxHp);
         sheet.AppliedUpgrades = [.. sheet.AppliedUpgrades, effect.Id];
         sheet.Version++;
         return $"Permanently gained +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
+    }
+
+    private async Task<string> RecoverAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    {
+        int restored;
+        if (effect.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints)
+        {
+            var sheet = await SheetAsync(db, season, character, true, ct);
+            var hp = effect.Resource == ProgressionRules.Health;
+            var current = hp ? sheet.HitPoints : sheet.AbilityPoints;
+            var maximum = hp ? MaximumHp(sheet) : MaximumAp(sheet);
+            restored = ProgressionRules.RecoveryAmount(current, maximum, effect.Amount, effect.RestoreFull, effect.AllowOverflow);
+            if (hp) sheet.HitPoints += restored;
+            else sheet.AbilityPoints += restored;
+            if (restored > 0) sheet.Version++;
+        }
+        else
+        {
+            var community = (await db.Seasons.FindAsync([season], ct))!;
+            var member = (await db.Memberships.FindAsync([season, character], ct))!;
+            restored = await InventoryService.RecoverQuotaAsync(db, community, member, effect, time.GetUtcNow(), ct);
+        }
+        return $"Restored {restored} {ProgressionRules.ResourceName(effect.Resource)}";
     }
 
     private static int Increase(int value, int increase, int limit = ProgressionRules.MaximumPermanentBonus)

@@ -12338,7 +12338,7 @@ components:
         durationSeconds:
           type: integer
           minimum: 0
-          description: Zero for instant dispels. Timed effects require at least 15 seconds.
+          description: Zero for instant effects. Timed effects require at least 15 seconds.
           maximum: 86400
         modifier:
           type: string
@@ -12349,10 +12349,13 @@ components:
           - check
           - hunting-risk
           - dispel
+          - upgrade
+          - recover
         amount:
           type: integer
-          minimum: -10
-          maximum: 10
+          minimum: -100
+          maximum: 100
+          description: Bounds depend on the modifier. Fixed recovery and upgrades require a positive amount. Full recovery uses zero.
         ability:
           type: string
           nullable: true
@@ -12371,6 +12374,18 @@ components:
           allOf:
           - $ref: '#/components/schemas/StatusDispel'
           nullable: true
+        resource:
+          type: string
+          nullable: true
+          description: For recovery, use hp, ap, potion_points, cooking_points, blacksmithing_points, gathering_points, or letters. Upgrades use a supported permanent resource or ability.
+        restoreFull:
+          type: boolean
+          default: false
+          description: Restore to the normal maximum without clearing existing overflow.
+        allowOverflow:
+          type: boolean
+          default: false
+          description: Allow fixed recovery to exceed the player's normal maximum. Weekly resource overflow resets with its allowance.
       required:
       - id
       - revision

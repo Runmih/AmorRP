@@ -41,7 +41,7 @@ public sealed partial class SeasonsPanel
         if (!discipline.Allowed || CurrentResource(discipline.Kind, DateTimeOffset.UtcNow) is not { } points) return;
         var width = Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 19);
         if (width <= 0) return;
-        var amount = $"{points.Remaining:N0} / {ResourceMaximum(points):N0}";
+        var amount = $"{points.Remaining:N0} / {points.Limit:N0}";
         var label = $"{discipline.Label}  {amount}";
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
         DrawPointMeter(points, width, height, ImGui.CalcTextSize(label).X + 12 < width ? label : amount);

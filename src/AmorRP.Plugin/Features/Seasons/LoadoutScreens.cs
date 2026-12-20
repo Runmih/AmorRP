@@ -11,7 +11,6 @@ public sealed partial class SeasonsPanel
 {
     private const string GearDrag = "AmorRP_Gear";
     private const string PotionDrag = "AmorRP_Potion";
-    private const string SupplyDrag = "AmorRP_Supplies";
     private readonly record struct LoadoutDrag(Guid SeasonId, Guid HoldingId);
     private string loadoutError = "";
     public Action<bool>? SetPotionHudVisible { get; set; }

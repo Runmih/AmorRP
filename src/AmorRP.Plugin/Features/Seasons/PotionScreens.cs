@@ -1,4 +1,3 @@
-using Dalamud.Interface;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Features.Crafting;
@@ -16,19 +15,15 @@ public sealed partial class SeasonsPanel
     {
         if (community == null) { DrawNoSeason(); return; }
         var shown = compact;
-        if (ImGui.BeginTable("CompactConsumableRows", 2, ListRows))
+        if (ImGui.BeginTable("CompactConsumableRows", 1, ListRows))
         {
             ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
-            ListActionsColumn();
             foreach (var item in shown)
             {
                 ImGui.PushID(item.Id.ToString());
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 if (SelectListRow($"{item.Name} ×{item.Available}", holdingSelection == item.Id)) ReadHolding(item);
-                ImGui.TableNextColumn();
-                var isPinned = pinned.Contains(item.Id);
-                if (RowAction(FontAwesomeIcon.Thumbtack, isPinned ? "Unpin" : "Pin", active: isPinned, mutation: false)) TogglePin(item.Id);
                 ImGui.PopID();
             }
             ImGui.EndTable();

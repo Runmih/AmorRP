@@ -121,9 +121,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         if (effect.Modifier is "upgrade" or "recover")
             return effect.DurationSeconds == 0 && effect.Moodle == null && effect.Dispel == null && effect.Ability == null
                 && (effect.RestoreFull ? effect.Modifier == "recover" && effect.Amount == 0 : effect.Amount is >= 1 and <= ProgressionRules.MaximumUpgradeAmount)
-                && (effect.Modifier == "upgrade" ? ProgressionRules.IsUpgradeTarget(effect.Resource)
-                    : effect.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints);
-        if (effect.Resource != null || effect.RestoreFull) return false;
+                && (effect.Modifier == "upgrade" ? !effect.AllowOverflow && ProgressionRules.IsUpgradeTarget(effect.Resource)
+                    : (!effect.RestoreFull || !effect.AllowOverflow) && effect.Resource != null && ProgressionRules.RecoveryResources.Contains(effect.Resource));
+        if (effect.Resource != null || effect.RestoreFull || effect.AllowOverflow) return false;
         if (effect.Modifier == "dispel")
             return effect.Amount == 0 && effect.Ability == null && effect.DurationSeconds == 0 && effect.Moodle == null
                 && effect.Dispel is { } dispel && (dispel.Kind switch

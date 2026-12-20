@@ -353,8 +353,8 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
                         break;
                     case CommandHandler.Shop: shopReceipt = status; shopRefresh.Invalidate(); break;
                     case CommandHandler.Permit: permitFeedback = status; permitsRefresh.Invalidate(); break;
-                    case CommandHandler.Policy: policyRefresh.Invalidate(); gatheringRefresh.Invalidate(); break;
-                    case CommandHandler.Gathering: gatheringFeedback = status; gatheringRefresh.Invalidate(); break;
+                    case CommandHandler.Policy: policyRefresh.Invalidate(); break;
+                    case CommandHandler.Gathering: huntingRefresh.Invalidate(); break;
                 }
                 if (ContextBillFor(currentCommand.Read()) is { } draft) draft.Feedback = status;
                 actionDiagnostic = UserFeedback.Details(failure) + "\nAction ID: " + currentCommand.Key;
@@ -451,5 +451,5 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     private void Clear()
     { connectedServerVersion = null; ResetSeasons(); ClearFavoriteEvents(); ClearMemberSearch(); personalNote = savedPersonalNote = noteKey = ""; ClearAnnouncementNotifications(); ClearTradeInbox(); ResetCommunityForms(); ResetLogin(); loginFeedback = loginDiagnostic = ""; syncFailures = 0; scope = ""; serviceCompatible = false; ClearWork(); origin = null; session = null; saved = null; selected = null; community = null; communities = []; members = []; transfer = null; refreshNeeded = false; ClearTransientFeedback(); feedback.ClearHistory(); connectionError = connectionDiagnostic = ""; lastRefresh = default; nextRefresh = default; ClearCommunityViews(); }
     private static void Wrapped(string message) { ImGui.PushTextWrapPos(); ImGui.TextUnformatted(message); ImGui.PopTextWrapPos(); }
-    public void Dispose() { ClearGathering(); ClearShop(); ClearContextBilling(); ResetCommunityRefreshes(); ClearFavoriteEvents(); ClearMemberSearch(); personalNote = savedPersonalNote = noteKey = ""; ClearAnnouncementNotifications(); ClearTradeInbox(); ClearWork(); requests.Dispose(); icons.Dispose(); logos.Dispose(); groupLogos.Dispose(); ClearGroupCardLogos(); interfaceFonts.Dispose(); client.Dispose(); }
+    public void Dispose() { ResetHunting(); ClearShop(); ClearContextBilling(); ResetCommunityRefreshes(); ClearFavoriteEvents(); ClearMemberSearch(); personalNote = savedPersonalNote = noteKey = ""; ClearAnnouncementNotifications(); ClearTradeInbox(); ClearWork(); requests.Dispose(); icons.Dispose(); logos.Dispose(); groupLogos.Dispose(); ClearGroupCardLogos(); interfaceFonts.Dispose(); client.Dispose(); }
 }

@@ -18,8 +18,6 @@ public sealed partial class SeasonsPanel
             ImGui.TextColored(InventoryGold, actor.Character.DisplayName);
             ImGui.Spacing();
         }
-        DrawCharacterVitals();
-        ImGui.Spacing();
         DrawCharacterLoadout();
         ImGui.Spacing();
         DrawCharacterResources();
@@ -30,38 +28,40 @@ public sealed partial class SeasonsPanel
         DrawDiscordPlayer();
     }
 
-    private void DrawCharacterVitals()
+    private void DrawCharacterSummary()
     {
-        var height = ImGui.GetFrameHeightWithSpacing() * 5.2f;
-        if (!ImGui.BeginTable("CharacterVitals", 3, ImGuiTableFlags.SizingStretchSame)) return;
-        ImGui.TableSetupColumn("Health", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Combat", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Currency", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableNextColumn();
-        BeginCharacterPanel("CharacterHealth", height);
-        DrawSectionHeading("HP and AP");
+        var balance = CoinBalance().FirstOrDefault() ?? "—";
+        var balanceWidth = ImGui.CalcTextSize(balance).X + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
+        ImGui.TextColored(InventoryGold, "Character");
+        ImGui.SameLine();
+        if (ImGui.GetContentRegionAvail().X >= balanceWidth)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - balanceWidth);
+        else ImGui.NewLine();
+        UiIcons.Draw(FontAwesomeIcon.Coins);
+        ImGui.SameLine();
+        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+        Wrapped(balance);
+        ImGui.PopStyleColor();
+        ImGui.Separator();
         if (combatSheet is { } sheet)
         {
             DrawHealthBar(sheet);
             DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints);
         }
         else DrawRefreshState(combatRefresh, "Character");
-        EndCharacterPanel();
-        ImGui.TableNextColumn();
-        BeginCharacterPanel("CharacterArmorClass", height);
-        DrawCombatRatings(combatSheet);
-        EndCharacterPanel();
-        ImGui.TableNextColumn();
-        BeginCharacterPanel("CharacterCurrency", height);
-        DrawSectionHeading("Currency");
-        UiIcons.Draw(FontAwesomeIcon.Coins);
-        ImGui.SameLine();
-        var balance = CoinBalance();
-        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-        Wrapped(balance.FirstOrDefault() ?? "—");
-        ImGui.PopStyleColor();
-        EndCharacterPanel();
-        ImGui.EndTable();
+
+        if (BeginFormColumns("CharacterGearAndCombat", 23, 1.5f, 1))
+        {
+            ImGui.TableNextColumn();
+            DrawSectionHeading("Equipped Gear");
+            if (combatSheet is { } gear) DrawEquippedGear(gear, showDropHint: false);
+            ImGui.TableNextColumn();
+            DrawCombatRatings(combatSheet);
+            ImGui.EndTable();
+        }
+        DrawSectionHeading("Potions");
+        if (combatSheet?.Potions is { Length: > 0 } slots) DrawReadyPotionSlots(slots, editLoadout: true);
+        else if (combatSheet != null) ImGui.TextDisabled("Your classes grant no potion slots.");
     }
 
     private static void DrawCombatRatings(CombatSheet? sheet)
@@ -98,34 +98,24 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterLoadout()
     {
-        var height = ImGui.GetFrameHeightWithSpacing() * 13.5f;
+        var frame = ImGui.GetFrameHeightWithSpacing();
+        var statsHeight = frame * 11.5f;
         var wide = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 64;
-        if (!ImGui.BeginTable("CharacterStatsAndResources", wide ? 3 : 1, ImGuiTableFlags.SizingStretchSame)) return;
-        ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch);
-        if (wide)
-        {
-            ImGui.TableSetupColumn("Stats", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch);
-        }
+        if (!ImGui.BeginTable("CharacterStatsAndResources", wide ? 2 : 1, ImGuiTableFlags.SizingStretchProp)) return;
+        ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch, .4f);
+        if (wide) ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch, .6f);
         ImGui.TableNextColumn();
-        BeginCharacterPanel("CharacterEquipment", height);
-        DrawSectionHeading("Equipped Gear");
-        if (combatSheet is { } sheet)
-        {
-            DrawEquippedGear(sheet, showDropHint: false);
-            DrawSectionHeading("Potions");
-            if (sheet.Potions is { Length: > 0 } slots) DrawReadyPotionSlots(slots, editLoadout: true);
-            else ImGui.TextDisabled("Your classes grant no potion slots.");
-        }
+        var summaryHeight = frame * (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 25 ? 16.5f : 22f);
+        BeginCharacterPanel("CharacterEquipment", summaryHeight);
+        DrawCharacterSummary();
         EndCharacterPanel();
         if (CanEditLoadout && ReadLoadoutDrop(GearDrag) is { } gear) EquipInventoryItem(gear, potion: false);
-        ImGui.TableNextColumn();
-        BeginCharacterPanel("CharacterStats", height);
+        BeginCharacterPanel("CharacterStats", statsHeight);
         DrawCharacterStats();
         DrawCharacterEquipment();
         EndCharacterPanel();
         ImGui.TableNextColumn();
-        DrawCharacterInventory(height);
+        DrawCharacterInventory(wide ? summaryHeight + ImGui.GetStyle().ItemSpacing.Y + statsHeight : frame * 15);
         ImGui.EndTable();
     }
 
@@ -176,8 +166,6 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 BeginCharacterPanel(resource.Quota.Kind, height);
                 DrawResourceBar(resource.Quota, resource.Label, resource.Icon);
-                if (SupplyTarget(resource.Quota.Kind) is { } type && ReadLoadoutDrop(SupplyDrag) is { } supply)
-                    UseSupply(supply, type);
                 EndCharacterPanel();
             }
             ImGui.EndTable();
@@ -191,7 +179,7 @@ public sealed partial class SeasonsPanel
         UiIcons.Draw(icon);
         ImGui.SameLine();
         Wrapped(label);
-        DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {ResourceMaximum(quota):N0}");
+        DrawPointMeter(quota, -1, 0, $"{quota.Remaining:N0} / {quota.Limit:N0}");
     }
 
     private Quota? CurrentResource(string kind, DateTimeOffset now) =>
@@ -201,8 +189,7 @@ public sealed partial class SeasonsPanel
 
     private static void DrawPointMeter(Quota quota, float width, float height, string label)
     {
-        var maximum = ResourceMaximum(quota);
-        var fraction = maximum > 0 ? Math.Clamp((float)quota.Remaining / maximum, 0, 1) : 0;
+        var fraction = quota.Limit > 0 ? Math.Clamp((float)quota.Remaining / quota.Limit, 0, 1) : quota.Remaining > 0 ? 1 : 0;
         ImGui.ProgressBar(fraction, new(width, height), label);
     }
 }

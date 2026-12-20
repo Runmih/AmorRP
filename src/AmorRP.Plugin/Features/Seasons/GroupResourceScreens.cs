@@ -2,6 +2,7 @@ using Dalamud.Interface;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
+using AmorRP.Plugin.Features.Inventory;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
 using GroupProfile = AmorRP.Contracts.Groups.Group;
@@ -44,7 +45,8 @@ public sealed partial class SeasonsPanel
     {
         SetResourceGroup(group.Id);
         var now = DateTimeOffset.UtcNow;
-        if (groupStorageRefresh.TryCollect(now, dataGeneration, out var stock)) groupStock = stock.Items;
+        if (groupStorageRefresh.TryCollect(now, dataGeneration, out var stock))
+            groupStock = stock.Items.Where(item => !CraftingTypes.IsSupply(item.TypeId)).ToArray();
         var path = GroupPath(group) + "/storage";
         var token = session!.AccessToken;
         var uri = origin!;
@@ -84,7 +86,7 @@ public sealed partial class SeasonsPanel
         if (groupDepositRefresh.TryCollect(now, dataGeneration, out var page)) groupDeposits = page;
         var requested = Math.Max(depositLoadCount, groupDeposits.Items.Length);
         var inventory = $"api/v2/seasons/{group.CommunityId}/inventory?sort=name&typeIds="
-            + string.Join(",", CraftingTypes.Stackable);
+            + string.Join(",", InventoryCompanionQuery.VisibleInventoryTypes);
         groupDepositRefresh.Start(now, dataGeneration, requests.Token, ct => ReadGroupDepositsAsync(uri, token, inventory, requested, ct));
         DrawRefreshState(groupDepositRefresh, "Deposit items");
         var items = groupDeposits.Items.Where(x => x.DefinitionId != null && x.Available > 0).ToArray();

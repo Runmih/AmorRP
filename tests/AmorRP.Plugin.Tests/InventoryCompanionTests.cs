@@ -12,7 +12,7 @@ public sealed class InventoryCompanionTests
     public void Search_and_sort_are_applied_on_the_server_before_pagination()
     {
         var query = new InventoryCompanionQuery { Search = " Tea & cake? ", Sort = 2 };
-        Assert.Equal("sort=category&search=Tea%20%26%20cake%3F&typeIds=" + string.Join(",", CraftingTypes.Inventory), query.Build());
+        Assert.Equal("sort=category&search=Tea%20%26%20cake%3F&typeIds=" + string.Join(",", CraftingTypes.Inventory.Where(type => !CraftingTypes.IsSupply(type))), query.Build());
         Assert.DoesNotContain(query.Types, CraftingTypes.Writing.Contains);
         query.Section = InventoryCompanionSection.Writing;
         query.Type = "book";
@@ -34,7 +34,7 @@ public sealed class InventoryCompanionTests
             Assert.Throws<InvalidOperationException>(() => query.Build());
         }
         query.Reset();
-        Assert.Equal("sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory), query.Build());
+        Assert.Equal("sort=name&typeIds=" + string.Join(",", CraftingTypes.Inventory.Where(type => !CraftingTypes.IsSupply(type))), query.Build());
     }
 
     [Fact]

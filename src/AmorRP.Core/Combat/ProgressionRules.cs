@@ -13,6 +13,7 @@ public static class ProgressionRules
 
     private static readonly string[] CraftingKinds = ["potion_points", "cooking_points", CombatRules.BlacksmithingQuota, "gathering_points"];
     public static IReadOnlyList<string> CraftingQuotas { get; } = Array.AsReadOnly(CraftingKinds);
+    public static IReadOnlyList<string> RecoveryResources { get; } = Array.AsReadOnly<string>([Health, AbilityPoints, .. CraftingKinds, "letters"]);
 
     public static int CraftingIndex(string kind) => Array.IndexOf(CraftingKinds, kind);
     public static int AbilityIndex(string? ability)
@@ -25,6 +26,13 @@ public static class ProgressionRules
     public static bool IsUpgradeTarget(string? resource) => resource is ArmorClass or Health or AbilityPoints or Movement or PointBuy
         || resource != null && (CraftingQuotas.Contains(resource) || CombatRules.Abilities.Contains(resource));
 
+    public static int RecoveryAmount(int current, int maximum, int amount, bool restoreFull = false, bool allowOverflow = false)
+    {
+        var missing = Math.Max(0, maximum - current);
+        if (restoreFull) return missing;
+        return Math.Min(amount, allowOverflow ? int.MaxValue - current : missing);
+    }
+
     public static string ResourceName(string? resource) => resource switch
     {
         Health => "HP",
@@ -36,6 +44,7 @@ public static class ProgressionRules
         "cooking_points" => "Cooking points",
         CombatRules.BlacksmithingQuota => "Blacksmithing points",
         "gathering_points" => "Gathering and Hunting points",
+        "letters" => "Writing points",
         _ => resource ?? "Resource"
     };
 

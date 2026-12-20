@@ -105,10 +105,11 @@ public sealed partial class SeasonsPanel
                 var dispel = isDispel ? DrawDispelFields(draft) : null;
                 string? resource = null;
                 var restoreFull = type == "recover" && draft.RestoreFull;
+                var allowOverflow = type == "recover" && draft.AllowOverflow;
                 var valid = true;
                 if (instant)
                 {
-                    resource = DrawInstantEffect(type, draft.Resource, ref amount, ref restoreFull);
+                    resource = DrawInstantEffect(type, draft.Resource, ref amount, ref restoreFull, ref allowOverflow);
                 }
                 else if (!isDispel)
                 {
@@ -128,7 +129,7 @@ public sealed partial class SeasonsPanel
                     Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
                     Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : (type == "hunting-risk" ? Math.Clamp(amount, -100, 100) : Math.Clamp(amount, -10, 10)),
                     Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel || instant ? null : moodle, Dispel = dispel,
-                    Resource = resource, RestoreFull = restoreFull
+                    Resource = resource, RestoreFull = restoreFull, AllowOverflow = allowOverflow
                 };
 
                 var stale = latest != null && latest.Revision != draft.Revision;
@@ -144,18 +145,27 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
     }
 
-    private static readonly string[] RecoverableResources = [ProgressionRules.Health, ProgressionRules.AbilityPoints];
-    private static readonly string[] UpgradeResources = [ProgressionRules.ArmorClass, .. RecoverableResources, ProgressionRules.Movement,
+    private static readonly string[] RecoverableResources = [.. ProgressionRules.RecoveryResources];
+    private static readonly string[] UpgradeResources = [ProgressionRules.ArmorClass, ProgressionRules.Health, ProgressionRules.AbilityPoints, ProgressionRules.Movement,
         .. ProgressionRules.CraftingQuotas, .. CombatRules.Abilities, ProgressionRules.PointBuy];
 
-    private static string DrawInstantEffect(string type, string? resource, ref int amount, ref bool restoreFull)
+    private static string DrawInstantEffect(string type, string? resource, ref int amount, ref bool restoreFull, ref bool allowOverflow)
     {
         var upgrade = type == "upgrade";
         var resources = upgrade ? UpgradeResources : RecoverableResources;
         var index = Math.Max(0, Array.IndexOf(resources, resource));
         ImGui.Combo("Resource", ref index, resources.Select(ProgressionRules.ResourceName).ToArray(), resources.Length);
         if (!upgrade) ImGui.Checkbox("Restore to full", ref restoreFull);
-        if (!restoreFull) ImGui.InputInt(upgrade ? "Permanent increase" : "Amount restored", ref amount);
+        if (!restoreFull)
+        {
+            ImGui.InputInt(upgrade ? "Permanent increase" : "Amount restored", ref amount);
+            if (!upgrade)
+            {
+                ImGui.Checkbox("Allow overflow", ref allowOverflow);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Allow the fixed amount to raise the resource above its normal maximum.");
+            }
+        }
+        else allowOverflow = false;
         amount = Math.Clamp(amount, 1, ProgressionRules.MaximumUpgradeAmount);
         if (upgrade) ImGui.TextDisabled("Consumable only · Once per character per season");
         return resources[index];
@@ -193,7 +203,9 @@ public sealed partial class SeasonsPanel
         if (effect.Modifier == "upgrade") return $"Permanent · +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
         if (effect.Modifier == "recover") return effect.RestoreFull
             ? $"Instant · Restores full {ProgressionRules.ResourceName(effect.Resource)}"
-            : $"Instant · Restores up to {effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
+            : effect.AllowOverflow
+                ? $"Instant · Adds {effect.Amount} {ProgressionRules.ResourceName(effect.Resource)} · Can overflow"
+                : $"Instant · Restores up to {effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
         var modifier = effect.Modifier switch
         {
             "ac" => $"{Signed(effect.Amount)} AC",

@@ -64,7 +64,7 @@ public sealed partial class SeasonsPanel
         combatPolicyRefresh.Invalidate();
         resetPotionRefresh.Invalidate();
         permitsRefresh.Invalidate();
-        gatheringRefresh.Invalidate();
+        huntingRefresh.Invalidate();
         classRefresh.Invalidate();
         moodleRefresh.Invalidate();
         ownershipEffectRefresh.Invalidate();
@@ -174,14 +174,14 @@ public sealed partial class SeasonsPanel
 
     private async Task<MemberInventoryState> LoadInspectorAsync(Uri uri, string token, Guid id, Guid target, int count, CancellationToken ct)
     {
-        var path = $"api/v2/seasons/{id}/members/{target}/holdings";
+        var path = MemberInventoryPath(id, target);
         try
         {
             var page = await client.GetAsync<HoldingPage>(uri, path, token, ct);
             var rows = page.Items.ToList();
             while (page.NextCursor != null && rows.Count < count)
             {
-                page = await client.GetAsync<HoldingPage>(uri, path + "?cursor=" + Uri.EscapeDataString(page.NextCursor), token, ct);
+                page = await client.GetAsync<HoldingPage>(uri, path + "&cursor=" + Uri.EscapeDataString(page.NextCursor), token, ct);
                 rows.AddRange(page.Items);
             }
             return new(target, page with { Items = rows.ToArray() });

@@ -25,7 +25,7 @@ public sealed partial class SeasonsPanel
         ResetCommunityRefreshes();
         ClearNestedGroups();
         ClearShop();
-        ClearGathering();
+        ResetHunting();
         ClearContextBilling();
         requests.ChangeView(); reads.Clear(); ClearTradeViews();
         icons.Clear(); logos.Clear(); community = null; members = []; policies = null; transfer = null;

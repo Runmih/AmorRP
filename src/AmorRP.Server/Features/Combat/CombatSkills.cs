@@ -155,9 +155,9 @@ public sealed partial class CombatService
                         var status = (await effects.FindAsync(id, effect.Status, ct))!;
                         if (status.Modifier == "recover" && enemy != null)
                         {
-                            ApiFault.Require(status.Resource == ProgressionRules.Health, 422, "invalid_target", "Enemies do not have an AP resource.");
+                            ApiFault.Require(status.Resource == ProgressionRules.Health, 422, "invalid_target", "Enemies only have an HP resource.");
                             var previousHp = enemy.Stats.HitPoints;
-                            enemy.AdjustHealth(status.RestoreFull ? enemy.Stats.MaxHitPoints - previousHp : status.Amount);
+                            enemy.AdjustHealth(ProgressionRules.RecoveryAmount(previousHp, enemy.Stats.MaxHitPoints, status.Amount, status.RestoreFull));
                             outcomes.Add($"Restored {enemy.Stats.HitPoints - previousHp} HP");
                             continue;
                         }
@@ -186,7 +186,7 @@ public sealed partial class CombatService
                     }
                     else
                     {
-                        if (target != null) SetHitPoints(target, Math.Min(MaximumHp(target), target.HitPoints + points));
+                        if (target != null) SetHitPoints(target, target.HitPoints + ProgressionRules.RecoveryAmount(target.HitPoints, MaximumHp(target), points));
                         healing += TargetHp() - before;
                     }
                 }

@@ -41,7 +41,9 @@ public sealed partial class SeasonsPanel
         switch (request.Operation.Handler)
         {
             case CommandHandler.SeasonForm: ApplyFormSuccess(request, response.Json); break;
-            case CommandHandler.Gathering: ApplyGatheringSuccess(request, response.Json); break;
+            case CommandHandler.Gathering when request.Operation.Kind is CommandKind.SaveHuntingSettings or CommandKind.StartHunt:
+                ApplyHuntSuccess(request.Operation.Kind, response.Json);
+                break;
             case CommandHandler.Permit: ApplyPermitSuccess(request, response.Json); break;
             case CommandHandler.Combat: ApplyCombatSuccess(request, response, recovering); break;
             case CommandHandler.Discord: ApplyDiscordSuccess(request, response.Json, recovering); break;

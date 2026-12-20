@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Trading;
+using AmorRP.Plugin.Features.Inventory;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -290,7 +291,10 @@ public sealed partial class SeasonsPanel
     }
 
     private static string TradeInventoryPath(Guid id, string query, string cursor) =>
-        $"api/v2/seasons/{id}/inventory{query}{(query.Length == 0 ? "?" : "&")}cursor={Uri.EscapeDataString(cursor)}";
+        $"{TradeInventoryPath(id, query)}&cursor={Uri.EscapeDataString(cursor)}";
+
+    private static string TradeInventoryPath(Guid id, string query) =>
+        $"api/v2/seasons/{id}/inventory?{InventoryCompanionQuery.VisibleHoldingFilter}" + (query.Length == 0 ? "" : "&" + query[1..]);
 
     private void LoadMoreTradeInventory(Trade trade)
     {

@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Inventory;
+using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -14,6 +15,7 @@ public sealed partial class SeasonsPanel
     private string huntResult = "";
 
     private string HuntingPath => $"api/v2/seasons/{community!.Id}/hunting";
+    private bool CanGather => Owner || community?.MyCapabilities.Contains(CraftingTypes.GatherPermission) == true;
 
     private void ResetHunting()
     {
@@ -60,8 +62,6 @@ public sealed partial class SeasonsPanel
         }
         else if (hunting != null) Wrapped("The season has no hunt configured.");
         EndContentCard();
-        DrawSectionHeading("Gather supplies");
-        DrawGathering();
     }
 
     private void DrawHuntingManagement()

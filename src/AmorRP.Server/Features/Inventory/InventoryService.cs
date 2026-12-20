@@ -37,7 +37,9 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         return (int)Math.Min(int.MaxValue, (long)allowance + (upgrade >= 0 ? member.CraftingUpgrades[upgrade] : 0));
     }
 
-    internal void TrackQuota(QuotaRow quota, int limit)
+    internal void TrackQuota(QuotaRow quota, int limit) => TrackQuota(db, quota, limit);
+
+    private static void TrackQuota(AmorDbContext db, QuotaRow quota, int limit)
     {
         // Keep already spent points when an allowance is reduced midweek.
         quota.Limit = Math.Max(Math.Min(limit, int.MaxValue - quota.Bonus), quota.Used - quota.Bonus);
@@ -50,12 +52,39 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         var remaining = (int)Math.Clamp((long)limit + quota.Bonus - quota.Used, 0, int.MaxValue);
         return new(quota.Kind, quota.PeriodStart, quota.PeriodStart.AddDays(7), limit, quota.Used, remaining, quota.Bonus);
     }
-    internal async Task<QuotaRow> QuotaAsync(CommunityRow community, Guid actor, string kind, CancellationToken ct)
+    internal Task<QuotaRow> QuotaAsync(CommunityRow community, Guid actor, string kind, CancellationToken ct) =>
+        QuotaAsync(db, community, actor, kind, time.GetUtcNow(), ct);
+
+    private static async Task<QuotaRow> QuotaAsync(AmorDbContext db, CommunityRow community, Guid actor, string kind,
+        DateTimeOffset now, CancellationToken ct)
     {
-        var period = SeasonAccess.Period(time.GetUtcNow());
-        return await db.Quotas.SingleOrDefaultAsync(x => x.CommunityId == community.Id && x.CharacterId == actor && x.Kind == kind && x.PeriodStart == period, ct)
+        var period = SeasonAccess.Period(now);
+        return await db.Quotas.FindAsync([community.Id, actor, kind, period], ct)
             ?? new QuotaRow { CommunityId = community.Id, CharacterId = actor, Kind = kind, PeriodStart = period,
-                Limit = kind == "letters" ? SeasonAccess.Policies(community, time.GetUtcNow()).Current.Letters : 0 };
+                Limit = kind == "letters" ? SeasonAccess.Policies(community, now).Current.Letters : 0 };
+    }
+
+    internal static async Task<int> RecoverQuotaAsync(AmorDbContext db, CommunityRow community, MembershipRow member,
+        StatusEffect effect, DateTimeOffset now, CancellationToken ct)
+    {
+        var quota = await QuotaAsync(db, community, member.CharacterId, effect.Resource!, now, ct);
+        var before = ViewQuota(community, member, quota);
+        var restored = ProgressionRules.RecoveryAmount(before.Remaining, before.Limit, effect.Amount, effect.RestoreFull, effect.AllowOverflow);
+        if (restored == 0) return 0;
+
+        var remaining = before.Remaining + restored;
+        var available = (long)before.Limit + quota.Bonus;
+        if (remaining > available)
+        {
+            quota.Bonus += (int)(remaining - available);
+            quota.Used = 0;
+        }
+        else
+        {
+            quota.Used = (int)(available - remaining);
+        }
+        TrackQuota(db, quota, before.Limit);
+        return restored;
     }
     internal async Task<Quota> SpendAsync(CommunityRow community, MembershipRow member, string kind, int cost, CancellationToken ct)
     {

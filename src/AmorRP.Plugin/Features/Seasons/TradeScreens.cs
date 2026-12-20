@@ -191,7 +191,7 @@ public sealed partial class SeasonsPanel
             // remain in history; do not repeatedly download full historical item previews.
             var pageTrades = await client.GetAsync<TradePage>(uri, $"api/v2/seasons/{id}/trades?limit=1", token, ct);
             var balances = loadInventory ? await client.GetAsync<AmorRP.Contracts.Currency.BalancePage>(uri, $"api/v2/seasons/{id}/members/{session.Character.Id}/balances", token, ct) : null;
-            HoldingPage? inventory = loadInventory ? await client.GetAsync<HoldingPage>(uri, $"api/v2/seasons/{id}/inventory{inventoryQuery}", token, ct) : null;
+            HoldingPage? inventory = loadInventory ? await client.GetAsync<HoldingPage>(uri, TradeInventoryPath(id, inventoryQuery), token, ct) : null;
             if (inventory != null && inventoryCount > inventory.Items.Length)
             {
                 var list = inventory.Items.ToList();

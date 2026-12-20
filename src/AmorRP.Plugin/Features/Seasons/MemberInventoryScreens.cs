@@ -1,15 +1,19 @@
 using AmorRP.Contracts.Seasons;
 using AmorRP.Contracts.Inventory;
+using AmorRP.Plugin.Features.Inventory;
 using Dalamud.Bindings.ImGui;
 namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
     private Guid? memberInventoryRequestedFor;
+    private static string MemberInventoryPath(Guid seasonId, Guid memberId) =>
+        $"api/v2/seasons/{seasonId}/members/{memberId}/holdings?{InventoryCompanionQuery.VisibleHoldingFilter}";
+
     private void LoadMemberInventory(Member target)
     {
         memberInventoryRequestedFor = target.Character.Id;
-        var path = $"api/v2/seasons/{community!.Id}/members/{target.Character.Id}/holdings"; var token = session!.AccessToken;
+        var path = MemberInventoryPath(community!.Id, target.Character.Id); var token = session!.AccessToken;
         Start(async ct => {
             var page = await client.GetAsync<HoldingPage>(origin!, path, token, ct);
             return () => {
@@ -31,7 +35,7 @@ public sealed partial class SeasonsPanel
         ImGui.EndChild();
         if (memberHoldingCursor != null && ActionButton("More items", mutation: false))
         {
-            var path = $"api/v2/seasons/{community!.Id}/members/{target.Character.Id}/holdings?cursor=" + Uri.EscapeDataString(memberHoldingCursor); var token = session!.AccessToken;
+            var path = MemberInventoryPath(community!.Id, target.Character.Id) + "&cursor=" + Uri.EscapeDataString(memberHoldingCursor); var token = session!.AccessToken;
             Start(async ct => { var page = await client.GetAsync<HoldingPage>(origin!, path, token, ct); return () => {
                 if (memberSelection != target.Character.Id || memberInventoryFor != target.Character.Id) return;
                 memberHoldings = memberHoldings.Concat(page.Items).DistinctBy(x => x.Id).ToArray(); memberHoldingCursor = page.NextCursor;

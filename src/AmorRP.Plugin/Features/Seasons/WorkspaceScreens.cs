@@ -126,9 +126,6 @@ public sealed partial class SeasonsPanel
         if (Owner && ImGui.BeginTabItem("Gathering & Hunting"))
         {
             DrawHuntingManagement();
-            ImGui.Separator();
-            DrawSectionHeading("Supply packages");
-            DrawGatheringSettings();
             ImGui.EndTabItem();
         }
         if (Owner && ImGui.BeginTabItem("Classes"))
