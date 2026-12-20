@@ -40,6 +40,8 @@ public sealed class MainWindow : Window, IDisposable
     }
 
     public MoodleAdapter Moodles { set => communities.Moodles = value; }
+    internal PenumbraHeightTest HeightTest { set => communities.HeightTest = value; }
+    internal void FinishHeightTestFrame() => communities.FinishHeightTestFrame();
     public SessionProximityReader SessionProximity { set => communities.ObserveSessionProximity = value.Read; }
     public void Tick() { communities.EnsureScope(ProductServer.Origin); communities.Tick(); }
     public void SaveUnfocusedBadgeDesigns() => communities.SaveUnfocusedBadgeDesigns();
@@ -120,5 +122,9 @@ public sealed class MainWindow : Window, IDisposable
     public bool OpenContextBilling(CharacterTarget target) => communities.OpenContextBilling(target);
     public void DrawContextBilling() => communities.DrawContextBilling();
     public void ClearContextBilling() => communities.ClearContextBilling();
-    public void Dispose() => communities.Dispose();
+    public void Dispose()
+    {
+        communities.EndHeightTest();
+        communities.Dispose();
+    }
 }

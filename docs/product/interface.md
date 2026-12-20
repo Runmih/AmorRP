@@ -45,6 +45,11 @@ The guide points to Home on the quick bar and adds a tour card to each page it
 visits. Finish saves the interface choices. Server administrators can still use
 Season Management → Testing → Test onboarding to try it without saving.
 
+Under Testing, **Height test** previews presets from an installed Penumbra mod
+with an **Override Height** group. Use a Penumbra collection assigned only to
+your character. **Smaller** and **Bigger** move by the chosen number of presets
+and display the selected height in cm. Reset or leave Testing to restore the
+previous settings.
 
 ## Sessions
 

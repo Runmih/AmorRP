@@ -164,6 +164,7 @@ public sealed partial class SeasonsPanel
         if (IsSeasonAdministrator && ImGui.BeginTabItem("Testing"))
         {
             if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
+            DrawHeightTest();
             ImGui.EndTabItem();
         }
         ImGui.EndTabBar();
