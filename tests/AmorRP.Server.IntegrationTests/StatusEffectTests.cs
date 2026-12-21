@@ -74,6 +74,18 @@ public sealed partial class FoundationTests
         var targetMoodle = Assert.Single((await target.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
         Assert.Equal("Inspired", targetMoodle.Effect.Name);
         Assert.Empty((await owner.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
+
+        var baseSheet = (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        var strength = new StatusEffect(Guid.NewGuid(), 0, "Strength", 30, "stat", 2, "STR", null);
+        strength = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath + "/" + strength.Id, strength);
+        await Command<StatusEffect>(owner, HttpMethod.Post, statusPath + $"/{strength.Id}/self-test",
+            etag: $"\"status-effect:{strength.Id:N}:{strength.Revision}\"");
+        var boosted = (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Equal(baseSheet.Scores, boosted.Scores);
+        Assert.Equal(baseSheet.Attack!.Accuracy + 1, boosted.Attack!.Accuracy);
+        Assert.Equal(baseSheet.Attack.DamageBonus + 1, boosted.Attack.DamageBonus);
+        clock.UtcNow = clock.UtcNow.AddSeconds(31);
+        Assert.Equal(baseSheet.Attack, (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.Attack);
     }
 
     [Fact]

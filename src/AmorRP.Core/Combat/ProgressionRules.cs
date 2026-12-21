@@ -48,6 +48,8 @@ public static class ProgressionRules
         _ => resource ?? "Resource"
     };
 
+    public static int EffectiveScore(int score, int status) => Math.Clamp(score + status, 1, 30);
+
     public static int StatusTotal(IEnumerable<int> amounts)
     {
         var bonus = 0;

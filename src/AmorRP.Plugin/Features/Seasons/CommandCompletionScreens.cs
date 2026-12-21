@@ -24,6 +24,11 @@ public sealed partial class SeasonsPanel
         // A recovered action may belong to another community. Its durable
         // receipt is still acknowledged, but must not overwrite this editor.
         if (!request.AppliesToSeason(community?.Id)) return;
+        if (request.Operation.Kind == CommandKind.EditEditorFolders)
+        {
+            AcceptEditorFolders(request, response);
+            return;
+        }
         if (request.Operation.Kind is CommandKind.FavoriteGroup or CommandKind.UnfavoriteGroup)
         {
             var groupId = request.TargetGroupId();

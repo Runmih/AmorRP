@@ -94,29 +94,35 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         return Gear(gear?.GearJson) is { } data ? new(id.Value, gear!.Name, data) : null;
     }
 
-    private static int Modifier(CombatSheetRow sheet, string ability)
+    private static int EffectTotal(ActiveCombatEffect[] active, string kind, string? ability = null) =>
+        ProgressionRules.StatusTotal(active.Where(effect => effect.Kind == kind && effect.Ability == ability).Select(effect => effect.Amount));
+
+    private static int Modifier(CombatSheetRow sheet, string ability, ActiveCombatEffect[] active)
     {
         var index = ProgressionRules.AbilityIndex(ability);
         ApiFault.Require(index >= 0, 422, "unknown_ability", "Choose a supported ability.");
-        return CombatRules.AbilityModifier(CharacterProgression.Score(sheet, index));
+        return CombatRules.AbilityModifier(ProgressionRules.EffectiveScore(CharacterProgression.Score(sheet, index), EffectTotal(active, "stat", ability)));
     }
 
-    private async Task<CombatAttackProfile> AttackProfileAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct)
+    private async Task<CombatAttackProfile> AttackProfileAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, EquippedItem? weapon, CancellationToken ct) =>
+        AttackProfile(season, member, sheet, weapon, await effects.ActiveModifiersAsync(sheet.CommunityId, sheet.CharacterId, ct));
+
+    private static CombatAttackProfile AttackProfile(CommunityRow season, MembershipRow member, CombatSheetRow sheet, EquippedItem? weapon, ActiveCombatEffect[] active)
     {
         var ability = weapon?.Gear.Ability ?? "STR";
-        var status = await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "attack", ct);
+        var status = EffectTotal(active, "attack");
         var proficiency = weapon == null || SeasonClassService.Selected(season, member).Any(c =>
             c.WeaponProficiencies?.Contains(weapon.Gear.WeaponType ?? CombatRules.OtherWeaponType) == true)
                 ? CombatRules.WeaponProficiency : 0;
-        return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability), proficiency, status,
+        return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability, active), proficiency, status,
             weapon == null ? CombatRules.UnarmedBaseDamage : 0, weapon?.Gear.DiceCount ?? 0, weapon?.Gear.DiceSides ?? 0);
     }
 
     private static int MaximumHp(CombatSheetRow sheet) =>
         CharacterProgression.MaximumHp(sheet);
 
-    internal static CharacterVitals Vitals(CommunityRow season, IEnumerable<SeasonClass> selected, CombatSheetRow? sheet) =>
-        new(sheet?.HitPoints ?? CombatRules.StartingHitPoints, sheet == null ? CombatRules.StartingHitPoints : MaximumHp(sheet),
+    internal static CharacterVitals Vitals(CommunityRow season, IEnumerable<SeasonClass> selected, CombatSheetRow? sheet, int constitutionEffect = 0) =>
+        new(sheet?.HitPoints ?? CombatRules.StartingHitPoints, sheet == null ? CombatRules.StartingHitPoints : CharacterProgression.MaximumHp(sheet, constitutionEffect),
             Math.Max(0, season.BaseMovement + selected.Sum(c => c.MovementModifier) + (sheet?.BonusMovement ?? 0)),
             sheet?.AbilityPoints ?? CharacterVitals.DefaultAbilityPoints, sheet == null ? CharacterVitals.DefaultAbilityPoints : CharacterProgression.MaximumAp(sheet));
 
@@ -127,15 +133,18 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         sheet.HitPoints = (int)Math.Clamp((long)sheet.HitPoints + maximum - oldMaximum, 1, int.MaxValue);
     }
 
-    private async Task<int> ArmorClassAsync(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, CancellationToken ct) =>
-        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX")) + (shield?.Gear.Value ?? 0) + sheet.BonusArmorClass
-        + await effects.ModifierAsync(sheet.CommunityId, sheet.CharacterId, "ac", ct);
+    private static int ArmorClass(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, ActiveCombatEffect[] active) =>
+        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX", active)) + (shield?.Gear.Value ?? 0) + sheet.BonusArmorClass
+        + EffectTotal(active, "ac");
+
+    internal Task<int> ConstitutionEffectAsync(Guid season, Guid character, CancellationToken ct) =>
+        effects.ModifierAsync(season, character, "stat", ct, "CON");
 
     private async Task<int> TargetArmorClassAsync(CombatSheetRow sheet, CancellationToken ct)
     {
         var armor = await GearAsync(sheet, sheet.ArmorId, "armor", ct);
         var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
-        return await ArmorClassAsync(sheet, armor, shield, ct);
+        return ArmorClass(sheet, armor, shield, await effects.ActiveModifiersAsync(sheet.CommunityId, sheet.CharacterId, ct));
     }
 
     private async Task<Holding?[]> EquippedPotionsAsync(CombatSheetRow sheet, int capacity, CancellationToken ct)
@@ -168,12 +177,13 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var armor = await GearAsync(sheet, sheet.ArmorId, "armor", ct);
         var shield = await GearAsync(sheet, sheet.OffHandId, "shield", ct);
         var library = Library(season);
-        var vitals = Vitals(season, SeasonClassService.Selected(season, member), sheet);
+        var active = await effects.ActiveModifiersAsync(season.Id, member.CharacterId, ct);
+        var vitals = Vitals(season, SeasonClassService.Selected(season, member), sheet, EffectTotal(active, "stat", "CON"));
         return new(sheet.Version, CombatRules.Abilities.Select((_, index) => CharacterProgression.Score(sheet, index)).ToArray(), Available(season, sheet), sheet.BonusPoints,
-            vitals.HitPoints, vitals.MaxHitPoints, await ArmorClassAsync(sheet, armor, shield, ct), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
+            vitals.HitPoints, vitals.MaxHitPoints, ArmorClass(sheet, armor, shield, active), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
             library.Version, GrantedSkills(season, member, sheet, library), shield,
-            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), await AttackProfileAsync(season, member, sheet, weapon, ct), vitals.Movement,
-            vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, await effects.ActiveModifiersAsync(season.Id, member.CharacterId, ct));
+            await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), AttackProfile(season, member, sheet, weapon, active), vitals.Movement,
+            vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, active);
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -297,9 +307,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         ApiFault.Require(destination == "" || ItemText.Destination(destination), 422, "invalid_chat_destination",
             "Choose a supported chat channel.");
 
-    private static CombatRoll Roll(CombatSheetRow sheet, string ability, int proficiency = 0, int statusModifier = 0)
+    private static CombatRoll Roll(CombatSheetRow sheet, string ability, ActiveCombatEffect[] active, int proficiency = 0, int statusModifier = 0)
     {
-        var modifier = Modifier(sheet, ability);
+        var modifier = Modifier(sheet, ability, active);
         var die = RandomNumberGenerator.GetInt32(1, 21);
         return new(ability, die, modifier, proficiency, die + modifier + proficiency + statusModifier, statusModifier);
     }
@@ -308,8 +318,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         CommandAsync(h, id, body, "combat.check", async (season, member, operation) =>
         {
             ValidateDestination(body.Destination);
-            var status = await effects.ModifierAsync(id, member.CharacterId, "check", ct, body.Ability);
-            var roll = Roll(await SheetAsync(id, member.CharacterId, false, ct), body.Ability, statusModifier: status);
+            var active = await effects.ActiveModifiersAsync(id, member.CharacterId, ct);
+            var roll = Roll(await SheetAsync(id, member.CharacterId, false, ct), body.Ability, active,
+                statusModifier: EffectTotal(active, "check", body.Ability));
             operation.Summary = $"{roll.Ability} check: {roll.Total}.";
             return roll;
         }, ct);
@@ -356,7 +367,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             SeasonAccess.Action(season, member, "season.moderate");
             var target = await seasons.TargetAsync(id, character, true, ct);
             var sheet = await SheetAsync(id, character, true, ct);
-            var maximum = MaximumHp(sheet);
+            var maximum = CharacterProgression.MaximumHp(sheet, await ConstitutionEffectAsync(id, character, ct));
             var hp = body.RestoreFull ? maximum : body.HitPoints;
             ApiFault.Require(hp >= 0 && hp <= maximum, 422, "invalid_health", $"Choose HP from 0 to {maximum}.");
             sheet.HitPoints = hp;

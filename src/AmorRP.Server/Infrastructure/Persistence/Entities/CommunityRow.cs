@@ -13,6 +13,7 @@ public sealed class CommunityRow
     public long ClassResetPrice { get; set; } = 1000;
     public string ClassCatalog { get; set; } = "[]";
     public string SkillCatalog { get; set; } = "[]";
+    public string? EditorFoldersJson { get; set; }
     public int SkillLibraryVersion { get; set; } = 1;
     public int ClassPolicyVersion { get; set; } = 1;
     public int GroupRecipeLimit { get; set; } = 10;

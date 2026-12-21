@@ -85,19 +85,22 @@ public sealed partial class SeasonsPanel
 
         if (BeginModeratorEditor("SkillEditor"))
         {
+            const string list = "abilities";
+            var folders = DrawEditorFolders(list);
             if (ImGui.BeginTable("AbilityList", 3, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
                 ListActionsColumn();
                 ImGui.TableHeadersRow();
-                foreach (var skill in draft)
+                foreach (var skill in draft.Where(skill => folders.Includes(skill.Id) || !saved.Skills.Any(row => row.Id == skill.Id)))
                 {
                     ImGui.PushID(skill.Id.ToString());
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
                     if (SelectListRow(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
                         editingSkill = skill.Id;
+                    DrawFolderPlacement(list, folders, skill.Id, saved.Skills.Any(row => row.Id == skill.Id));
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted(skill.Kind == "spell" ? "Spell" : "Skill");

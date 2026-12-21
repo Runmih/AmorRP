@@ -51,6 +51,19 @@ your character. **Smaller** and **Bigger** move by the chosen number of presets
 and display the selected height in cm. Reset or leave Testing to restore the
 previous settings.
 
+Season owners can organize status effects, classes, skills and spells, and every
+Recipe Creation list with shared folders. Use **+ Folder**, then right-click a
+saved entry to move it. Editors see the same folder layout for the lists they
+can access. Removing a folder returns its entries to **Unfiled**.
+
+In **Status Effects**, **Ability score** changes the selected score and the
+modifier derived from it. **Ability checks** adds a bonus to the check roll.
+Skills, spells and consumables can activate proximity effects. An **Other**
+item can also provide a proximity effect while carried. Live proximity uses
+eligible nearby participants in the same selected Session. The effect editor's
+**Apply to self** button previews one proximity stack on your character for
+30 seconds, including outside a Session.
+
 ## Sessions
 
 Expand Sessions under the Session board to switch between Hosted and Joined

@@ -13,8 +13,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "dispel", "upgrade", "recover", "hunting-risk"];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk"];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -53,28 +53,30 @@ public sealed partial class SeasonsPanel
             statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
         if (BeginModeratorEditor("StatusEffectEditor"))
         {
+            const string list = "effects";
+            var folders = DrawEditorFolders(list);
             if (ImGui.BeginTable("EffectRows", 2, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ListActionsColumn(2);
-                foreach (var effect in statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
+                foreach (var effect in statusEffects.Where(effect => folders.Includes(effect.Id)).OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     ImGui.PushID(effect.Id.ToString());
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
                     if (SelectListRow(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
                         statusDraft = effect;
+                    DrawFolderPlacement(list, folders, effect.Id);
 
                     ImGui.TableNextColumn();
                     var path = StatusEffectsPath + "/" + effect.Id;
                     var etag = ETag("status-effect", effect.Id, effect.Revision);
-                    ImGui.BeginDisabled(effect.Proximity != null);
-                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: "Test the saved effect on yourself"))
+                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: effect.Proximity == null
+                            ? "Test the saved effect on yourself" : "Preview one stack on yourself for 30 seconds"))
                     {
                         statusTestResult = "";
                         Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
                     }
-                    ImGui.EndDisabled();
                     ImGui.SameLine();
                     if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
                         Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
@@ -104,6 +106,7 @@ public sealed partial class SeasonsPanel
                 var type = StatusModifierIds[modifier];
                 var isDispel = type == "dispel";
                 var instant = type is "upgrade" or "recover";
+                var usesAbility = type is "check" or "stat";
                 var dispel = isDispel ? DrawDispelFields(draft) : null;
                 string? resource = null;
                 var restoreFull = type == "recover" && draft.RestoreFull;
@@ -117,13 +120,13 @@ public sealed partial class SeasonsPanel
                 else if (!isDispel)
                 {
                     DrawSectionHeading("Mechanics");
-                    if (type is "ac" or "attack" or "check" or "hunting-risk")
+                    if (type is "ac" or "attack" or "check" or "stat" or "hunting-risk")
                     {
                         var nearby = draft.Proximity != null;
                         ImGui.Checkbox("Proximity effect", ref nearby);
-                        if (nearby) proximity = DrawProximityRule(draft.Proximity ?? new("pack", Guid.Empty, null, 5, 3));
+                        if (nearby) proximity = DrawProximityRule(draft.Proximity ?? new("pack", Guid.Empty, null, 5, 3, OnUse: true));
                     }
-                    if (modifier == 3) ImGui.Combo("Ability check", ref ability, SkillAbilities, SkillAbilities.Length);
+                    if (usesAbility) ImGui.Combo(type == "check" ? "Ability check" : "Ability score", ref ability, SkillAbilities, SkillAbilities.Length);
                     if (modifier != 0) ImGui.InputInt(type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
                     if (proximity == null)
                     {
@@ -133,15 +136,21 @@ public sealed partial class SeasonsPanel
                         valid = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
                             && (modifier == 0 ? moodle != null : amount != 0);
                     }
-                    else valid = amount != 0 && (proximity.GroupId ?? proximity.ClassId) != Guid.Empty;
+                    else
+                    {
+                        if (duration == 0) duration = StatusProximity.DefaultDuration;
+                        ImGui.InputInt("Duration when used (seconds)", ref duration);
+                        duration = Math.Clamp(duration, 15, 86400);
+                        valid = amount != 0 && (proximity.GroupId ?? proximity.ClassId) != Guid.Empty;
+                    }
                 }
                 else valid = dispel?.Kind != "specific" || dispel.EffectId.HasValue;
 
                 statusDraft = draft with
                 {
-                    Name = name, DurationSeconds = isDispel || instant || proximity != null ? 0 : duration, Modifier = type,
+                    Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
                     Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : (type == "hunting-risk" ? Math.Clamp(amount, -100, 100) : Math.Clamp(amount, -10, 10)),
-                    Ability = modifier == 3 ? SkillAbilities[ability] : null, Moodle = isDispel || instant || proximity != null ? null : moodle, Dispel = dispel,
+                    Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant || proximity != null ? null : moodle, Dispel = dispel,
                     Resource = resource, RestoreFull = restoreFull, AllowOverflow = allowOverflow, Proximity = proximity
                 };
 
@@ -160,6 +169,9 @@ public sealed partial class SeasonsPanel
 
     private StatusProximity DrawProximityRule(StatusProximity rule)
     {
+        var automatic = !rule.OnUse;
+        ImGui.Checkbox("Automatic in a session", ref automatic);
+        Wrapped("Skills and items can activate the effect in a shared session.");
         var mode = rule.Mode == "aura" ? 1 : 0;
         FieldLabel("Behavior");
         ImGui.Combo("##ProximityBehavior", ref mode, ["Pack", "Aura"], 2);
@@ -184,7 +196,7 @@ public sealed partial class SeasonsPanel
         var stacks = rule.MaximumStacks;
         if (mode == 0) ImGui.SliderInt("Maximum stacks", ref stacks, 1, StatusProximity.StackLimit);
         return new(mode == 0 ? "pack" : "aura", source == 0 ? selected : null, source == 1 ? selected : null,
-            radius, mode == 0 ? stacks : 1);
+            radius, mode == 0 ? stacks : 1, OnUse: !automatic);
     }
 
     private static readonly string[] RecoverableResources = [.. ProgressionRules.RecoveryResources];
@@ -253,11 +265,13 @@ public sealed partial class SeasonsPanel
             "ac" => $"{Signed(effect.Amount)} AC",
             "attack" => $"{Signed(effect.Amount)} to attack rolls",
             "check" => $"{Signed(effect.Amount)} to {effect.Ability} checks",
+            "stat" => $"{Signed(effect.Amount)} {effect.Ability} score",
             "hunting-risk" => $"{Signed(effect.Amount)} percentage points to Hunting Risk",
             _ => "Moodle only"
         };
         if (effect.Proximity is { } nearby)
-            return $"{modifier} · {(nearby.Mode == "pack" ? $"Pack · up to {nearby.MaximumStacks} stacks" : "Aura")} · {nearby.Radius} yalms";
+            return $"{modifier} · {(nearby.Mode == "pack" ? $"Pack · up to {nearby.MaximumStacks} stacks" : "Aura")} · {nearby.Radius} yalms"
+                + (whileCarried ? " · While carried" : nearby.OnUse ? " · On use" : " · Automatic in session");
         return (whileCarried ? $"{modifier} · While carried" : $"{modifier} · {TimeSpan.FromSeconds(effect.DurationSeconds):g}")
             + (effect.Moodle is { } visual ? $" · {visual.Name} Moodle" : "");
     }
@@ -275,8 +289,8 @@ public sealed partial class SeasonsPanel
         if (ImGui.BeginCombo("Status effect", label))
         {
             if (ImGui.Selectable("None", selected == null)) selected = null;
-            foreach (var effect in statusEffects.Where(effect => effect.Proximity == null
-                         && (allowUpgrade || effect.Modifier != "upgrade") && (!whileCarried || effect.CanApplyWhileCarried)))
+            foreach (var effect in statusEffects.Where(effect =>
+                         (allowUpgrade || effect.Modifier != "upgrade") && (!whileCarried || effect.CanApplyWhileCarried)))
                 if (ImGui.Selectable(StatusLabel(effect) + "###PickStatus_" + effect.Id, effect.Reference() == selected))
                     selected = effect.Reference();
             ImGui.EndCombo();

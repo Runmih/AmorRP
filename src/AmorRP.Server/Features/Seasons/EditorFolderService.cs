@@ -1,0 +1,138 @@
+using System.Text.Json;
+using AmorRP.Contracts.Common;
+using AmorRP.Contracts.Seasons;
+using AmorRP.Core.Items;
+using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Combat;
+using AmorRP.Server.Infrastructure.Persistence;
+using AmorRP.Server.Infrastructure.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace AmorRP.Server.Features.Seasons;
+
+public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands)
+{
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/api/v2/seasons/{seasonId}/editor-folders/{list}", (HttpContext h, Guid seasonId, string list, EditorFolderService service, CancellationToken ct) =>
+            service.ReadAsync(h, seasonId, list, ct));
+        app.MapPut("/api/v2/seasons/{seasonId}/editor-folders/{list}", (HttpContext h, Guid seasonId, string list, EditorFolderEdit body, EditorFolderService service, CancellationToken ct) =>
+            service.EditAsync(h, seasonId, list, body, ct));
+    }
+
+    private static string? RecipePermission(string list) => list switch
+    {
+        "alchemy" => "items.potion.define",
+        "cooking" => "items.cooking.define",
+        "blacksmithing" => CraftingTypes.BlacksmithRecipePermission,
+        _ => null
+    };
+
+    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "abilities" or "tomes" or "other";
+
+    private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
+        ? new(StringComparer.Ordinal)
+        : JsonSerializer.Deserialize<Dictionary<string, EditorFolders>>(season.EditorFoldersJson)!;
+
+    private static EditorFolders ReadList(Dictionary<string, EditorFolders> lists, string list) =>
+        lists.TryGetValue(list, out var folders) ? folders : new(0, [], []);
+
+    private async Task<IResult> ReadAsync(HttpContext h, Guid seasonId, string list, CancellationToken ct)
+    {
+        ApiFault.Require(ValidList(list), 404, "unknown_editor_list", "Choose an editor list.");
+        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
+        var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
+        if (RecipePermission(list) is { } capability) SeasonAccess.Action(season, member, capability);
+        else SeasonAccess.Owner(season, actor);
+        var folders = ReadList(Lists(season), list);
+        if (actor != season.OwnerCharacterId && folders.Placements.Count > 0)
+        {
+            var assigned = folders.Placements.Keys.ToArray();
+            var groups = db.GroupMemberships.Where(row => row.CommunityId == seasonId && row.CharacterId == actor)
+                .Select(row => row.GroupId);
+            var visible = (await db.Definitions.Where(row => row.CommunityId == seasonId && assigned.Contains(row.Id) && !row.Private
+                && (row.GroupId == null || groups.Contains(row.GroupId.Value))).Select(row => row.Id).ToArrayAsync(ct)).ToHashSet();
+            folders = folders with { Placements = folders.Placements.Where(pair => visible.Contains(pair.Key)).ToDictionary() };
+        }
+        return Results.Json(folders);
+    }
+
+    private async Task<IResult> EditAsync(HttpContext h, Guid seasonId, string list, EditorFolderEdit body, CancellationToken ct)
+    {
+        ApiFault.Require(ValidList(list), 404, "unknown_editor_list", "Choose an editor list.");
+        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
+        var scope = "character:" + actor;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await CommandStore.LockAsync(db, [scope, "season:" + seasonId], ct);
+        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        SeasonAccess.Owner(season, actor);
+        var replay = await commands.ReplayAsync(h, scope, body, ct);
+        if (replay != null) return commands.Replay(replay);
+        var lists = Lists(season);
+        var current = ReadList(lists, list);
+        ApiFault.Require(body.Version == current.Version, 409, "editor_folders_changed", "Reload the shared folders before editing.");
+
+        var folder = current.Folders.FirstOrDefault(row => row.Id == body.FolderId);
+        if (body.Action is "create" or "rename")
+        {
+            ApiFault.Require(PlainText.Error(body.Name, EditorFolders.MaximumName) == null, 422, "invalid_folder_name", "Enter a folder name.");
+            var name = body.Name!.Trim();
+            ApiFault.Require(!current.Folders.Any(row => row.Id != body.FolderId && string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)),
+                409, "duplicate_folder_name", "That folder name is already used in this list.");
+            if (body.Action == "create")
+            {
+                ApiFault.Require(folder == null && body.FolderId is { } id && id != Guid.Empty && current.Folders.Length < EditorFolders.MaximumFolders,
+                    422, "invalid_editor_folder", "A new folder needs an unused ID and space in the list.");
+                current = current with { Folders = [.. current.Folders, new(body.FolderId!.Value, name)] };
+            }
+            else
+            {
+                RequireFolder(folder);
+                current = current with { Folders = current.Folders.Select(row => row.Id == folder!.Id ? row with { Name = name } : row).ToArray() };
+            }
+        }
+        else if (body.Action == "delete")
+        {
+            RequireFolder(folder);
+            current = current with { Folders = current.Folders.Where(row => row.Id != folder!.Id).ToArray(),
+                Placements = current.Placements.Where(pair => pair.Value != folder!.Id).ToDictionary() };
+        }
+        else if (body.Action == "move")
+        {
+            if (body.FolderId.HasValue) RequireFolder(folder);
+            ApiFault.Require(body.ItemId.HasValue && await ContainsItemAsync(season, list, body.ItemId.Value, ct),
+                422, "unknown_editor_item", "Choose a saved item from this list.");
+            var item = body.ItemId!.Value;
+            if (folder == null) current.Placements.Remove(item);
+            else current.Placements[item] = folder.Id;
+        }
+        else throw new ApiFault(422, "invalid_folder_action", "Choose a supported folder action.");
+
+        lists[list] = current with { Version = current.Version + 1 };
+        season.EditorFoldersJson = JsonSerializer.Serialize(lists);
+        var op = commands.New(h, scope, body, actor, seasonId, "editor_folders.edit");
+        op.Summary = "Updated shared editor folders.";
+        var response = await commands.SaveAsync(h, op, new CommandResult<EditorFolders>(op.Id, lists[list]), ct);
+        await tx.CommitAsync(ct);
+        return response;
+    }
+
+    private static void RequireFolder(EditorFolder? folder) =>
+        ApiFault.Require(folder != null, 422, "unknown_editor_folder", "Choose a saved folder from this list.");
+
+    private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
+    {
+        if (list == "classes") return SeasonClassService.Classes(season).Any(row => row.Id == id);
+        if (list == "abilities") return CombatService.Library(season).Skills.Any(row => row.Id == id);
+        if (list == "effects") return await db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id, ct);
+        var types = list switch
+        {
+            "alchemy" => CraftingTypes.Alchemy,
+            "cooking" => CraftingTypes.Cooking,
+            "blacksmithing" => CraftingTypes.Blacksmithing,
+            "tomes" => [CraftingTypes.Tome],
+            _ => CraftingTypes.RewardItems
+        };
+        return await db.Definitions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id && types.Contains(row.TypeId), ct);
+    }
+}

@@ -119,15 +119,15 @@ public sealed partial class CombatService
             var critical = false;
             if (skill.Resolution == "attack")
             {
-                var status = await effects.ModifierAsync(id, member.CharacterId, "attack", ct);
-                roll = Roll(actor, skill.RollAbility, CombatRules.WeaponProficiency, status);
+                var active = await effects.ActiveModifiersAsync(id, member.CharacterId, ct);
+                roll = Roll(actor, skill.RollAbility, active, CombatRules.WeaponProficiency, EffectTotal(active, "attack"));
                 difficulty = enemy?.ArmorClass ?? await TargetArmorClassAsync(target!, ct);
                 applied = CombatRules.Hits(roll.Die, roll.Total, difficulty.Value);
                 critical = roll.Die == 20;
             }
             if (skill.Resolution == "save")
             {
-                if (enemy == null) roll = Roll(target!, skill.RollAbility);
+                if (enemy == null) roll = Roll(target!, skill.RollAbility, await effects.ActiveModifiersAsync(id, target!.CharacterId, ct));
                 else
                 {
                     var die = RandomNumberGenerator.GetInt32(1, 21);
@@ -153,6 +153,11 @@ public sealed partial class CombatService
                     if (effect.Kind == "status")
                     {
                         var status = (await effects.FindAsync(id, effect.Status, ct))!;
+                        if (enemy != null && (status.Proximity != null || status.Modifier == "stat"))
+                        {
+                            failures.Add($"{status.Name} requires a player character target.");
+                            continue;
+                        }
                         if (status.Modifier == "recover" && enemy != null)
                         {
                             ApiFault.Require(status.Resource == ProgressionRules.Health, 422, "invalid_target", "Enemies only have an HP resource.");
@@ -173,7 +178,8 @@ public sealed partial class CombatService
                         continue;
                     }
                     var dice = RollDice(CombatRules.DamageDiceCount(effect.DiceCount, critical), effect.DiceSides);
-                    var adjustment = effect.Ability is { } ability ? Modifier(actor, ability) : 0;
+                    var adjustment = effect.Ability is { } ability
+                        ? Modifier(actor, ability, await effects.ActiveModifiersAsync(id, member.CharacterId, ct)) : 0;
                     var points = CombatRules.Damage(dice, adjustment);
                     rolled += dice;
                     modifier += adjustment;
@@ -186,7 +192,11 @@ public sealed partial class CombatService
                     }
                     else
                     {
-                        if (target != null) SetHitPoints(target, target.HitPoints + ProgressionRules.RecoveryAmount(target.HitPoints, MaximumHp(target), points));
+                        if (target != null)
+                        {
+                            var maximum = CharacterProgression.MaximumHp(target, await ConstitutionEffectAsync(id, target.CharacterId, ct));
+                            SetHitPoints(target, target.HitPoints + ProgressionRules.RecoveryAmount(target.HitPoints, maximum, points));
+                        }
                         healing += TargetHp() - before;
                     }
                 }

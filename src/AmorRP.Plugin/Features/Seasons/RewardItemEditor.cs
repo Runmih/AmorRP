@@ -41,18 +41,21 @@ public sealed partial class SeasonsPanel
     {
         if (ImGui.Button("+ New item")) NewRewardItem();
         if (!BeginModeratorEditor("RewardItemEditor")) return;
+        const string list = "other";
+        var folders = DrawEditorFolders(list);
         if (ImGui.BeginTable("RewardItemRows", 3, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Effect use", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableHeadersRow();
-            foreach (var item in definitions.Where(item => CraftingTypes.IsRewardItem(item.TypeId))
+            foreach (var item in definitions.Where(item => CraftingTypes.IsRewardItem(item.TypeId) && folders.Includes(item.Id))
                          .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
             {
                 ImGui.TableNextColumn();
                 if (SelectListRow(item.Name.Replace("##", "# #") + "###RewardItem" + item.Id, editingRewardItem?.Id == item.Id))
                     EditRewardItem(item);
+                DrawFolderPlacement(list, folders, item.Id);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(TypeName(item.TypeId));
                 ImGui.TableNextColumn();

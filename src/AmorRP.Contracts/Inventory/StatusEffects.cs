@@ -4,10 +4,12 @@ public sealed record StatusEffectReference(Guid Id, int Revision);
 
 public sealed record StatusDispel(string Kind, Guid? EffectId = null);
 
-public sealed record StatusProximity(string Mode, Guid? GroupId, Guid? ClassId, int Radius, int MaximumStacks)
+public sealed record StatusProximity(string Mode, Guid? GroupId, Guid? ClassId, int Radius, int MaximumStacks,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool OnUse = false)
 {
     public const int MaximumRadius = 30;
     public const int StackLimit = 10;
+    public const int DefaultDuration = 300;
 }
 
 public sealed record StatusEffect(Guid Id, int Revision, string Name, int DurationSeconds,
@@ -21,6 +23,6 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     public StatusEffectReference Reference() => new(Id, Revision);
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanApplyWhileCarried => DurationSeconds > 0 && Proximity == null
-        && Modifier is "ac" or "attack" or "check" or "hunting-risk";
+    public bool CanApplyWhileCarried => (DurationSeconds > 0 || Proximity != null)
+        && Modifier is "ac" or "attack" or "check" or "stat" or "hunting-risk";
 }

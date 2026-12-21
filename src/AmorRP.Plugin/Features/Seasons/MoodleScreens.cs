@@ -63,6 +63,7 @@ public sealed partial class SeasonsPanel
     {
         moodleRefresh.Reset();
         ResetStatusEffects();
+        ResetEditorFolders();
         hadActiveMoodleGrants = null;
         lastMoodleGrantError = null;
         ownershipEffectRefresh.Reset();

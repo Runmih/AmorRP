@@ -124,8 +124,13 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             from sheet in sheets.DefaultIfEmpty()
             select new { member.CharacterId, member.ClassIds, Sheet = sheet }).ToArrayAsync(ct);
         var classes = SeasonClassService.Classes(season);
-        return characters.ToDictionary(row => row.CharacterId,
-            row => CombatService.Vitals(season, classes.Where(c => row.ClassIds.Contains(c.Id)), row.Sheet));
+        var vitals = new Dictionary<Guid, CharacterVitals>();
+        foreach (var row in characters)
+        {
+            var constitution = row.Sheet == null ? 0 : await combat.ConstitutionEffectAsync(season.Id, row.CharacterId, ct);
+            vitals.Add(row.CharacterId, CombatService.Vitals(season, classes.Where(c => row.ClassIds.Contains(c.Id)), row.Sheet, constitution));
+        }
+        return vitals;
     }
 
     private async Task<IResult> Edit(HttpContext h, Guid seasonId, PlaySessionEdit edit, CancellationToken ct)

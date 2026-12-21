@@ -20,12 +20,13 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
     }
 
     internal static int Score(CombatSheetRow sheet, int index) => CombatRules.BaseScore + sheet.Allocated[index] + sheet.PermanentScores[index];
-    internal static int MaximumHp(CombatSheetRow sheet) => CombatRules.HitPointMaximum(Score(sheet, CombatRules.ConstitutionIndex)) + sheet.BonusHitPoints;
+    internal static int MaximumHp(CombatSheetRow sheet, int constitutionEffect = 0) =>
+        CombatRules.HitPointMaximum(ProgressionRules.EffectiveScore(Score(sheet, CombatRules.ConstitutionIndex), constitutionEffect)) + sheet.BonusHitPoints;
     internal static int MaximumAp(CombatSheetRow sheet) => CharacterVitals.DefaultAbilityPoints + sheet.BonusAbilityPoints;
 
-    internal async Task<string> ApplyInstantAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    internal async Task<string> ApplyInstantAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct, int constitutionEffect = 0)
     {
-        if (effect.Modifier == "recover") return await RecoverAsync(season, character, effect, ct);
+        if (effect.Modifier == "recover") return await RecoverAsync(season, character, effect, ct, constitutionEffect);
 
         var sheet = await SheetAsync(db, season, character, true, ct);
         ApiFault.Require(!sheet.AppliedUpgrades.Contains(effect.Id), 409, "upgrade_already_used", "This character already received that permanent upgrade this season.");
@@ -70,7 +71,7 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
         return $"Permanently gained +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
     }
 
-    private async Task<string> RecoverAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    private async Task<string> RecoverAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct, int constitutionEffect)
     {
         int restored;
         if (effect.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints)
@@ -78,7 +79,7 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
             var sheet = await SheetAsync(db, season, character, true, ct);
             var hp = effect.Resource == ProgressionRules.Health;
             var current = hp ? sheet.HitPoints : sheet.AbilityPoints;
-            var maximum = hp ? MaximumHp(sheet) : MaximumAp(sheet);
+            var maximum = hp ? MaximumHp(sheet, constitutionEffect) : MaximumAp(sheet);
             restored = ProgressionRules.RecoveryAmount(current, maximum, effect.Amount, effect.RestoreFull, effect.AllowOverflow);
             if (hp) sheet.HitPoints += restored;
             else sheet.AbilityPoints += restored;

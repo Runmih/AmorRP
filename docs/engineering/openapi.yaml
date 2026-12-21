@@ -10674,6 +10674,77 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Verified season character
       x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/editor-folders/{list}:
+    get:
+      operationId: readEditorFolders
+      summary: Read the folders and visible placements for a shared editor list
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [effects, classes, abilities, alchemy, cooking, blacksmithing, tomes, other]
+      responses:
+        '200':
+          description: Shared folders and placements
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EditorFolders'}
+        '403':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner or creator for this recipe list
+      x-implementation-status: implemented
+    put:
+      operationId: editEditorFolders
+      summary: Create, rename or remove a shared folder, or move a saved entry
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [effects, classes, abilities, alchemy, cooking, blacksmithing, tomes, other]
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EditorFolderEdit'}
+      responses:
+        '200':
+          description: Updated shared folders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId: {type: string, format: uuid}
+                  result: {$ref: '#/components/schemas/EditorFolders'}
+                required: [operationId, result]
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/status-effects:
     get:
       operationId: listStatusEffects
@@ -12433,6 +12504,33 @@ components:
       required:
       - id
       - revision
+    EditorFolders:
+      type: object
+      properties:
+        version: {type: integer, minimum: 0}
+        folders:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string, maxLength: 40}
+            required: [id, name]
+        placements:
+          type: object
+          description: Saved entry IDs mapped to folder IDs. Entries without a mapping are unfiled.
+          additionalProperties: {type: string, format: uuid}
+      required: [version, folders, placements]
+    EditorFolderEdit:
+      type: object
+      properties:
+        version: {type: integer, minimum: 0}
+        action: {type: string, enum: [create, rename, delete, move]}
+        folderId: {type: string, format: uuid, nullable: true}
+        name: {type: string, maxLength: 40, nullable: true}
+        itemId: {type: string, format: uuid, nullable: true}
+      required: [version, action]
     StatusEffect:
       type: object
       properties:
@@ -12458,6 +12556,7 @@ components:
           - ac
           - attack
           - check
+          - stat
           - hunting-risk
           - dispel
           - upgrade
@@ -12500,7 +12599,7 @@ components:
         proximity:
           type: object
           nullable: true
-          description: Passive modifier for nearby participants in the same selected session. Choose one group or class as the source.
+          description: Modifier for nearby participants in the same selected session. Choose one group or class as the source.
           properties:
             mode:
               type: string
@@ -12521,6 +12620,10 @@ components:
               type: integer
               minimum: 1
               maximum: 10
+            onUse:
+              type: boolean
+              default: false
+              description: Require an active skill, consumed item or carried item for this proximity rule.
       required:
       - id
       - revision

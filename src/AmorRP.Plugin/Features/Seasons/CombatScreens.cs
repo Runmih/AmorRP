@@ -105,16 +105,25 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(CombatRules.Abilities[i]);
                 ImGui.TableNextColumn();
-                var previewScore = sheet.Scores[i] + allocation[i];
+                var baseScore = sheet.Scores[i] + allocation[i];
+                var statEffects = active.Where(effect => effect.Kind == "stat" && effect.Ability == CombatRules.Abilities[i]).ToArray();
+                var statChange = ProgressionRules.StatusTotal(statEffects.Select(effect => effect.Amount));
+                var previewScore = ProgressionRules.EffectiveScore(baseScore, statChange);
                 ImGui.TextColored(InventoryGold, $"{previewScore} ({Signed(CombatRules.AbilityModifier(previewScore))})");
                 ImGui.TableNextColumn();
                 DrawAbilityTier(previewScore);
                 ImGui.TableNextColumn();
                 var checkEffects = active.Where(effect => effect.Kind == "check" && effect.Ability == CombatRules.Abilities[i]).ToArray();
-                if (checkEffects.Length == 0) ImGui.TextDisabled("—");
-                else
+                if (statEffects.Length == 0 && checkEffects.Length == 0) ImGui.TextDisabled("—");
+                if (statEffects.Length > 0)
                 {
-                    ImGui.TextUnformatted(Signed(ProgressionRules.StatusTotal(checkEffects.Select(effect => effect.Amount))));
+                    ImGui.TextUnformatted(Signed(statChange) + " score");
+                    if (ImGui.IsItemHovered()) DrawCombatEffectTooltip(statEffects, "Ability score", $"Base score {baseScore}");
+                }
+                if (checkEffects.Length > 0)
+                {
+                    if (statEffects.Length > 0) ImGui.SameLine();
+                    ImGui.TextUnformatted(Signed(ProgressionRules.StatusTotal(checkEffects.Select(effect => effect.Amount))) + " check");
                     if (ImGui.IsItemHovered()) DrawCombatEffectTooltip(checkEffects, "Ability check");
                 }
                 if (canAllocate)
@@ -127,7 +136,7 @@ public sealed partial class SeasonsPanel
                     ImGui.EndDisabled();
                     ImGui.SameLine();
                     var nextCost = CombatRules.AllocationCost(purchased[i] + allocation[i], 1);
-                    var atCap = purchased[i] + allocation[i] >= CombatRules.PointBuyMaximum || previewScore >= CombatRules.MaximumScore;
+                    var atCap = purchased[i] + allocation[i] >= CombatRules.PointBuyMaximum || baseScore >= CombatRules.MaximumScore;
                     ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
                         || atCap);
                     if (ImGui.SmallButton("+")) allocation[i]++;
@@ -332,7 +341,8 @@ public sealed partial class SeasonsPanel
                 var tested = ReadCommand<StatusEffect>(response.Json);
                 combatRefresh.Invalidate();
                 if (tested.Modifier is "upgrade" or "recover") inventoryRefresh.Invalidate();
-                statusTestResult = tested.Dispel != null || tested.Modifier is "upgrade" or "recover" ? $"Applied {tested.Name} to yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
+                statusTestResult = tested.Proximity != null ? $"Previewing one stack of {tested.Name} for 30 seconds."
+                    : tested.Dispel != null || tested.Modifier is "upgrade" or "recover" ? $"Applied {tested.Name} to yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
                     ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
                 actionResult = statusTestResult;
                 break;

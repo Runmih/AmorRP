@@ -94,6 +94,7 @@ public static class UserFeedback
         CommandKind.CancelOwnership => "Ownership transfer cancelled.",
         CommandKind.PublishAnnouncement => "Announcement published.",
         CommandKind.SaveStatusEffect => "Status effect saved.",
+        CommandKind.EditEditorFolders => "Shared folders updated.",
         CommandKind.DeleteStatusEffect => "Status effect deleted.",
         CommandKind.TestStatusEffect => "Status effect applied to your character.",
         CommandKind.UseItem => "Item consumed.",

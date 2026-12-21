@@ -13,10 +13,11 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
 {
     private static readonly TimeSpan ObservationLifetime = TimeSpan.FromSeconds(12);
     private sealed record Sample(Guid Room, IReadOnlyDictionary<Guid, float> Nearby, DateTimeOffset ExpiresAt);
+    private sealed record Applied(Guid Bearer, StatusEffect Effect, DateTimeOffset ExpiresAt);
     private readonly Dictionary<Guid, StatusEffect[]> loadedRules = [];
 
-    internal async Task<bool> EnabledAsync(Guid season, CancellationToken ct) =>
-        (await RulesAsync(season, ct)).Length > 0;
+    internal Task<bool> EnabledAsync(Guid season, CancellationToken ct) =>
+        db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season && row.EffectJson.Contains("\"Proximity\":"), ct);
 
     private async Task<StatusEffect[]> RulesAsync(Guid season, CancellationToken ct)
     {
@@ -59,10 +60,15 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                 neighbors.Add((peer, Math.Max(distance, reverse), other.ExpiresAt));
         }
         if (neighbors.Count == 0) return [];
-        var rules = await RulesAsync(season, ct);
-        if (rules.Length == 0) return [];
-
         var ids = neighbors.Select(neighbor => neighbor.Id).Append(actor).ToArray();
+        var automatic = (await RulesAsync(season, ct)).Where(effect => !effect.Proximity!.OnUse).ToArray();
+        var grants = (await StatusEffectService.ReadGrantsAsync(db, season, ids, now, ct))
+            .Select(row => new Applied(row.CharacterId, StatusEffectService.Decode(row.EffectJson)!, row.ExpiresAt));
+        var carried = await CarriedItemEffects.ReadAsync(db, season, ids, ct);
+        var applied = grants.Concat(ids.SelectMany(id => carried[id].Select(row => new Applied(id, row.Effect, DateTimeOffset.MaxValue))))
+            .Where(row => row.Effect.Proximity != null).ToArray();
+        var rules = automatic.Concat(applied.Select(row => row.Effect)).DistinctBy(effect => effect.Reference()).ToArray();
+        if (rules.Length == 0) return [];
         var members = await (from player in db.PlaySessionPlayers.AsNoTracking()
                              join membership in db.Memberships.AsNoTracking()
                                  on new { CommunityId = player.SeasonId, player.CharacterId }
@@ -79,20 +85,31 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                            select new { member.GroupId, member.CharacterId }).ToArrayAsync(ct);
         var byGroup = groups.ToLookup(row => row.GroupId, row => row.CharacterId);
 
-        var effects = new List<ActiveCombatEffect>();
+        var effects = new Dictionary<Guid, ActiveCombatEffect>();
+        var passiveIds = automatic.Select(effect => effect.Reference()).ToHashSet();
+        var activeByBearer = applied.ToLookup(row => (row.Effect.Reference(), row.Bearer), row => row.ExpiresAt);
         foreach (var effect in rules)
         {
             var rule = effect.Proximity!;
+            var reference = effect.Reference();
+            var passive = passiveIds.Contains(reference);
             bool Eligible(Guid id) => members.TryGetValue(id, out var member)
                 && (rule.GroupId is { } groupId ? byGroup[groupId].Contains(id) : member.ClassIds.Contains(rule.ClassId!.Value));
             if (rule.Mode == "pack" && !Eligible(actor)) continue;
+            DateTimeOffset End(Guid bearer) => passive ? DateTimeOffset.MaxValue
+                : activeByBearer[(reference, bearer)].DefaultIfEmpty(DateTimeOffset.MinValue).Max();
             var nearby = neighbors.Where(neighbor => neighbor.Distance <= rule.Radius && Eligible(neighbor.Id))
-                .OrderByDescending(neighbor => neighbor.ExpiresAt).Take(rule.MaximumStacks).ToArray();
+                .Select(neighbor =>
+                {
+                    var activeUntil = End(rule.Mode == "pack" ? actor : neighbor.Id);
+                    return activeUntil < neighbor.ExpiresAt ? activeUntil : neighbor.ExpiresAt;
+                }).Where(expiry => expiry > now).OrderDescending().Take(rule.MaximumStacks).ToArray();
             if (nearby.Length == 0) continue;
-            var lastObservation = nearby[^1].ExpiresAt;
+            var lastObservation = nearby[^1];
             var expiry = lastObservation < sample.ExpiresAt ? lastObservation : sample.ExpiresAt;
-            effects.Add(new(effect.Name, effect.Modifier, effect.Amount * nearby.Length, effect.Ability, expiry, Proximity: true));
+            // An active older revision remains usable without stacking with the same effect's automatic revision.
+            effects.TryAdd(effect.Id, new(effect.Name, effect.Modifier, effect.Amount * nearby.Length, effect.Ability, expiry, Proximity: true));
         }
-        return effects.ToArray();
+        return effects.Values.ToArray();
     }
 }

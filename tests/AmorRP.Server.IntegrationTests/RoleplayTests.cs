@@ -19,6 +19,36 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Editor_folders_share_recipe_placements_without_granting_edit_access()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        using var creator = factory.CreateClient();
+        await Login(host, "65541");
+        var creatorId = (await Login(creator, "65542")).Character.Id;
+        var season = await Create(host);
+        await GrantHome(host, season, creatorId, "items.potion.define");
+        var recipe = await Recipe(host, season, cost: 1);
+        var path = $"/api/v2/seasons/{season.Id}/editor-folders/alchemy";
+        var folder = Guid.NewGuid();
+        var created = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(0, "create", folder, "Medicines"));
+        var filed = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(created.Version, "move", folder, ItemId: recipe.Id));
+        var visible = (await creator.GetFromJsonAsync<EditorFolders>(path, ct))!;
+        Assert.Equal("Medicines", Assert.Single(visible.Folders).Name);
+        Assert.Equal(folder, visible.Placements[recipe.Id]);
+        using (var request = Request(HttpMethod.Put, path, new EditorFolderEdit(visible.Version, "delete", folder)))
+        using (var denied = await creator.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var request = Request(HttpMethod.Put, path, new EditorFolderEdit(created.Version, "delete", folder)))
+        using (var stale = await host.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var removed = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(filed.Version, "delete", folder));
+        Assert.Empty(removed.Folders);
+        Assert.Empty(removed.Placements);
+        Assert.Equal(recipe.Id, (await creator.GetFromJsonAsync<Definition>($"/api/v2/seasons/{season.Id}/item-definitions/{recipe.Id}", ct))!.Id);
+    }
+
+    [Fact]
     public async Task Proximity_effects_require_matching_session_reports_and_refresh_as_players_move()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -41,6 +71,28 @@ public sealed partial class FoundationTests
         var aura = new StatusEffect(Guid.NewGuid(), 0, "Miasma", 0, "check", -1, "CON", null,
             Proximity: new("aura", group.Id, null, 5, 1));
         await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + aura.Id, aura);
+        var sprint = new StatusEffect(Guid.NewGuid(), 0, "Pack agility", 60, "stat", 4, "DEX", null,
+            Proximity: new("pack", group.Id, null, 5, 2, OnUse: true));
+        sprint = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + sprint.Id, sprint);
+        var draft = new CombatSkill(Guid.NewGuid(), "Rally the pack", "", "skill", "spark", "self", "automatic", "DEX", 12,
+            [new("status", Status: sprint.Reference())]);
+        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [draft]));
+        var scout = new SeasonClass(Guid.NewGuid(), "Scout", "", [], [draft.Id]);
+        var policy = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [scout])));
+        await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(policy.PolicyVersion, 1, [scout.Id], 0));
+        var torchEffect = new StatusEffect(Guid.NewGuid(), 0, "Torchlight", 60, "stat", 4, "WIS", null,
+            Proximity: new("aura", group.Id, null, 5, 1, OnUse: true));
+        torchEffect = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + torchEffect.Id, torchEffect);
+        var categories = (await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items;
+        var category = Assert.Single(categories, row => row.AllowedTypeIds.Contains("other")).Id;
+        var torch = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
+            "other", "Torch", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference(), AppliesWhileCarried: true));
+        var carried = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, torch.Id, torch.Revision, 1));
+        var baseline = (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{sprint.Id}/self-test", etag: $"\"status-effect:{sprint.Id:N}:{sprint.Revision}\"");
+        Assert.Equal(baseline.ArmorClass + 2, (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
+        clock.UtcNow = clock.UtcNow.AddSeconds(31);
+        Assert.Equal(baseline.ArmorClass, (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
 
         Task<Guid> Edit(HttpClient client, PlaySessionEdit change) =>
             Command<Guid>(client, HttpMethod.Post, root + "/play-session/commands", change);
@@ -62,6 +114,18 @@ public sealed partial class FoundationTests
         await Observe(ally, room, new PlaySessionDistance(hostId, 3));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
         Assert.Equal(-1, (await Check("CON")).StatusModifier);
+        Assert.Equal(-1, (await Check("DEX")).Modifier);
+        Assert.Equal(1, (await Check("WIS")).Modifier);
+        await Command<SkillResult>(host, HttpMethod.Post, root + "/combat/skill-uses", new SkillUse(draft.Id, library.Version, null));
+        Assert.Equal(1, (await Check("DEX")).Modifier);
+        Assert.Equal(0, (await Check("DEX")).StatusModifier);
+        await Command<Holding>(ally, HttpMethod.Post, root + $"/inventory/{carried.Id}/discard", new DiscardRequest(1, carried.Version));
+        Assert.Equal(-1, (await Check("WIS")).Modifier);
+        var consumable = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
+            "other", "Torch potion", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference()));
+        var potion = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, consumable.Id, consumable.Revision, 1));
+        await Command<ConsumptionResult>(ally, HttpMethod.Post, root + $"/inventory/{potion.Id}/use", new ConsumptionRequest(potion.Version, false, ""));
+        Assert.Equal(1, (await Check("WIS")).Modifier);
         await Observe(secondAlly, Guid.NewGuid(), new PlaySessionDistance(hostId, 4));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
         await Observe(secondAlly, room, new PlaySessionDistance(hostId, 4));
@@ -72,6 +136,8 @@ public sealed partial class FoundationTests
         clock.UtcNow = clock.UtcNow.AddSeconds(13);
         Assert.Equal(0, (await Check("STR")).StatusModifier);
         Assert.Equal(0, (await Check("CON")).StatusModifier);
+        Assert.Equal(-1, (await Check("DEX")).Modifier);
+        Assert.Equal(-1, (await Check("WIS")).Modifier);
     }
 
     [Fact]

@@ -540,6 +540,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("DownedEffectJson")
                         .HasColumnType("text");
 
+                    b.Property<string>("EditorFoldersJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("GatheringVersion")
                         .HasColumnType("integer");
 

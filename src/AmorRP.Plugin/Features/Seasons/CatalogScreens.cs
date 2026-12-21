@@ -108,6 +108,8 @@ public sealed partial class SeasonsPanel
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .35f); if (!narrow) ImGui.TableSetupColumn("Editor", ImGuiTableColumnFlags.WidthStretch, .65f);
         ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
         if (ImGui.Button("+ New recipe")) NewRecipe();
+        var list = recipeDiscipline.ToString().ToLowerInvariant();
+        var folders = DrawEditorFolders(list);
         var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId) && (Owner || !recipe.Private
             && (recipe.GroupId == null || communityGroups.Any(group => group.Id == recipe.GroupId && group.IsMember)))).ToArray();
         if (ImGui.BeginTable("RecipeRows", 5, ListRows))
@@ -118,12 +120,13 @@ public sealed partial class SeasonsPanel
             ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed);
             ListActionsColumn();
             ImGui.TableHeadersRow();
-            foreach (var recipe in recipes)
+            foreach (var recipe in recipes.Where(recipe => folders.Includes(recipe.Id)))
             {
                 ImGui.PushID(recipe.Id.ToString());
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 if (SelectListRow(recipe.Name + "###Recipe", definitionEditId == recipe.Id)) SelectRecipe(recipe);
+                DrawFolderPlacement(list, folders, recipe.Id);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{recipe.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();

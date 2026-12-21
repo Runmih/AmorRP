@@ -307,17 +307,20 @@ public sealed partial class SeasonsPanel
 
         if (BeginModeratorEditor("ClassEditor"))
         {
+            const string list = "classes";
+            var folders = DrawEditorFolders(list);
             if (ImGui.BeginTable("ClassRows", 2, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ListActionsColumn();
-                foreach (var row in draft.Classes)
+                foreach (var row in draft.Classes.Where(row => folders.Includes(row.Id) || !state.Policy.Classes.Any(saved => saved.Id == row.Id)))
                 {
                     ImGui.PushID(row.Id.ToString());
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
                     if (SelectListRow(row.Name.Replace("##", "# #") + "###Class_" + row.Id, editingClass == row.Id))
                         editingClass = row.Id;
+                    DrawFolderPlacement(list, folders, row.Id, state.Policy.Classes.Any(saved => saved.Id == row.Id));
                     ImGui.TableNextColumn();
                     if (RowAction(FontAwesomeIcon.Trash, "Delete class", destructive: true))
                     {

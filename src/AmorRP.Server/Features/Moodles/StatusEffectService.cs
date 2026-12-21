@@ -101,12 +101,17 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         var op = commands.New(http, scope, null, actor, seasonId, test ? "status_effect.test" : "status_effect.delete");
         if (test)
         {
-            ApiFault.Require(effect.Proximity == null, 422, "proximity_requires_session", "Test a proximity effect with nearby participants in a shared Session.");
             ApiFault.Require(season.SeasonState == "active", 409, "status_effect_test_inactive", "Select the active season to test the effect.");
-            var applied = await ApplyAsync(seasonId, actor, effect, ct);
+            var preview = effect.Proximity == null ? effect : effect with
+            {
+                Id = MoodleService.EffectId(seasonId, actor, "proximity-test", effect.Id.ToString("N")),
+                Name = $"Preview: {effect.Name}", DurationSeconds = 30, Proximity = null
+            };
+            var applied = await ApplyAsync(seasonId, actor, preview, ct);
             RequireApplied(applied.Applied);
             op.SubjectCharacterId = actor;
-            op.Summary = applied.Message ?? $"Applied {effect.Name} to self for testing.";
+            op.Summary = applied.Message ?? (effect.Proximity == null ? $"Applied {effect.Name} to self for testing."
+                : $"Previewed one stack of {effect.Name} for 30 seconds.");
         }
         else
         {
@@ -130,9 +135,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                 && rule.Radius is >= 1 and <= StatusProximity.MaximumRadius
                 && rule.MaximumStacks is >= 1 and <= StatusProximity.StackLimit
                 && (rule.Mode == "pack" || rule.MaximumStacks == 1)
-                && effect.DurationSeconds == 0 && effect.Moodle == null && effect.Resource == null
+                && (effect.DurationSeconds is >= 15 and <= 86400 || !rule.OnUse && effect.DurationSeconds == 0)
+                && effect.Moodle == null && effect.Resource == null
                 && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null
-                && effect.Modifier is "ac" or "attack" or "check" or "hunting-risk" && ValidModifier(effect);
+                && ValidModifier(effect);
         if (effect.Modifier is "upgrade" or "recover")
             return effect.DurationSeconds == 0 && effect.Moodle == null && effect.Dispel == null && effect.Ability == null
                 && (effect.RestoreFull ? effect.Modifier == "recover" && effect.Amount == 0 : effect.Amount is >= 1 and <= ProgressionRules.MaximumUpgradeAmount)
@@ -154,7 +160,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
     {
         "display" => effect.Amount == 0 && effect.Ability == null && effect.Moodle != null,
         "ac" or "attack" => effect.Amount is >= -10 and <= 10 and not 0 && effect.Ability == null,
-        "check" => effect.Amount is >= -10 and <= 10 and not 0 && CombatRules.Abilities.Contains(effect.Ability!),
+        "check" or "stat" => effect.Amount is >= -10 and <= 10 and not 0 && CombatRules.Abilities.Contains(effect.Ability!),
         "hunting-risk" => effect.Amount is >= -100 and <= 100 and not 0 && effect.Ability == null,
         _ => false
     };
@@ -166,14 +172,17 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             .Where(row => row.CommunityId == season && row.Id == reference.Id && row.Revision == reference.Revision)
             .Select(row => row.EffectJson).SingleOrDefaultAsync(ct);
         ApiFault.Require(json != null, 422, "unknown_status_effect", "Choose a saved status effect from this season.");
-        var effect = Decode(json);
-        ApiFault.Require(effect?.Proximity == null, 422, "invalid_direct_effect", "Proximity effects activate in Sessions.");
-        return effect;
+        return Decode(json);
     }
 
     internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
     {
-        if (effect.Modifier is "upgrade" or "recover") return (true, await progression.ApplyInstantAsync(season, character, effect, ct));
+        if (effect.Modifier is "upgrade" or "recover")
+        {
+            var constitution = effect is { Modifier: "recover", Resource: ProgressionRules.Health }
+                ? await ModifierAsync(season, character, "stat", ct, "CON") : 0;
+            return (true, await progression.ApplyInstantAsync(season, character, effect, ct, constitution));
+        }
         var now = time.GetUtcNow();
         if (effect.Dispel is { } dispel)
             return (true, await DispelAsync(season, character, dispel, now, ct));
@@ -190,8 +199,8 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             db.StatusGrants.Add(current);
         }
         current.EffectJson = Encode(effect);
-        current.ExpiresAt = now.AddSeconds(effect.DurationSeconds);
-        return (true, null);
+        current.ExpiresAt = now.AddSeconds(effect.DurationSeconds > 0 ? effect.DurationSeconds : StatusProximity.DefaultDuration);
+        return (true, effect.Proximity == null ? null : $"{effect.Name} activated for nearby players in a shared Session");
     }
 
     private async Task<string> DispelAsync(Guid season, Guid character, StatusDispel dispel, DateTimeOffset now, CancellationToken ct)
@@ -213,15 +222,27 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
     internal async Task<AmorRP.Contracts.Combat.ActiveCombatEffect[]> ActiveModifiersAsync(Guid season, Guid character, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var rows = await db.StatusGrants.AsNoTracking().Where(row => row.CommunityId == season
-            && row.CharacterId == character && row.ExpiresAt > now).Select(row => new { row.EffectJson, row.ExpiresAt }).ToArrayAsync(ct);
-        var timed = rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0)
+        var rows = await ReadGrantsAsync(season, [character], now, ct);
+        var timed = rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0 && row.Effect.Proximity == null)
             .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt));
-        var carried = (await CarriedItemEffects.ReadAsync(db, season, character, ct)).Select(item =>
+        var carried = (await CarriedItemEffects.ReadAsync(db, season, character, ct)).Where(item => item.Effect.Proximity == null).Select(item =>
             new AmorRP.Contracts.Combat.ActiveCombatEffect(item.Effect.Name, item.Effect.Modifier, item.Effect.Amount,
                 item.Effect.Ability, DateTimeOffset.MaxValue, WhileCarried: true));
         return [.. timed, .. carried, .. await proximity.EffectsAsync(season, character, ct)];
     }
+
+    internal static async Task<StatusEffectGrantRow[]> ReadGrantsAsync(AmorDbContext db, Guid season, Guid[] characters, DateTimeOffset now, CancellationToken ct)
+    {
+        var saved = await db.StatusGrants.AsNoTracking().Where(row => row.CommunityId == season
+            && characters.Contains(row.CharacterId) && row.ExpiresAt > now).ToArrayAsync(ct);
+        var pending = db.ChangeTracker.Entries<StatusEffectGrantRow>().Where(entry => entry.State is EntityState.Added or EntityState.Modified
+            && entry.Entity.CommunityId == season && characters.Contains(entry.Entity.CharacterId)).Select(entry => entry.Entity)
+            .ToDictionary(row => row.Id);
+        return saved.Where(row => !pending.ContainsKey(row.Id)).Concat(pending.Values.Where(row => row.ExpiresAt > now)).ToArray();
+    }
+
+    private Task<StatusEffectGrantRow[]> ReadGrantsAsync(Guid season, Guid[] characters, DateTimeOffset now, CancellationToken ct) =>
+        ReadGrantsAsync(db, season, characters, now, ct);
 
     internal async Task<int> ModifierAsync(Guid season, Guid character, string modifier, CancellationToken ct, string? ability = null) =>
         ProgressionRules.StatusTotal((await ActiveModifiersAsync(season, character, ct))
