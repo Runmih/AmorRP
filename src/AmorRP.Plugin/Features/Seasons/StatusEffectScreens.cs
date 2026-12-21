@@ -51,22 +51,19 @@ public sealed partial class SeasonsPanel
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
         if (ImGui.Button("New status effect"))
             statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
+        ImGui.EndDisabled();
         if (BeginModeratorEditor("StatusEffectEditor"))
         {
-            const string list = "effects";
-            var folders = DrawEditorFolders(list);
+            var folders = BeginEditorFolderTree("effects", "Effects");
             if (ImGui.BeginTable("EffectRows", 2, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ListActionsColumn(2);
-                foreach (var effect in statusEffects.Where(effect => folders.Includes(effect.Id)).OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
+                DrawEditorFolderRows(folders, statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase), effect => effect.Id, (effect, branch) =>
                 {
                     ImGui.PushID(effect.Id.ToString());
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    if (SelectListRow(StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
+                    if (SelectEditorTreeEntry(folders, branch, effect.Id, StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
                         statusDraft = effect;
-                    DrawFolderPlacement(list, folders, effect.Id);
 
                     ImGui.TableNextColumn();
                     var path = StatusEffectsPath + "/" + effect.Id;
@@ -81,10 +78,12 @@ public sealed partial class SeasonsPanel
                     if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
                         Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
                     ImGui.PopID();
-                }
+                });
                 ImGui.EndTable();
             }
+            EndEditorFolderTree(folders);
             NextModeratorEditorColumn();
+            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
 
             if (statusDraft is { } draft)
             {
@@ -98,6 +97,7 @@ public sealed partial class SeasonsPanel
                 BeginContentCard("EffectCard", draft.Revision == 0 ? "New status effect" : "Edit status effect");
                 FieldLabel("Name");
                 ImGui.SetNextItemWidth(-1);
+                FocusTreeEntryName(draft.Id);
                 ImGui.InputText("##StatusName", ref name, 321);
                 FieldLabel("Effect type");
                 ImGui.SetNextItemWidth(-1);
@@ -162,9 +162,9 @@ public sealed partial class SeasonsPanel
                 ImGui.EndDisabled();
                 EndContentCard();
             }
+            ImGui.EndDisabled();
             EndModeratorEditor();
         }
-        ImGui.EndDisabled();
     }
 
     private StatusProximity DrawProximityRule(StatusProximity rule)

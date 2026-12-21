@@ -41,28 +41,27 @@ public sealed partial class SeasonsPanel
     {
         if (ImGui.Button("+ New item")) NewRewardItem();
         if (!BeginModeratorEditor("RewardItemEditor")) return;
-        const string list = "other";
-        var folders = DrawEditorFolders(list);
+        var folders = BeginEditorFolderTree("other", "Other");
         if (ImGui.BeginTable("RewardItemRows", 3, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Effect use", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableHeadersRow();
-            foreach (var item in definitions.Where(item => CraftingTypes.IsRewardItem(item.TypeId) && folders.Includes(item.Id))
-                         .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+            var items = definitions.Where(item => CraftingTypes.IsRewardItem(item.TypeId)).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            DrawEditorFolderRows(folders, items, item => item.Id, (item, branch) =>
             {
-                ImGui.TableNextColumn();
-                if (SelectListRow(item.Name.Replace("##", "# #") + "###RewardItem" + item.Id, editingRewardItem?.Id == item.Id))
+                if (SelectEditorTreeEntry(folders, branch, item.Id, item.Name.Replace("##", "# #") + "###RewardItem" + item.Id,
+                    editingRewardItem?.Id == item.Id, canRename: !item.Retired))
                     EditRewardItem(item);
-                DrawFolderPlacement(list, folders, item.Id);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(TypeName(item.TypeId));
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(item.Retired ? "Retired" : item.AppliesWhileCarried ? "While carried" : "Consumable");
-            }
+            });
             ImGui.EndTable();
         }
+        EndEditorFolderTree(folders);
         NextModeratorEditorColumn();
         DrawRewardItemForm();
         EndModeratorEditor();
@@ -91,6 +90,7 @@ public sealed partial class SeasonsPanel
         var description = draft.Description;
         var descriptionLimit = Math.Min(300, serviceLimits?.DefinitionDescriptionTextElements ?? 300);
         FieldLabel("Item name");
+        FocusTreeEntryName(editing?.Id);
         LimitedInput("##RewardItemName", ref name, RecipeNameLimit);
         var nameError = PlainText.Error(name, RecipeNameLimit);
         DrawRecipeNote(nameError);

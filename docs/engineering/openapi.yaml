@@ -10703,7 +10703,7 @@ paths:
       x-implementation-status: implemented
     put:
       operationId: editEditorFolders
-      summary: Create, rename or remove a shared folder, or move a saved entry
+      summary: Create, rename, move or remove a shared folder, or move a saved entry
       security:
       - Session: []
       parameters:
@@ -12516,6 +12516,7 @@ components:
             properties:
               id: {type: string, format: uuid}
               name: {type: string, maxLength: 40}
+              parentId: {type: string, format: uuid, nullable: true, description: Parent folder. Omit for the root.}
             required: [id, name]
         placements:
           type: object
@@ -12526,10 +12527,11 @@ components:
       type: object
       properties:
         version: {type: integer, minimum: 0}
-        action: {type: string, enum: [create, rename, delete, move]}
+        action: {type: string, enum: [create, rename, delete, move, move-folder]}
         folderId: {type: string, format: uuid, nullable: true}
         name: {type: string, maxLength: 40, nullable: true}
         itemId: {type: string, format: uuid, nullable: true}
+        parentId: {type: string, format: uuid, nullable: true, description: Destination for create and move-folder. Omit for the root.}
       required: [version, action]
     StatusEffect:
       type: object

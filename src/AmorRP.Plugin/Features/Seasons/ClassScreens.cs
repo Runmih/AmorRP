@@ -305,22 +305,20 @@ public sealed partial class SeasonsPanel
         if (ImGui.InputInt("Class slots", ref slots)) draft = draft with { Slots = Math.Clamp(slots, 1, 8) };
         if (ImGui.InputInt("Active recipes per group", ref cap)) draft = draft with { GroupRecipeLimit = Math.Clamp(cap, 0, 100) };
 
+        ImGui.EndDisabled();
         if (BeginModeratorEditor("ClassEditor"))
         {
-            const string list = "classes";
-            var folders = DrawEditorFolders(list);
+            var folders = BeginEditorFolderTree("classes", "Classes");
             if (ImGui.BeginTable("ClassRows", 2, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ListActionsColumn();
-                foreach (var row in draft.Classes.Where(row => folders.Includes(row.Id) || !state.Policy.Classes.Any(saved => saved.Id == row.Id)))
+                DrawEditorFolderRows(folders, draft.Classes.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase), row => row.Id, (row, branch) =>
                 {
                     ImGui.PushID(row.Id.ToString());
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    if (SelectListRow(row.Name.Replace("##", "# #") + "###Class_" + row.Id, editingClass == row.Id))
+                    if (SelectEditorTreeEntry(folders, branch, row.Id, row.Name.Replace("##", "# #") + "###Class_" + row.Id,
+                        editingClass == row.Id, saved: state.Policy.Classes.Any(saved => saved.Id == row.Id)))
                         editingClass = row.Id;
-                    DrawFolderPlacement(list, folders, row.Id, state.Policy.Classes.Any(saved => saved.Id == row.Id));
                     ImGui.TableNextColumn();
                     if (RowAction(FontAwesomeIcon.Trash, "Delete class", destructive: true))
                     {
@@ -328,10 +326,12 @@ public sealed partial class SeasonsPanel
                         if (editingClass == row.Id) editingClass = null;
                     }
                     ImGui.PopID();
-                }
+                });
                 ImGui.EndTable();
             }
+            EndEditorFolderTree(folders);
             NextModeratorEditorColumn();
+            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
             var index = Array.FindIndex(draft.Classes, c => c.Id == editingClass);
             if (index >= 0)
             {
@@ -340,6 +340,7 @@ public sealed partial class SeasonsPanel
                 BeginContentCard("ClassEditCard", "Class details");
                 var name = c.Name;
                 var description = c.Description;
+                FocusTreeEntryName(c.Id);
                 if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
                 if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
                     c = c with { Description = description };
@@ -383,10 +384,10 @@ public sealed partial class SeasonsPanel
             if (ActionButton("Save class settings"))
                 Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/policy", new ClassPolicyEdit(state.PolicyVersion, draft));
             ImGui.EndDisabled();
+            ImGui.EndDisabled();
             EndModeratorEditor();
         }
         classDraft = draft;
-        ImGui.EndDisabled();
     }
 
 }

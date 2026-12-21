@@ -51,10 +51,13 @@ your character. **Smaller** and **Bigger** move by the chosen number of presets
 and display the selected height in cm. Reset or leave Testing to restore the
 previous settings.
 
-Season owners can organize status effects, classes, skills and spells, and every
-Recipe Creation list with shared folders. Use **+ Folder**, then right-click a
-saved entry to move it. Editors see the same folder layout for the lists they
-can access. Removing a folder returns its entries to **Unfiled**.
+Status effects, classes, skills and spells, and every Recipe Creation list
+show shared folders and entries in one expandable tree. Season owners can
+select a folder and use **+ New folder** to create a subfolder, or select the
+root in the footer to create a top-level folder. Drag folders and entries onto
+another folder or the root. Right-click to rename, move, or remove a folder.
+Removing a folder moves its contents up one level. Editors see the same tree
+for the lists they can access.
 
 In **Status Effects**, **Ability score** changes the selected score and the
 modifier derived from it. **Ability checks** adds a bonus to the check roll.

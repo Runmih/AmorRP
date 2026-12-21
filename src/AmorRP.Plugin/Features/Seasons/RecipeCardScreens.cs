@@ -39,6 +39,7 @@ public sealed partial class SeasonsPanel
         if (readOnly == null)
         {
             FieldLabel("Item name");
+            FocusTreeEntryName(definitionEditId);
             LimitedInput("##RecipeName", ref definitionName, RecipeNameLimit);
             DrawRecipeNote(RecipeNameError, $"{PlainText.Characters(definitionName)}/{RecipeNameLimit} characters");
         }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Seasons;
@@ -77,25 +78,32 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         {
             ApiFault.Require(PlainText.Error(body.Name, EditorFolders.MaximumName) == null, 422, "invalid_folder_name", "Enter a folder name.");
             var name = body.Name!.Trim();
-            ApiFault.Require(!current.Folders.Any(row => row.Id != body.FolderId && string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)),
-                409, "duplicate_folder_name", "That folder name is already used in this list.");
             if (body.Action == "create")
             {
                 ApiFault.Require(folder == null && body.FolderId is { } id && id != Guid.Empty && current.Folders.Length < EditorFolders.MaximumFolders,
                     422, "invalid_editor_folder", "A new folder needs an unused ID and space in the list.");
-                current = current with { Folders = [.. current.Folders, new(body.FolderId!.Value, name)] };
+                RequireParent(current, body.FolderId!.Value, body.ParentId);
+                RequireUniqueName(current, body.FolderId.Value, body.ParentId, name);
+                current = current with { Folders = [.. current.Folders, new(body.FolderId.Value, name, body.ParentId)] };
             }
             else
             {
                 RequireFolder(folder);
+                RequireUniqueName(current, folder!.Id, folder.ParentId, name);
                 current = current with { Folders = current.Folders.Select(row => row.Id == folder!.Id ? row with { Name = name } : row).ToArray() };
             }
         }
         else if (body.Action == "delete")
         {
             RequireFolder(folder);
-            current = current with { Folders = current.Folders.Where(row => row.Id != folder!.Id).ToArray(),
-                Placements = current.Placements.Where(pair => pair.Value != folder!.Id).ToDictionary() };
+            current = RemoveFolder(current, folder!);
+        }
+        else if (body.Action == "move-folder")
+        {
+            RequireFolder(folder);
+            RequireParent(current, folder!.Id, body.ParentId);
+            RequireUniqueName(current, folder.Id, body.ParentId, folder.Name);
+            current = current with { Folders = current.Folders.Select(row => row.Id == folder.Id ? row with { ParentId = body.ParentId } : row).ToArray() };
         }
         else if (body.Action == "move")
         {
@@ -119,6 +127,36 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
 
     private static void RequireFolder(EditorFolder? folder) =>
         ApiFault.Require(folder != null, 422, "unknown_editor_folder", "Choose a saved folder from this list.");
+
+    private static void RequireParent(EditorFolders data, Guid folder, Guid? parent) =>
+        ApiFault.Require(data.CanNest(folder, parent), 422, "invalid_folder_parent", "Choose a folder outside this branch.");
+
+    private static void RequireUniqueName(EditorFolders data, Guid folder, Guid? parent, string name) =>
+        ApiFault.Require(!data.Folders.Any(row => row.Id != folder && row.ParentId == parent
+            && string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)),
+            409, "duplicate_folder_name", "That folder name is already used here.");
+
+    private static EditorFolders RemoveFolder(EditorFolders data, EditorFolder removed)
+    {
+        var folders = data.Folders.Where(row => row.Id != removed.Id && row.ParentId != removed.Id).ToList();
+        var names = folders.Where(row => row.ParentId == removed.ParentId).Select(row => row.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in data.Folders.Where(row => row.ParentId == removed.Id))
+        {
+            var name = child.Name;
+            for (var number = 2; !names.Add(name); number++)
+            {
+                var suffix = $" ({number})";
+                var text = new StringInfo(child.Name);
+                name = text.SubstringByTextElements(0, Math.Min(text.LengthInTextElements, EditorFolders.MaximumName - suffix.Length)) + suffix;
+            }
+            folders.Add(child with { Name = name, ParentId = removed.ParentId });
+        }
+        var placements = data.Placements.Where(pair => pair.Value != removed.Id).ToDictionary();
+        if (removed.ParentId is { } parent)
+            foreach (var pair in data.Placements.Where(pair => pair.Value == removed.Id))
+                placements.Add(pair.Key, parent);
+        return data with { Folders = folders.ToArray(), Placements = placements };
+    }
 
     private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
     {

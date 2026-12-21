@@ -83,24 +83,22 @@ public sealed partial class SeasonsPanel
         if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, new SkillLibrary(saved.Version, draft));
         ImGui.EndDisabled();
 
+        ImGui.EndDisabled();
         if (BeginModeratorEditor("SkillEditor"))
         {
-            const string list = "abilities";
-            var folders = DrawEditorFolders(list);
+            var folders = BeginEditorFolderTree("abilities", "Skills & Spells");
             if (ImGui.BeginTable("AbilityList", 3, ListRows))
             {
                 ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
                 ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
                 ListActionsColumn();
                 ImGui.TableHeadersRow();
-                foreach (var skill in draft.Where(skill => folders.Includes(skill.Id) || !saved.Skills.Any(row => row.Id == skill.Id)))
+                DrawEditorFolderRows(folders, draft.OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
                 {
                     ImGui.PushID(skill.Id.ToString());
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    if (SelectListRow(SkillLabel(skill) + "###Skill_" + skill.Id, editingSkill == skill.Id))
+                    if (SelectEditorTreeEntry(folders, branch, skill.Id, SkillLabel(skill) + "###Skill_" + skill.Id,
+                        editingSkill == skill.Id, saved: saved.Skills.Any(row => row.Id == skill.Id)))
                         editingSkill = skill.Id;
-                    DrawFolderPlacement(list, folders, skill.Id, saved.Skills.Any(row => row.Id == skill.Id));
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted(skill.Kind == "spell" ? "Spell" : "Skill");
@@ -115,11 +113,12 @@ public sealed partial class SeasonsPanel
                     }
                     ImGui.EndDisabled();
                     ImGui.PopID();
-                }
+                });
                 ImGui.EndTable();
             }
-
+            EndEditorFolderTree(folders);
             NextModeratorEditorColumn();
+            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
             var index = Array.FindIndex(draft, skill => skill.Id == editingSkill);
             if (index >= 0)
             {
@@ -130,10 +129,10 @@ public sealed partial class SeasonsPanel
                     draft[index] = edited;
                 }
             }
+            ImGui.EndDisabled();
             EndModeratorEditor();
         }
         skillDraft = draft;
-        ImGui.EndDisabled();
     }
 
     private static string SkillLabel(CombatSkill skill) => skill.Name.Replace("##", "# #");
@@ -154,6 +153,7 @@ public sealed partial class SeasonsPanel
         var icon = DrawSkillIconPicker(skill.Icon);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-1);
+        FocusTreeEntryName(skill.Id);
         ImGui.InputTextWithHint("##AbilityName", "Name", ref name, 321);
         FieldLabel("Description");
         ImGui.InputTextMultiline("##AbilityDescription", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));

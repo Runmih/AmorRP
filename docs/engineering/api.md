@@ -244,7 +244,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/integrations/discord/posts` | Evaluate a unique Discord message for a reward | Discord service |
 | GET | `/api/v2/seasons/{seasonId}/combat` | Read your combat sheet and equipment | Verified season character |
 | GET | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Read shared folders and visible entries | Season owner or creator for this recipe list |
-| PUT | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Create, rename or remove a folder, or move a saved entry | Season owner |
+| PUT | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Create, rename, move or remove a folder, or move a saved entry | Season owner |
 | GET | `/api/v2/seasons/{seasonId}/status-effects` | List the latest revision of each status effect | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Publish a new status effect revision | Season owner |
 | DELETE | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Remove an effect from the library while preserving saved references | Season owner |

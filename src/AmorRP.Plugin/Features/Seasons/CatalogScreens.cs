@@ -106,10 +106,10 @@ public sealed partial class SeasonsPanel
         var narrow = !DrawRecipeEditorInColumns;
         if (!ImGui.BeginTable("RecipeLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .35f); if (!narrow) ImGui.TableSetupColumn("Editor", ImGuiTableColumnFlags.WidthStretch, .65f);
-        ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
+        ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 10 : 0), true);
         if (ImGui.Button("+ New recipe")) NewRecipe();
-        var list = recipeDiscipline.ToString().ToLowerInvariant();
-        var folders = DrawEditorFolders(list);
+        var discipline = recipeDiscipline.ToString();
+        var folders = BeginEditorFolderTree(discipline.ToLowerInvariant(), discipline);
         var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId) && (Owner || !recipe.Private
             && (recipe.GroupId == null || communityGroups.Any(group => group.Id == recipe.GroupId && group.IsMember)))).ToArray();
         if (ImGui.BeginTable("RecipeRows", 5, ListRows))
@@ -120,13 +120,12 @@ public sealed partial class SeasonsPanel
             ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed);
             ListActionsColumn();
             ImGui.TableHeadersRow();
-            foreach (var recipe in recipes.Where(recipe => folders.Includes(recipe.Id)))
+            DrawEditorFolderRows(folders, recipes.OrderBy(recipe => recipe.Name, StringComparer.OrdinalIgnoreCase), recipe => recipe.Id, (recipe, branch) =>
             {
                 ImGui.PushID(recipe.Id.ToString());
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                if (SelectListRow(recipe.Name + "###Recipe", definitionEditId == recipe.Id)) SelectRecipe(recipe);
-                DrawFolderPlacement(list, folders, recipe.Id);
+                if (SelectEditorTreeEntry(folders, branch, recipe.Id, recipe.Name.Replace("##", "# #") + "###Recipe",
+                    definitionEditId == recipe.Id, canRename: !recipe.Retired))
+                    SelectRecipe(recipe);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{recipe.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();
@@ -144,10 +143,11 @@ public sealed partial class SeasonsPanel
                     if (definitionEditId == recipe.Id) definitionEnabled = body.Enabled;
                 }
                 ImGui.PopID();
-            }
+            });
             ImGui.EndTable();
         }
         if (recipes.Length == 0) Wrapped("No recipes yet.");
+        EndEditorFolderTree(folders);
         ImGui.EndChild(); ImGui.TableNextColumn();
         var title = definitionEditId == null ? $"New {recipeDiscipline} recipe" : $"Edit {recipeDiscipline} recipe";
         if (narrow) BeginContentCard("RecipeEditor", title);

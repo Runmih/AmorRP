@@ -49,6 +49,54 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
+    public async Task Editor_folder_tree_preserves_contents_when_branches_are_moved_or_removed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        using var creator = factory.CreateClient();
+        await Login(host, "65543");
+        var creatorId = (await Login(creator, "65544")).Character.Id;
+        var season = await Create(host);
+        await GrantHome(host, season, creatorId, "items.potion.define");
+        var recipe = await Recipe(host, season, cost: 1);
+        var path = $"/api/v2/seasons/{season.Id}/editor-folders/alchemy";
+        var combat = Guid.NewGuid();
+        var supplies = Guid.NewGuid();
+        var tonics = Guid.NewGuid();
+        var recovery = Guid.NewGuid();
+        var anotherRecovery = Guid.NewGuid();
+        var tree = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(0, "create", combat, "Combat"));
+
+        async Task Edit(string action, Guid? folder, string? name = null, Guid? parent = null, Guid? item = null) =>
+            tree = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(tree.Version, action, folder, name, item, parent));
+        await Edit("create", supplies, "Supplies");
+        await Edit("create", tonics, "Tonics", combat);
+        await Edit("create", recovery, "Recovery", tonics);
+        await Edit("create", anotherRecovery, "Recovery", supplies);
+        await Edit("move", tonics, item: recipe.Id);
+
+        using (var request = Request(HttpMethod.Put, path, new EditorFolderEdit(tree.Version, "move-folder", combat, ParentId: recovery)))
+        using (var rejected = await host.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        await Edit("move-folder", tonics, parent: supplies);
+        var shared = (await creator.GetFromJsonAsync<EditorFolders>(path, ct))!;
+        Assert.Equal(supplies, Assert.Single(shared.Folders, folder => folder.Id == tonics).ParentId);
+        Assert.Equal(tonics, Assert.Single(shared.Folders, folder => folder.Id == recovery).ParentId);
+        Assert.Equal(tonics, shared.Placements[recipe.Id]);
+
+        await Edit("delete", tonics);
+        var promoted = Assert.Single(tree.Folders, folder => folder.Id == recovery);
+        Assert.Equal(supplies, promoted.ParentId);
+        Assert.Equal("Recovery (2)", promoted.Name);
+        Assert.Equal(supplies, tree.Placements[recipe.Id]);
+        await Edit("move-folder", recovery);
+        Assert.Null(Assert.Single(tree.Folders, folder => folder.Id == recovery).ParentId);
+        await Edit("move", null, item: recipe.Id);
+        Assert.Empty(tree.Placements);
+    }
+
+    [Fact]
     public async Task Proximity_effects_require_matching_session_reports_and_refresh_as_players_move()
     {
         var ct = TestContext.Current.CancellationToken;
