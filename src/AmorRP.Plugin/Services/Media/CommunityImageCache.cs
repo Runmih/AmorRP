@@ -31,9 +31,17 @@ public sealed class SeasonImageCache(ITextureProvider textures, string label, bo
         pending = null;
     }
     public bool HasImage => current != null;
-    public void DrawInBox(System.Numerics.Vector2 position, System.Numerics.Vector2 size)
+    public void DrawInBox(System.Numerics.Vector2 position, System.Numerics.Vector2 size, bool cover = false)
     {
-        if (current == null) return;
+        if (current == null || size.X <= 0 || size.Y <= 0) return;
+        if (cover)
+        {
+            var coverScale = Math.Max(size.X / current.Width, size.Y / current.Height);
+            var shown = size / (new System.Numerics.Vector2(current.Width, current.Height) * coverScale);
+            var offset = (System.Numerics.Vector2.One - shown) / 2;
+            ImGui.GetWindowDrawList().AddImage(current.Handle, position, position + size, offset, offset + shown);
+            return;
+        }
         var scale = Math.Min(size.X / current.Width, size.Y / current.Height);
         var fitted = new System.Numerics.Vector2(current.Width * scale, current.Height * scale);
         var top = position + (size - fitted) / 2;

@@ -51,21 +51,24 @@ your character. **Smaller** and **Bigger** move by the chosen number of presets
 and display the selected height in cm. Reset or leave Testing to restore the
 previous settings.
 
-Status effects, classes, skills and spells, and every Recipe Creation list
-show shared folders and entries in one expandable tree. Season owners can
-select a folder and use **+ New folder** to create a subfolder, or select the
-root in the footer to create a top-level folder. Drag folders and entries onto
-another folder or the root. Right-click to rename, move, or remove a folder.
-Removing a folder moves its contents up one level. Editors see the same tree
-for the lists they can access.
+Status effects, classes, skills and spells, Recipe Creation, and Crafting
+show shared folders and entries in one expandable tree. Click a folder to
+expand or collapse it. Season owners can use **+ New folder** to create a
+top-level folder or right-click a folder to create a subfolder, rename, move,
+or remove it. Drag folders and entries onto another folder or the root.
+Removing a folder moves its contents up one level. Crafting shows the shared
+recipe placements for recipes the player can craft.
 
 In **Status Effects**, **Ability score** changes the selected score and the
 modifier derived from it. **Ability checks** adds a bonus to the check roll.
 Skills, spells and consumables can activate proximity effects. An **Other**
 item can also provide a proximity effect while carried. Live proximity uses
-eligible nearby participants in the same selected Session. The effect editor's
-**Apply to self** button previews one proximity stack on your character for
-30 seconds, including outside a Session.
+eligible nearby participants in the same selected Session. A Pack Moodle
+shows the authored description followed by a **Buff Power** count. An Aura
+can link one saved timed effect for the bearer while its own effect applies
+to nearby players. The linked effect lasts while the bearer is emitting the
+aura. The effect editor's **Apply to self** button previews it for 30 seconds,
+including outside a Session.
 
 ## Sessions
 
@@ -219,3 +222,6 @@ A listing moderator can publish a Slave shop listing directly from Members.
 The Amor RP character context menu opens a private purchase for eligible group
 owners. It displays the base price, total including debt, and affordability.
 Home Overview displays the registration and terms to the registered character.
+The Overview also shows the World guide. The season heading holds the Discord invite, with the world description and optional artwork below. Locations have hover descriptions and selectable details. The newest story chapter appears beside Locations with earlier chapters available beneath it. Announcements sit below the story.
+
+Season owners and members with General Moderation can update the setting, artwork, location list and story from **Season Management → World guide**. Artwork accepts static PNG, JPEG or WebP files up to 2 MiB. The server stores the normalized artwork within 1024 × 1024 pixels. The season description supplies the overview text until a world description is added.

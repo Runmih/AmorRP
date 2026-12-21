@@ -59,7 +59,7 @@ public sealed partial class FoundationTests
         await Login(host, "65543");
         var creatorId = (await Login(creator, "65544")).Character.Id;
         var season = await Create(host);
-        await GrantHome(host, season, creatorId, "items.potion.define");
+        await GrantHome(host, season, creatorId, "items.potion.create");
         var recipe = await Recipe(host, season, cost: 1);
         var path = $"/api/v2/seasons/{season.Id}/editor-folders/alchemy";
         var combat = Guid.NewGuid();
@@ -113,9 +113,10 @@ public sealed partial class FoundationTests
         var group = await Command<AmorRP.Contracts.Groups.Group>(host, HttpMethod.Post, root + "/groups", new GroupWrite("Pack", ""));
         await Command<Receipt>(ally, HttpMethod.Post, root + $"/groups/{group.Id}/join", new GroupJoin());
         await Command<Receipt>(secondAlly, HttpMethod.Post, root + $"/groups/{group.Id}/join", new GroupJoin());
-        var pack = new StatusEffect(Guid.NewGuid(), 0, "Pack strength", 0, "check", 2, "STR", null,
+        var pack = new StatusEffect(Guid.NewGuid(), 0, "Pack strength", 90, "check", 2, "STR",
+            new("Pack strength", "Stay close.", 200001, 90, false),
             Proximity: new("pack", group.Id, null, 5, 2));
-        await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + pack.Id, pack);
+        pack = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + pack.Id, pack);
         var aura = new StatusEffect(Guid.NewGuid(), 0, "Miasma", 0, "check", -1, "CON", null,
             Proximity: new("aura", group.Id, null, 5, 1));
         await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + aura.Id, aura);
@@ -128,14 +129,23 @@ public sealed partial class FoundationTests
         var scout = new SeasonClass(Guid.NewGuid(), "Scout", "", [], [draft.Id]);
         var policy = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [scout])));
         await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(policy.PolicyVersion, 1, [scout.Id], 0));
-        var torchEffect = new StatusEffect(Guid.NewGuid(), 0, "Torchlight", 60, "stat", 4, "WIS", null,
-            Proximity: new("aura", group.Id, null, 5, 1, OnUse: true));
+        var bearer = new StatusEffect(Guid.NewGuid(), 0, "Torch bearer", 60, "stat", 4, "CHA",
+            new("Torch bearer", "The torch guides you.", 200003, 60, false));
+        bearer = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + bearer.Id, bearer);
+        var torchEffect = new StatusEffect(Guid.NewGuid(), 0, "Torchlight", 60, "stat", 4, "WIS",
+            new("Torchlight", "There is a light nearby.", 200002, 60, false),
+            Proximity: new("aura", group.Id, null, 5, 1, OnUse: true, SelfEffect: bearer.Reference()));
         torchEffect = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + torchEffect.Id, torchEffect);
         var categories = (await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items;
         var category = Assert.Single(categories, row => row.AllowedTypeIds.Contains("other")).Id;
         var torch = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
             "other", "Torch", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference(), AppliesWhileCarried: true));
         var carried = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, torch.Id, torch.Revision, 1));
+        async Task<MoodleGrant[]> Moodles(HttpClient client) =>
+            (await client.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active;
+        Assert.Empty(await Moodles(ally));
+        await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{pack.Id}/self-test", etag: $"\"status-effect:{pack.Id:N}:{pack.Revision}\"");
+        Assert.Equal("Stay close.\n\nBuff Power: 1", Assert.Single(await Moodles(host)).Effect.Description);
         var baseline = (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
         await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{sprint.Id}/self-test", etag: $"\"status-effect:{sprint.Id:N}:{sprint.Revision}\"");
         Assert.Equal(baseline.ArmorClass + 2, (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass);
@@ -156,19 +166,29 @@ public sealed partial class FoundationTests
             Assert.True((await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!.ProximityEnabled);
         }
         Task<CombatRoll> Check(string ability) => Command<CombatRoll>(host, HttpMethod.Post, root + "/combat/checks", new CombatCheck(ability));
+        Task<CombatRoll> CheckBearer() => Command<CombatRoll>(ally, HttpMethod.Post, root + "/combat/checks", new CombatCheck("CHA"));
 
         await Observe(host, room, new(allyId, 2), new(secondId, 4));
         Assert.Equal(0, (await Check("STR")).StatusModifier);
+        await Observe(ally, room);
+        Assert.Equal(1, (await CheckBearer()).Modifier);
+        Assert.Equal("Torch bearer", Assert.Single(await Moodles(ally)).Effect.Name);
+        Assert.Empty(await Moodles(host));
         await Observe(ally, room, new PlaySessionDistance(hostId, 3));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
         Assert.Equal(-1, (await Check("CON")).StatusModifier);
         Assert.Equal(-1, (await Check("DEX")).Modifier);
         Assert.Equal(1, (await Check("WIS")).Modifier);
+        var firstPack = Assert.Single(await Moodles(host), grant => grant.Effect.Name == "Pack strength");
+        Assert.Equal("Stay close.\n\nBuff Power: 1", firstPack.Effect.Description);
+        Assert.Equal("There is a light nearby.", Assert.Single(await Moodles(host), grant => grant.Effect.Name == "Torchlight").Effect.Description);
+        Assert.DoesNotContain(await Moodles(ally), grant => grant.Effect.Name == "Torchlight");
         await Command<SkillResult>(host, HttpMethod.Post, root + "/combat/skill-uses", new SkillUse(draft.Id, library.Version, null));
         Assert.Equal(1, (await Check("DEX")).Modifier);
         Assert.Equal(0, (await Check("DEX")).StatusModifier);
         await Command<Holding>(ally, HttpMethod.Post, root + $"/inventory/{carried.Id}/discard", new DiscardRequest(1, carried.Version));
         Assert.Equal(-1, (await Check("WIS")).Modifier);
+        Assert.Equal(-1, (await CheckBearer()).Modifier);
         var consumable = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
             "other", "Torch potion", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference()));
         var potion = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, consumable.Id, consumable.Revision, 1));
@@ -178,14 +198,21 @@ public sealed partial class FoundationTests
         Assert.Equal(2, (await Check("STR")).StatusModifier);
         await Observe(secondAlly, room, new PlaySessionDistance(hostId, 4));
         Assert.Equal(4, (await Check("STR")).StatusModifier);
+        var fullPack = Assert.Single(await Moodles(host), grant => grant.Effect.Name == "Pack strength");
+        Assert.Equal(firstPack.Id, fullPack.Id);
+        Assert.Equal("Stay close.\n\nBuff Power: 2", fullPack.Effect.Description);
         Assert.Equal(-1, (await Check("CON")).StatusModifier);
         await Observe(ally, room, new PlaySessionDistance(hostId, 8));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
+        Assert.DoesNotContain(await Moodles(host), grant => grant.Effect.Name == "Torchlight");
+        Assert.Equal(1, (await CheckBearer()).Modifier);
         clock.UtcNow = clock.UtcNow.AddSeconds(13);
         Assert.Equal(0, (await Check("STR")).StatusModifier);
         Assert.Equal(0, (await Check("CON")).StatusModifier);
         Assert.Equal(-1, (await Check("DEX")).Modifier);
         Assert.Equal(-1, (await Check("WIS")).Modifier);
+        Assert.Empty(await Moodles(host));
+        Assert.Empty(await Moodles(ally));
     }
 
     [Fact]

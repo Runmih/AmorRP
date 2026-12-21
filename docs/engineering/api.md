@@ -99,6 +99,11 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/seasons/{seasonId}/logo` | Read the private season logo | Active member |
 | PUT | `/api/v2/seasons/{seasonId}/logo` | Upload or replace the season logo | Owner |
 | DELETE | `/api/v2/seasons/{seasonId}/logo` | Remove the season logo | Owner |
+| GET | `/api/v2/seasons/{seasonId}/world` | Read the setting, locations, story and artwork reference | Active member |
+| PUT | `/api/v2/seasons/{seasonId}/world` | Save the setting, locations and story | Owner or season.moderate |
+| GET | `/api/v2/seasons/{seasonId}/world/image` | Read season artwork | Active member |
+| PUT | `/api/v2/seasons/{seasonId}/world/image` | Upload or replace season artwork | Owner or season.moderate |
+| DELETE | `/api/v2/seasons/{seasonId}/world/image` | Remove season artwork | Owner or season.moderate |
 | GET | `/api/v2/seasons/{seasonId}/balances` | Own available/reserved currency | Active member |
 | POST | `/api/v2/seasons/{seasonId}/currency/adjustments` | Issue/remove whole-unit currency with reason | Owner or currency.manage; target active |
 | GET | `/api/v2/seasons/{seasonId}/categories` | Season categories including retired labels | Active member |
@@ -243,7 +248,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | DELETE | `/api/v2/integrations/discord/guilds/{guildId}` | Acknowledge removal from a Discord server | Discord service |
 | POST | `/api/v2/integrations/discord/posts` | Evaluate a unique Discord message for a reward | Discord service |
 | GET | `/api/v2/seasons/{seasonId}/combat` | Read your combat sheet and equipment | Verified season character |
-| GET | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Read shared folders and visible entries | Season owner or creator for this recipe list |
+| GET | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Read shared folders and visible entries | Season owner or member with access to craft or edit this list |
 | PUT | `/api/v2/seasons/{seasonId}/editor-folders/{list}` | Create, rename, move or remove a folder, or move a saved entry | Season owner |
 | GET | `/api/v2/seasons/{seasonId}/status-effects` | List the latest revision of each status effect | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Publish a new status effect revision | Season owner |

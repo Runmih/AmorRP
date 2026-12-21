@@ -1,4 +1,5 @@
 using System.Numerics;
+using AmorRP.Contracts.Seasons;
 using Dalamud.Bindings.ImGui;
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -13,32 +14,101 @@ public sealed partial class SeasonsPanel
     private static void EndHomeCard() { ImGui.EndChild(); ImGui.PopStyleVar(); ImGui.PopStyleColor(); }
     private void DrawHomeOverview()
     {
-        if (logoRefresh.Error != null) DrawRefreshState(logoRefresh, "Season logo");
-        DrawHomeProfile(editable: false);
-        ImGui.Spacing();
-        DrawJoinDiscordButton();
-        var lines = ImGui.GetTextLineHeightWithSpacing();
-        var announcementHeight = Math.Max(160, Math.Max(1, announcements.Length) * lines * 2.4f + 65);
-        BeginHomeCard("AnnouncementsCard", announcementHeight);
-        DrawAnnouncements(editable: false);
-        EndHomeCard();
+        var season = community!;
+        TickWorldGuide();
+        DrawWorldHeader(season);
+        if (worldGuideRefresh.Error != null) DrawRefreshState(worldGuideRefresh, "World guide");
+
+        var description = worldGuide?.Content.Description;
+        var synopsis = string.IsNullOrWhiteSpace(description) ? season.Description : description;
+        if (worldArtwork.HasImage && BeginFormColumns("WorldGuideIntroduction", 37, 1, 1.15f))
+        {
+            ImGui.TableNextColumn();
+            DrawWorldSynopsis(synopsis);
+            ImGui.TableNextColumn();
+            DrawWorldArtwork();
+            ImGui.EndTable();
+        }
+        else
+        {
+            DrawWorldSynopsis(synopsis);
+            if (worldArtwork.HasImage) DrawWorldArtwork();
+        }
+        if (worldArtworkRefresh.Error != null) DrawRefreshState(worldArtworkRefresh, "Season artwork");
+
+        var columns = BeginFormColumns("WorldGuideInformation", 39, 1.1f, 1);
+        if (columns) ImGui.TableNextColumn();
+        DrawWorldLocations();
+        if (columns) ImGui.TableNextColumn();
+        DrawWorldStory();
+        BeginContentCard("WorldGuideAnnouncements", "Announcements");
+        DrawAnnouncementPosts();
+        EndContentCard();
+        if (columns) ImGui.EndTable();
     }
-    private void DrawCommunityLogo(bool editable = true)
+
+    private void DrawWorldHeader(Season season)
+    {
+        BeginContentCard("WorldGuideHeader", null);
+        var hasInvite = !string.IsNullOrEmpty(season.DiscordInviteUrl);
+        var columns = hasInvite && ImGui.GetContentRegionAvail().X >= JoinDiscordButtonWidth + ImGui.GetFontSize() * 13
+            && ImGui.BeginTable("SeasonHeading", 2, ImGuiTableFlags.NoPadOuterX);
+        if (columns)
+        {
+            ImGui.TableSetupColumn("Season name", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Discord invite", ImGuiTableColumnFlags.WidthFixed, JoinDiscordButtonWidth + ImGui.GetStyle().FramePadding.X);
+            ImGui.TableNextColumn();
+        }
+        if (logos.HasImage)
+        {
+            var size = new Vector2(ImGui.GetFrameHeight() * 1.7f);
+            var position = ImGui.GetCursorScreenPos();
+            ImGui.Dummy(size);
+            logos.DrawInBox(position, size);
+            ImGui.SameLine();
+        }
+        ImGui.AlignTextToFramePadding();
+        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+        Wrapped(season.Name);
+        ImGui.PopStyleColor();
+        if (columns) ImGui.TableNextColumn();
+        if (hasInvite) DrawJoinDiscordButton(season.DiscordInviteUrl);
+        if (columns) ImGui.EndTable();
+        EndContentCard();
+    }
+
+    private void DrawWorldSynopsis(string text)
+    {
+        BeginContentCard("WorldGuideSynopsis", "The world");
+        if (string.IsNullOrWhiteSpace(text)) ImGui.TextDisabled("No world description yet.");
+        else Wrapped(text);
+        EndContentCard();
+    }
+
+    private void DrawWorldArtwork()
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        var size = new Vector2(width, Math.Min(width * .52f, ImGui.GetFontSize() * 14));
+        var position = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(size);
+        worldArtwork.DrawInBox(position, size, cover: true);
+    }
+    private void DrawCommunityLogo()
     {
         var size = new Vector2(104, 104); var position = ImGui.GetCursorScreenPos();
-        ImGui.BeginDisabled(!editable || !Owner || WriteBlocked);
-        var clicked = logos.HasImage ? ImGui.InvisibleButton("##CommunityLogo", size) : ImGui.Button(editable && Owner ? "Add logo" : "Season logo", size);
+        ImGui.BeginDisabled(!Owner || WriteBlocked);
+        var clicked = logos.HasImage ? ImGui.InvisibleButton("##CommunityLogo", size) : ImGui.Button(Owner ? "Add logo" : "Season logo", size);
         if (logos.HasImage) logos.DrawInBox(position, size);
-        if (editable && Owner && !WriteBlocked && ImGui.IsItemHovered())
+        if (Owner && !WriteBlocked && ImGui.IsItemHovered())
         { ImGui.SetMouseCursor(ImGuiMouseCursor.Hand); ImGui.GetWindowDrawList().AddRect(position, position + size, ImGui.GetColorU32(ImGuiCol.ButtonHovered)); }
         ImGui.EndDisabled();
-        if (editable && Owner && ImGui.BeginPopupContextItem("CommunityLogoActions"))
+        if (Owner && ImGui.BeginPopupContextItem("CommunityLogoActions"))
         {
             ImGui.BeginDisabled(WriteBlocked || community!.LogoAssetId == null);
             if (ImGui.MenuItem("Remove logo")) Mutate("DELETE", $"api/v2/seasons/{community!.Id}/logo", null, ETag("season-logo", community.Id, community.LogoVersion));
             ImGui.EndDisabled(); ImGui.EndPopup();
         }
-        if (editable && clicked) PickCommunityLogo();
+        if (clicked) PickCommunityLogo();
     }
     private void PickCommunityLogo()
     {

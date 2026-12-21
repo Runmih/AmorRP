@@ -96,6 +96,11 @@ public sealed partial class SeasonsPanel
             DrawSeasonAdministration();
             ImGui.EndTabItem();
         }
+        if (CanGeneralModerate && ImGui.BeginTabItem("World guide"))
+        {
+            DrawWorldGuideEditor();
+            ImGui.EndTabItem();
+        }
         var membersFlags = requestedManagementMembers ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
         if ((CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.BeginTabItem("Members", membersFlags))
         {

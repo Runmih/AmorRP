@@ -56,12 +56,18 @@ public sealed partial class AmorDbContext
             e.HasOne<MembershipRow>().WithMany().HasForeignKey(x => new { x.CommunityId, x.CharacterId }).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<MediaAssetRow>(e => {
-            e.ToTable("media_assets", t => t.HasCheckConstraint("ck_media_bounds", "(\"Purpose\" = 'currency' AND \"Width\" BETWEEN 1 AND 128 AND \"Height\" BETWEEN 1 AND 128 AND octet_length(\"Png\") <= 131072) OR (\"Purpose\" IN ('community_logo', 'group_logo') AND \"Width\" BETWEEN 1 AND 512 AND \"Height\" BETWEEN 1 AND 512 AND octet_length(\"Png\") <= 1048576)"));
+            e.ToTable("media_assets", t => t.HasCheckConstraint("ck_media_bounds", """
+                ("Purpose" = 'currency' AND "Width" BETWEEN 1 AND 128 AND "Height" BETWEEN 1 AND 128 AND octet_length("Png") <= 131072)
+                OR ("Purpose" IN ('community_logo', 'group_logo') AND "Width" BETWEEN 1 AND 512 AND "Height" BETWEEN 1 AND 512 AND octet_length("Png") <= 1048576)
+                OR ("Purpose" = 'world_image' AND "Width" BETWEEN 1 AND 1024 AND "Height" BETWEEN 1 AND 1024 AND octet_length("Png") <= 2097152)
+                """));
             e.HasKey(x => new { x.CommunityId, x.Id });
             e.Property(x => x.Purpose).HasMaxLength(16).HasDefaultValue("currency");
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.CommunityId).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<CommunityRow>().HasOne<MediaAssetRow>().WithMany().HasForeignKey(x => new { x.Id, x.LogoAssetId }).OnDelete(DeleteBehavior.Restrict);
         m.Entity<CommunityRow>().HasOne<MediaAssetRow>().WithMany().HasForeignKey(x => new { x.Id, x.CurrencyIconAssetId }).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CommunityRow>().HasOne<MediaAssetRow>().WithMany().HasForeignKey(x => new { x.Id, x.WorldImageAssetId }).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CommunityRow>().Property(x => x.WorldImageVersion).HasDefaultValue(1);
     }
 }

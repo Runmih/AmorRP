@@ -61,6 +61,7 @@ builder.Services.AddOptions<SeasonPolicyOptions>().BindConfiguration("SeasonPoli
     .Validate(x => x.IsValid(), "Season administrator IDs must be numeric Lodestone character IDs.").ValidateOnStart();
 builder.Services.AddScoped<SeasonService>();
 builder.Services.AddScoped<SeasonResourceService>();
+builder.Services.AddScoped<SeasonWorldService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<GroupActivityService>();
 builder.Services.AddScoped<GroupResources>();
@@ -161,6 +162,7 @@ app.MapPermitEndpoints();
 app.MapGatheringEndpoints();
 app.MapCurrencyIconEndpoints();
 app.MapSeasonLogoEndpoints();
+SeasonWorldService.Map(app);
 app.MapHistoryEndpoints();
 app.MapTradeEndpoints();
 await app.RunAsync();

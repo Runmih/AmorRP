@@ -5,6 +5,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -12,7 +13,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Moodles;
 
-public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time)
+public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time,
+    SessionProximity proximity)
 {
     public static MoodleEffect EnslavementEffect(string? json) =>
         Decode(json) ?? new("Enslaved", "An active ownership permit is in effect.", 200001, 90, true);
@@ -40,6 +42,12 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
     internal static Guid EffectId(Guid season, Guid actor, string kind, string source) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"AmorRP:{season:N}:{actor:N}:{kind}:{source}")).AsSpan(0, 16));
 
+    internal static MoodleEffect WithPowerCount(MoodleEffect visual, int count)
+    {
+        var text = $"Buff Power: {count}";
+        return visual with { Description = string.IsNullOrWhiteSpace(visual.Description) ? text : $"{visual.Description.TrimEnd()}\n\n{text}" };
+    }
+
     public async Task<IResult> ReadAsync(HttpContext h, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
@@ -52,15 +60,22 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         var remove = new List<Guid>();
         foreach (var row in statuses)
         {
-            if (row.CommunityId == season?.Id && StatusEffectService.Decode(row.EffectJson)?.Moodle is { } moodle)
+            if (row.CommunityId == season?.Id && StatusEffectService.Decode(row.EffectJson) is { Proximity: null, Moodle: { } moodle })
                 active.Add(new(row.Id, moodle, row.ExpiresAt));
             else remove.Add(row.Id);
         }
         if (season != null)
         {
             foreach (var item in await CarriedItemEffects.ReadAsync(db, season.Id, actor, ct))
-                if (item.Effect.Moodle is { } visual)
+                if (item.Effect is { Proximity: null, Moodle: { } visual })
                     active.Add(new(EffectId(season.Id, actor, "carried-item", item.DefinitionId.ToString("N")), visual, null));
+            foreach (var effect in await proximity.ReadAsync(season.Id, actor, ct))
+            {
+                if (effect.Effect.Moodle is not { } visual) continue;
+                var kind = effect.ForBearer ? "aura-bearer" : "proximity";
+                if (effect.Effect.Proximity?.Mode == "pack") visual = WithPowerCount(visual, effect.Stacks);
+                active.Add(new(EffectId(season.Id, actor, kind, effect.SourceEffectId.ToString("N")), visual, effect.ExpiresAt));
+            }
         }
         var ownershipEffect = EnslavementEffect(season?.OwnershipEffectJson);
         foreach (var permit in permits)

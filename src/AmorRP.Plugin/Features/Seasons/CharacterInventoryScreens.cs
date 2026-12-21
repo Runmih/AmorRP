@@ -128,14 +128,17 @@ public sealed partial class SeasonsPanel
         var spacing = ImGui.GetStyle().ItemSpacing;
         if (characterInventoryCursors.Count > 1 || characterInventory.NextCursor != null)
             available.Y -= ImGui.GetFrameHeightWithSpacing();
+        var maximumCell = MathF.Floor(ImGui.GetFrameHeight() * 1.65f);
+        const int preferredColumns = 6;
         var columns = 1;
         var cell = 1f;
         for (var candidate = 2; candidate <= 10; candidate++)
         {
             var rows = (InventorySlots.Capacity + candidate - 1) / candidate;
-            var size = MathF.Floor(Math.Min((available.X - spacing.X * (candidate - 1)) / candidate,
-                (available.Y - spacing.Y * (rows - 1)) / rows));
-            if (size <= cell) continue;
+            var width = (available.X - spacing.X * (candidate - 1)) / candidate;
+            var height = (available.Y - spacing.Y * (rows - 1)) / rows;
+            var size = Math.Min(maximumCell, MathF.Floor(Math.Min(width, height)));
+            if (size < cell || (size == cell && candidate > preferredColumns)) continue;
             columns = candidate;
             cell = size;
         }

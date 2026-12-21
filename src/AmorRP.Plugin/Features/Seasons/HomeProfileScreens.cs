@@ -9,7 +9,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private bool homeDraftLoaded, homeDescriptionExpanded;
+    private bool homeDraftLoaded;
     private string editCommunityName = "", savedCommunityName = "", savedHomeDescription = "", savedCurrencyName = "";
     private void LoadHomeDrafts()
     {
@@ -22,44 +22,31 @@ public sealed partial class SeasonsPanel
         else if (savedCurrencyName == current.Currency.Name) editCurrencyVersion = current.Currency.Version;
         homeDraftLoaded = true;
     }
-    private void DrawHomeProfile(bool editable = true)
+    private void DrawHomeProfile()
     {
         LoadHomeDrafts();
         var current = community!;
         var spacing = ImGui.GetTextLineHeightWithSpacing();
-        var textWidth = Math.Max(100, ImGui.GetContentRegionAvail().X - 150);
-        var descriptionHeight = ImGui.CalcTextSize(current.Description, false, textWidth).Y;
-        var shownHeight = homeDescriptionExpanded ? descriptionHeight : Math.Min(descriptionHeight, spacing * 3);
-        var height = editable && CanGeneralModerate ? spacing * 4 + ImGui.GetFrameHeightWithSpacing() * 3 + 28 : Math.Max(128, shownHeight + spacing * 3 + 20);
-        BeginHomeCard("CommunityProfile", height);
+        BeginHomeCard("CommunityProfile", spacing * 4 + ImGui.GetFrameHeightWithSpacing() * 3 + 28);
         if (ImGui.BeginTable("ProfileLayout", 2, ImGuiTableFlags.SizingFixedFit))
         {
             ImGui.TableSetupColumn("Logo", ImGuiTableColumnFlags.WidthFixed, 116);
             ImGui.TableSetupColumn("Profile", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableNextColumn(); DrawCommunityLogo(editable); ImGui.TableNextColumn(); ImGui.PushItemWidth(-1);
-            if (editable && Owner) LimitedInput("##HomeCommunityName", ref editCommunityName, 80, countCodeUnits: true);
+            ImGui.TableNextColumn(); DrawCommunityLogo(); ImGui.TableNextColumn(); ImGui.PushItemWidth(-1);
+            if (Owner) LimitedInput("##HomeCommunityName", ref editCommunityName, 80, countCodeUnits: true);
             else ImGui.TextUnformatted(current.Name);
-            if (editable && CanGeneralModerate)
+            WrappedInput("##HomeDescription", ref editDescription, 8192, new(-1, spacing * 4), maximumCharacters: SeasonEdit.MaximumDescriptionCharacters);
+            var conflict = savedCommunityName != current.Name || savedHomeDescription != current.Description;
+            var error = string.IsNullOrWhiteSpace(editCommunityName) || editCommunityName.Length > 80 ? "Season name must contain 1–80 characters."
+                : AmorRP.Core.Items.PlainText.Characters(editDescription) > SeasonEdit.MaximumDescriptionCharacters ? "Description must be at most 300 characters." : null;
+            if (error != null) Wrapped(error);
+            if (conflict) { Wrapped("The saved profile changed elsewhere."); if (ImGui.Button("Reload profile")) { homeDraftLoaded = false; LoadHomeDrafts(); } }
+            var dirty = editCommunityName != current.Name || editDescription != current.Description;
+            if (dirty)
             {
-                WrappedInput("##HomeDescription", ref editDescription, 8192, new(-1, spacing * 4), maximumCharacters: SeasonEdit.MaximumDescriptionCharacters);
-                var conflict = savedCommunityName != current.Name || savedHomeDescription != current.Description;
-                var error = string.IsNullOrWhiteSpace(editCommunityName) || editCommunityName.Length > 80 ? "Season name must contain 1–80 characters."
-                    : AmorRP.Core.Items.PlainText.Characters(editDescription) > SeasonEdit.MaximumDescriptionCharacters ? "Description must be at most 300 characters." : null;
-                if (error != null) Wrapped(error);
-                if (conflict) { Wrapped("The saved profile changed elsewhere."); if (ImGui.Button("Reload profile")) { homeDraftLoaded = false; LoadHomeDrafts(); } }
-                var dirty = editCommunityName != current.Name || editDescription != current.Description;
-                if (dirty)
-                {
-                    ImGui.BeginDisabled(conflict || error != null);
-                    if (ActionButton("Save profile")) Mutate("PATCH", $"api/v2/seasons/{current.Id}", new SeasonEdit(Owner ? editCommunityName : current.Name, editDescription), ETag("season", current.Id, editCommunityVersion));
-                    ImGui.EndDisabled();
-                }
-            }
-            else
-            {
-                ImGui.BeginChild("CommunityDescription", new(0, Math.Max(spacing, shownHeight)), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-                Wrapped(current.Description.Length == 0 ? "No season description yet." : current.Description); ImGui.EndChild();
-                if (descriptionHeight > spacing * 3 && ImGui.SmallButton(homeDescriptionExpanded ? "Show less" : "Read more")) homeDescriptionExpanded = !homeDescriptionExpanded;
+                ImGui.BeginDisabled(conflict || error != null);
+                if (ActionButton("Save profile")) Mutate("PATCH", $"api/v2/seasons/{current.Id}", new SeasonEdit(Owner ? editCommunityName : current.Name, editDescription), ETag("season", current.Id, editCommunityVersion));
+                ImGui.EndDisabled();
             }
             ImGui.PopItemWidth(); ImGui.EndTable();
         }
@@ -115,7 +102,8 @@ public sealed partial class SeasonsPanel
     }
     private void ClearHomeViews()
     {
-        homeDraftLoaded = homeDescriptionExpanded = false; editCommunityName = savedCommunityName = savedHomeDescription = savedCurrencyName = "";
+        ResetWorldGuide();
+        homeDraftLoaded = false; editCommunityName = savedCommunityName = savedHomeDescription = savedCurrencyName = "";
         discordInviteDraft = savedDiscordInvite = "";
         ClearSelectedAnnouncements();
     }

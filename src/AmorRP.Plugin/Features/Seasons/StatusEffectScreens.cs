@@ -124,7 +124,7 @@ public sealed partial class SeasonsPanel
                     {
                         var nearby = draft.Proximity != null;
                         ImGui.Checkbox("Proximity effect", ref nearby);
-                        if (nearby) proximity = DrawProximityRule(draft.Proximity ?? new("pack", Guid.Empty, null, 5, 3, OnUse: true));
+                        if (nearby) proximity = DrawProximityRule(draft.Id, draft.Proximity ?? new("pack", Guid.Empty, null, 5, 3, OnUse: true));
                     }
                     if (usesAbility) ImGui.Combo(type == "check" ? "Ability check" : "Ability score", ref ability, SkillAbilities, SkillAbilities.Length);
                     if (modifier != 0) ImGui.InputInt(type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
@@ -132,9 +132,7 @@ public sealed partial class SeasonsPanel
                     {
                         ImGui.InputInt("Duration (seconds)", ref duration);
                         duration = Math.Clamp(duration, 15, 86400);
-                        DrawSectionHeading("Moodle");
-                        valid = DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
-                            && (modifier == 0 ? moodle != null : amount != 0);
+                        valid = modifier == 0 || amount != 0;
                     }
                     else
                     {
@@ -143,6 +141,9 @@ public sealed partial class SeasonsPanel
                         duration = Math.Clamp(duration, 15, 86400);
                         valid = amount != 0 && (proximity.GroupId ?? proximity.ClassId) != Guid.Empty;
                     }
+                    DrawSectionHeading("Moodle");
+                    valid &= DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
+                        && (modifier != 0 || moodle != null);
                 }
                 else valid = dispel?.Kind != "specific" || dispel.EffectId.HasValue;
 
@@ -150,7 +151,7 @@ public sealed partial class SeasonsPanel
                 {
                     Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
                     Amount = restoreFull ? 0 : instant ? amount : isDispel || modifier == 0 ? 0 : (type == "hunting-risk" ? Math.Clamp(amount, -100, 100) : Math.Clamp(amount, -10, 10)),
-                    Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant || proximity != null ? null : moodle, Dispel = dispel,
+                    Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant ? null : moodle, Dispel = dispel,
                     Resource = resource, RestoreFull = restoreFull, AllowOverflow = allowOverflow, Proximity = proximity
                 };
 
@@ -167,7 +168,7 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private StatusProximity DrawProximityRule(StatusProximity rule)
+    private StatusProximity DrawProximityRule(Guid effectId, StatusProximity rule)
     {
         var automatic = !rule.OnUse;
         ImGui.Checkbox("Automatic in a session", ref automatic);
@@ -175,7 +176,7 @@ public sealed partial class SeasonsPanel
         var mode = rule.Mode == "aura" ? 1 : 0;
         FieldLabel("Behavior");
         ImGui.Combo("##ProximityBehavior", ref mode, ["Pack", "Aura"], 2);
-        Wrapped(mode == 0 ? "Each nearby eligible ally adds one stack." : "Applies to session participants near an eligible source.");
+        Wrapped(mode == 0 ? "Each nearby eligible ally adds one stack." : "This effect applies to players near the aura bearer.");
         var source = rule.ClassId.HasValue ? 1 : 0;
         FieldLabel("Source type");
         if (ImGui.Combo("##ProximitySourceType", ref source, ["Group", "Class"], 2))
@@ -195,8 +196,26 @@ public sealed partial class SeasonsPanel
         ImGui.SliderInt("Radius (yalms)", ref radius, 1, StatusProximity.MaximumRadius);
         var stacks = rule.MaximumStacks;
         if (mode == 0) ImGui.SliderInt("Maximum stacks", ref stacks, 1, StatusProximity.StackLimit);
+        var self = mode == 1 ? DrawAuraBearerEffect(effectId, rule.SelfEffect) : null;
         return new(mode == 0 ? "pack" : "aura", source == 0 ? selected : null, source == 1 ? selected : null,
-            radius, mode == 0 ? stacks : 1, OnUse: !automatic);
+            radius, mode == 0 ? stacks : 1, OnUse: !automatic, SelfEffect: self);
+    }
+
+    private StatusEffectReference? DrawAuraBearerEffect(Guid aura, StatusEffectReference? selected)
+    {
+        var saved = statusEffects.FirstOrDefault(effect => effect.Id == selected?.Id);
+        var label = selected == null ? "None" : saved != null ? StatusLabel(saved) : "Saved effect";
+        if (selected != null && saved?.Revision != selected.Revision) label += $" (revision {selected.Revision})";
+        FieldLabel("Effect on aura bearer");
+        if (ImGui.BeginCombo("##AuraBearerEffect", label))
+        {
+            if (ImGui.Selectable("None", selected == null)) selected = null;
+            foreach (var effect in statusEffects.Where(effect => effect.Id != aura && effect.CanApplyAsAuraSelf))
+                if (ImGui.Selectable(StatusLabel(effect) + "###AuraBearer" + effect.Id, effect.Reference() == selected))
+                    selected = effect.Reference();
+            ImGui.EndCombo();
+        }
+        return selected;
     }
 
     private static readonly string[] RecoverableResources = [.. ProgressionRules.RecoveryResources];

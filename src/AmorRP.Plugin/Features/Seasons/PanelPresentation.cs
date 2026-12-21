@@ -16,7 +16,7 @@ public sealed partial class SeasonsPanel
 
     private static void EndCharacterPanel() => UiPanels.EndSurface();
 
-    private void BeginContentCard(string id, string title) => contentCards.Push(UiPanels.BeginCard(id, title));
+    private void BeginContentCard(string id, string? title) => contentCards.Push(UiPanels.BeginCard(id, title));
 
     private void EndContentCard(Vector4? outline = null) => UiPanels.EndCard(contentCards.Pop(), outline);
 }

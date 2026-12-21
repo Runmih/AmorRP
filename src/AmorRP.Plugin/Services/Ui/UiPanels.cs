@@ -95,13 +95,14 @@ internal static class UiPanels
 
     public readonly record struct CardFrame(Vector2 Start, float Width, float Padding);
 
-    public static CardFrame BeginCard(string id, string title)
+    public static CardFrame BeginCard(string id, string? title)
     {
         ImGui.PushID(id);
         var frame = new CardFrame(ImGui.GetCursorScreenPos(), ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * .65f);
         ImGui.BeginGroup();
         ImGui.Indent(frame.Padding);
         ImGui.Spacing();
+        if (title == null) return frame;
         ImGui.PushStyleColor(ImGuiCol.Text, PluginTheme.Accent);
         ImGui.PushTextWrapPos();
         ImGui.TextUnformatted(title);

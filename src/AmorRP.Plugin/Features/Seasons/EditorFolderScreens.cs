@@ -17,21 +17,12 @@ public sealed partial class SeasonsPanel
         public BackgroundRefresh<EditorFolders> Refresh { get; } = new(TimeSpan.FromSeconds(15));
         public EditorFolders? Data;
         public HashSet<Guid> Expanded { get; } = [];
-        public Guid? SelectedFolder;
         public Guid? SelectedEntry;
         public string? SelectedEntryName;
-        public bool HasSelection;
         public EditorFolderEdit? Draft;
         public string Name = "";
         public Guid? Destination;
 
-        public void SelectFolder(Guid? folder)
-        {
-            HasSelection = true;
-            SelectedFolder = folder;
-            SelectedEntry = null;
-            SelectedEntryName = null;
-        }
     }
 
     private readonly record struct FolderDrag(Guid SeasonId, int Version, Guid Id, bool Folder);
@@ -79,14 +70,16 @@ public sealed partial class SeasonsPanel
                     + ImGui.GetStyle().FramePadding.X * 4 + ImGui.GetStyle().ItemSpacing.X;
                 var label = ImGui.GetContentRegionAvail().X >= footerWidth ? fullLabel : "+ Folder";
                 ImGui.BeginDisabled(!CanEditFolders || data.Folders.Length >= EditorFolders.MaximumFolders);
-                if (ImGui.SmallButton(label + "###NewEditorFolder")) BeginFolderNameEdit(state, data, null, state.SelectedFolder);
+                if (ImGui.SmallButton(label + "###NewEditorFolder")) BeginFolderNameEdit(state, data, null, null);
                 ImGui.EndDisabled();
                 ImGui.SameLine();
             }
-            if (ImGui.SmallButton(state.Root + "###EditorFolderRoot")) state.SelectFolder(null);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(InventoryGold, state.Root);
             AcceptFolderDrop(state, data, null);
+            if (Owner && ImGui.IsItemHovered()) ImGui.SetTooltip("Drop here to move to the top level.");
 
-            var path = FolderNames(data, state.SelectedFolder);
+            var path = FolderNames(data, ParentOfSelectedEntry(state));
             if (state.SelectedEntryName != null) path += " › " + state.SelectedEntryName;
             if (path.Length > 0)
             {
@@ -99,20 +92,29 @@ public sealed partial class SeasonsPanel
     }
 
     private void DrawEditorFolderRows<T>(FolderList state, IEnumerable<T> entries, Func<T, Guid> id,
-        Action<T, IReadOnlyList<bool>> drawEntry)
+        Action<T, IReadOnlyList<bool>> drawEntry, bool searching = false)
     {
         var data = state.Data;
         var folders = (data?.Folders ?? []).OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
             .ToLookup(folder => folder.ParentId ?? Guid.Empty);
         var filed = entries.ToLookup(entry => data?.Placements.GetValueOrDefault(id(entry)) ?? Guid.Empty);
-        if (state.SelectedEntry is { } selected && !filed[state.SelectedFolder ?? Guid.Empty].Any(entry => id(entry) == selected))
-            state.SelectFolder(state.SelectedFolder);
+        if (!searching && state.SelectedEntry is { } selected
+            && !filed[ParentOfSelectedEntry(state) ?? Guid.Empty].Any(entry => id(entry) == selected))
+        {
+            state.SelectedEntry = null;
+            state.SelectedEntryName = null;
+        }
+        var matches = new HashSet<Guid>();
+        if (searching && data != null)
+            foreach (var group in filed)
+                for (var parent = group.Key; parent != Guid.Empty && matches.Add(parent);)
+                    parent = Array.Find(data.Folders, folder => folder.Id == parent)?.ParentId ?? Guid.Empty;
         var branches = new List<bool>();
         DrawBranch(Guid.Empty);
 
         void DrawBranch(Guid parent)
         {
-            var childFolders = folders[parent].ToArray();
+            var childFolders = folders[parent].Where(folder => !searching || matches.Contains(folder.Id)).ToArray();
             var childEntries = filed[parent].ToArray();
             var rowsLeft = childFolders.Length + childEntries.Length;
             var nested = parent != Guid.Empty;
@@ -120,7 +122,7 @@ public sealed partial class SeasonsPanel
             foreach (var folder in childFolders)
             {
                 if (nested) branches[^1] = --rowsLeft > 0;
-                if (DrawEditorFolderRow(state, data!, folder, branches)) DrawBranch(folder.Id);
+                if (DrawEditorFolderRow(state, data!, folder, branches, searching)) DrawBranch(folder.Id);
             }
             foreach (var entry in childEntries)
             {
@@ -133,22 +135,21 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private bool DrawEditorFolderRow(FolderList state, EditorFolders data, EditorFolder folder, IReadOnlyList<bool> branches)
+    private bool DrawEditorFolderRow(FolderList state, EditorFolders data, EditorFolder folder, IReadOnlyList<bool> branches, bool searching)
     {
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         var indent = DrawFolderBranches(branches);
-        var flags = ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.OpenOnArrow
-            | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.FramePadding;
-        if (folder.Id == state.SelectedFolder && state.SelectedEntry == null) flags |= ImGuiTreeNodeFlags.Selected;
-        ImGui.SetNextItemOpen(state.Expanded.Contains(folder.Id));
+        var flags = ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.FramePadding;
+        ImGui.SetNextItemOpen(searching || state.Expanded.Contains(folder.Id));
         ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
         var open = ImGui.TreeNodeEx(FolderLabel(folder), flags);
         ImGui.PopStyleColor();
-        if (open) state.Expanded.Add(folder.Id);
-        else state.Expanded.Remove(folder.Id);
-        if (ImGui.IsItemClicked(ImGuiMouseButton.Left) || ImGui.IsItemClicked(ImGuiMouseButton.Right))
-            state.SelectFolder(folder.Id);
+        if (!searching)
+        {
+            if (open) state.Expanded.Add(folder.Id);
+            else state.Expanded.Remove(folder.Id);
+        }
 
         AcceptFolderDrop(state, data, folder.Id);
         DrawFolderDrag(state, data, folder.Id, true, folder.Name);
@@ -166,22 +167,18 @@ public sealed partial class SeasonsPanel
             ImGui.EndPopup();
         }
         if (indent > 0) ImGui.Unindent(indent);
-        return open;
+        return searching || open;
     }
 
-    private bool SelectEditorTreeEntry(FolderList state, IReadOnlyList<bool> branches, Guid item, string label, bool selected, bool saved = true, bool canRename = true)
+    private bool SelectEditorTreeEntry(FolderList state, IReadOnlyList<bool> branches, Guid item, string label, bool selected,
+        bool saved = true, bool canRename = true, bool fullWidth = false)
     {
         var indent = DrawFolderBranches(branches);
-        var picked = SelectListRow("• " + label, state.SelectedEntry == item || (!state.HasSelection && selected));
+        var picked = SelectListRow("• " + label, state.SelectedEntry.HasValue ? state.SelectedEntry == item : selected, fullWidth);
         var rightClick = ImGui.IsItemClicked(ImGuiMouseButton.Right);
         var name = label.Split("###", 2)[0];
         if (picked || rightClick)
-        {
-            state.HasSelection = true;
-            var parent = state.Data?.Placements.GetValueOrDefault(item) ?? Guid.Empty;
-            state.SelectedFolder = parent == Guid.Empty ? null : parent;
             state.SelectedEntry = item;
-        }
         if (state.SelectedEntry == item) state.SelectedEntryName = name;
         if (saved && state.Data is { } data)
         {
@@ -339,7 +336,6 @@ public sealed partial class SeasonsPanel
         var result = ReadCommand<EditorFolders>(response.Json);
         SetFolderData(state, result);
         var edit = System.Text.Json.JsonSerializer.Deserialize<EditorFolderEdit>(request.Json!, FoundationClient.Json);
-        if (edit?.Action == "create") state.SelectFolder(edit.FolderId);
         var folder = edit?.Action is "create" or "move-folder" ? edit.ParentId : edit?.Action == "move" ? edit.FolderId : null;
         for (var index = 0; index < result.Folders.Length && folder is { } id; index++)
         {
@@ -354,13 +350,11 @@ public sealed partial class SeasonsPanel
         if (state.Data?.Version > result.Version) return;
         if (state.Data == null)
             state.Expanded.UnionWith(result.Folders.Where(folder => folder.ParentId == null).Select(folder => folder.Id));
-        var previous = state.Data;
         state.Data = result;
-        if (state.SelectedEntry is { } entry)
-            state.SelectedFolder = result.Placements.TryGetValue(entry, out var parent) ? parent : null;
-        else if (state.SelectedFolder.HasValue && !result.Folders.Any(folder => folder.Id == state.SelectedFolder))
-            state.SelectFolder(previous?.Folders.FirstOrDefault(folder => folder.Id == state.SelectedFolder)?.ParentId);
     }
+
+    private static Guid? ParentOfSelectedEntry(FolderList state) =>
+        state.SelectedEntry is { } entry && state.Data is { } data && data.Placements.TryGetValue(entry, out var parent) ? parent : null;
 
     private static string FolderNames(EditorFolders data, Guid? id)
     {

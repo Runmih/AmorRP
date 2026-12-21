@@ -101,7 +101,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             MoodleStatus data = (2, grant.Id, effect.IconId, effect.Name, effect.Description, "",
                 (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, 1, 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
             var (outcome, details, verified) = TryApply(player, data, existed);
-            if (previous.Grant != grant || previous.Outcome != outcome)
+            if (previous.Grant == null || previous.Outcome != outcome || previous.Grant.Effect != grant.Effect && !verified)
                 report($"{effect.Name} · {outcome}", details, !verified);
             var retry = grant.ExpiresAt == null ? remaining.TotalSeconds / 2 : 5;
             attempts[grant.Id] = (grant, now.AddSeconds(retry), outcome, verified);
@@ -129,9 +129,9 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             var match = ReadStatuses(player).FirstOrDefault(status => status.Id == data.Id);
             if (match.Id == Guid.Empty)
                 return ("Moodles did not list the effect", $"{submitted}\n{StatusGate} returned no matching effect. This IPC provides no rejection reason. Check Moodles settings and /xllog for Moodles [IPC] messages.", false);
-            if (match.Icon != data.Icon || match.Title != data.Title)
+            if (match.Icon != data.Icon || match.Title != data.Title || match.Description != data.Description)
                 return ("Moodles still lists an older version of the effect",
-                    $"{submitted} Expected {data.Title} (icon {data.Icon}), but found {match.Title} (icon {match.Icon}).", false);
+                    $"{submitted} The icon, title, or description returned by {StatusGate} differs from the submitted effect.", false);
             var outcome = existed ? "Moodles still lists the effect after the refresh request" : "Moodles lists the effect after application";
             return (outcome, $"{submitted}\n{StatusGate} returned the matching effect with icon {match.Icon}, stacks {match.Stacks} and duration value {match.DurationMilliseconds}.", true);
         }

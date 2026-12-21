@@ -14,6 +14,9 @@ public sealed class CommunityRow
     public string ClassCatalog { get; set; } = "[]";
     public string SkillCatalog { get; set; } = "[]";
     public string? EditorFoldersJson { get; set; }
+    public string? WorldGuideJson { get; set; }
+    public Guid? WorldImageAssetId { get; set; }
+    public int WorldImageVersion { get; set; } = 1;
     public int SkillLibraryVersion { get; set; } = 1;
     public int ClassPolicyVersion { get; set; } = 1;
     public int GroupRecipeLimit { get; set; } = 10;

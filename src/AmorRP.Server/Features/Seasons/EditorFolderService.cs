@@ -4,6 +4,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Catalog;
 using AmorRP.Server.Features.Combat;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -43,15 +44,18 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         ApiFault.Require(ValidList(list), 404, "unknown_editor_list", "Choose an editor list.");
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
-        if (RecipePermission(list) is { } capability) SeasonAccess.Action(season, member, capability);
-        else SeasonAccess.Owner(season, actor);
+        if (RecipePermission(list) is { } capability)
+            ApiFault.Require(SeasonAccess.HasAction(season, member, capability)
+                || SeasonAccess.HasAction(season, member, CraftingTypes.CraftPermission(RecipeTypes(list)[0])),
+                403, "capability_required", "This list requires crafting or recipe creation access.");
+        else if (list != "tomes") SeasonAccess.Owner(season, actor);
         var folders = ReadList(Lists(season), list);
         if (actor != season.OwnerCharacterId && folders.Placements.Count > 0)
         {
             var assigned = folders.Placements.Keys.ToArray();
-            var groups = db.GroupMemberships.Where(row => row.CommunityId == seasonId && row.CharacterId == actor)
-                .Select(row => row.GroupId);
-            var visible = (await db.Definitions.Where(row => row.CommunityId == seasonId && assigned.Contains(row.Id) && !row.Private
+            var groups = GroupRecipes.Memberships(db, seasonId, actor);
+            var visible = (await db.Definitions.Where(row => row.CommunityId == seasonId && assigned.Contains(row.Id)
+                && (!row.Private || member.LearnedRecipeIds.Contains(row.Id))
                 && (row.GroupId == null || groups.Contains(row.GroupId.Value))).Select(row => row.Id).ToArrayAsync(ct)).ToHashSet();
             folders = folders with { Placements = folders.Placements.Where(pair => visible.Contains(pair.Key)).ToDictionary() };
         }
@@ -163,14 +167,16 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         if (list == "classes") return SeasonClassService.Classes(season).Any(row => row.Id == id);
         if (list == "abilities") return CombatService.Library(season).Skills.Any(row => row.Id == id);
         if (list == "effects") return await db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id, ct);
-        var types = list switch
-        {
-            "alchemy" => CraftingTypes.Alchemy,
-            "cooking" => CraftingTypes.Cooking,
-            "blacksmithing" => CraftingTypes.Blacksmithing,
-            "tomes" => [CraftingTypes.Tome],
-            _ => CraftingTypes.RewardItems
-        };
+        var types = RecipeTypes(list);
         return await db.Definitions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id && types.Contains(row.TypeId), ct);
     }
+
+    private static string[] RecipeTypes(string list) => list switch
+    {
+        "alchemy" => CraftingTypes.Alchemy,
+        "cooking" => CraftingTypes.Cooking,
+        "blacksmithing" => CraftingTypes.Blacksmithing,
+        "tomes" => [CraftingTypes.Tome],
+        _ => CraftingTypes.RewardItems
+    };
 }

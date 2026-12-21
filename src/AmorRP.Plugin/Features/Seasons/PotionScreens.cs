@@ -58,36 +58,37 @@ public sealed partial class SeasonsPanel
         var narrow = !DrawCraftingInColumns;
         if (!ImGui.BeginTable("ProductionLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .4f); if (!narrow) ImGui.TableSetupColumn("Create", ImGuiTableColumnFlags.WidthStretch, .6f);
-        ImGui.TableNextColumn(); ImGui.BeginChild("ProductionRecipes", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 7 : 0), true);
+        ImGui.TableNextColumn(); ImGui.BeginChild("ProductionRecipes", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 10 : 0), true);
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##ProductionSearch", "Search recipes…", ref productionSearch, 100);
         var recipes = CraftingRecipeSelection.View(definitions, craftDiscipline, productionSearch);
         recipeChoice = productionSelection.Resolve(recipes);
+        var discipline = craftDiscipline.ToString();
+        var folders = BeginEditorFolderTree(discipline.ToLowerInvariant(), discipline);
         if (ImGui.BeginTable("ProductionRecipeRows", 3, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Cost", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableSetupColumn("Access", ImGuiTableColumnFlags.WidthStretch, 1);
             ImGui.TableHeadersRow();
-            for (var i = 0; i < recipes.Length; i++)
+            DrawEditorFolderRows(folders, recipes, row => row.Id, (row, branch) =>
             {
-                var row = recipes[i];
                 ImGui.PushID(row.Id.ToString());
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                if (SelectListRow(row.Name + "###ProductionRecipe", recipeChoice == i, fullWidth: true))
+                if (SelectEditorTreeEntry(folders, branch, row.Id, row.Name.Replace("##", "# #") + "###ProductionRecipe",
+                    recipes[recipeChoice].Id == row.Id, canRename: false, fullWidth: true))
                 {
-                    recipeChoice = i;
                     productionSelection.Select(row.Id);
+                    recipeChoice = productionSelection.Resolve(recipes);
                 }
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{row.Potion.CreationCost} pts");
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(RecipeAccessLabel(row.GroupId, row.Private));
                 ImGui.PopID();
-            }
+            }, searching: !string.IsNullOrWhiteSpace(productionSearch));
             ImGui.EndTable();
         }
+        EndEditorFolderTree(folders);
         ImGui.EndChild(); ImGui.TableNextColumn();
         if (narrow) BeginContentCard("ProductionDetails", "Craft recipe");
         else BeginRecipeCard("ProductionDetails", "Craft recipe");

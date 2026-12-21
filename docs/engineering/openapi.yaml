@@ -2533,6 +2533,241 @@ paths:
       description: Clear the custom icon with an audited idempotent operation; the plugin falls back to its bundled
         default. Preserve currency ID and balances. Authorize before returning a replay; retain only media needed
         under the documented recovery/retention policy.
+  /api/v2/seasons/{seasonId}/world:
+    get:
+      operationId: readSeasonWorldGuide
+      tags:
+      - Seasons
+      summary: Read the season World guide
+      security:
+      - Session: []
+      x-authorization-policy: Active member
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Read the season World guide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonWorldGuide'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: saveSeasonWorldGuide
+      tags:
+      - Seasons
+      summary: Update the setting, locations and story
+      security:
+      - Session: []
+      x-authorization-policy: Owner or season.moderate
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonWorldEdit'
+      responses:
+        '200':
+          description: Update the setting, locations and story
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonWorldGuideResult'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /api/v2/seasons/{seasonId}/world/image:
+    get:
+      operationId: readSeasonArtwork
+      tags:
+      - Seasons
+      summary: Read season artwork
+      security:
+      - Session: []
+      x-authorization-policy: Active member
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Read season artwork
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: 'Independent artwork ETag with syntax "world-image:{seasonId:N}:{imageVersion}".'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: replaceSeasonArtwork
+      tags:
+      - Seasons
+      summary: Upload or replace season artwork
+      security:
+      - Session: []
+      x-authorization-policy: Owner or season.moderate
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Current ETag formed from season ID and world guide imageVersion.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Static PNG, JPEG or WebP, up to 2 MiB and 2048 pixels per side.
+      responses:
+        '200':
+          description: Upload or replace season artwork
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonWorldGuideResult'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: 'Independent artwork ETag with syntax "world-image:{seasonId:N}:{imageVersion}".'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '415':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: removeSeasonArtwork
+      tags:
+      - Seasons
+      summary: Remove season artwork
+      security:
+      - Session: []
+      x-authorization-policy: Owner or season.moderate
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Current ETag formed from season ID and world guide imageVersion.
+      responses:
+        '200':
+          description: Remove season artwork
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonWorldGuideResult'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: 'Independent artwork ETag with syntax "world-image:{seasonId:N}:{imageVersion}".'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '415':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
   /api/v2/seasons/{seasonId}/logo:
     get:
       operationId: getCommunityLogo
@@ -10699,7 +10934,7 @@ paths:
               schema: {$ref: '#/components/schemas/EditorFolders'}
         '403':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Season owner or creator for this recipe list
+      x-authorization-policy: Season owner or member with access to craft or edit this list
       x-implementation-status: implemented
     put:
       operationId: editEditorFolders
@@ -11840,6 +12075,57 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    SeasonLocation:
+      type: object
+      required: [id, name, description, address]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 80}
+        description: {type: string, maxLength: 600}
+        address: {type: string, maxLength: 160}
+    SeasonChapter:
+      type: object
+      required: [id, title, body]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 80}
+        body: {type: string, minLength: 1, maxLength: 2000}
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Server-assigned when the chapter is first saved.
+    SeasonWorldEdit:
+      type: object
+      required: [version, description, locations, chapters]
+      properties:
+        version: {type: integer, minimum: 0}
+        description: {type: string, maxLength: 2000}
+        locations:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/SeasonLocation'
+        chapters:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/SeasonChapter'
+    SeasonWorldGuide:
+      type: object
+      required: [content, imageAssetId, imageVersion]
+      properties:
+        content:
+          $ref: '#/components/schemas/SeasonWorldEdit'
+        imageAssetId: {type: string, format: uuid, nullable: true}
+        imageVersion: {type: integer, minimum: 1}
+    SeasonWorldGuideResult:
+      type: object
+      required: [operationId, result]
+      properties:
+        operationId: {type: string, format: uuid}
+        result:
+          $ref: '#/components/schemas/SeasonWorldGuide'
     ItemReward:
       type: object
       properties:
@@ -12626,6 +12912,11 @@ components:
               type: boolean
               default: false
               description: Require an active skill, consumed item or carried item for this proximity rule.
+            selfEffect:
+              allOf:
+              - $ref: '#/components/schemas/StatusEffectReference'
+              nullable: true
+              description: Optional saved timed effect for the aura bearer. The bearer receives it while the aura is active.
       required:
       - id
       - revision
@@ -13884,7 +14175,8 @@ components:
           maxLength: 80
         description:
           type: string
-          maxLength: 300
+          maxLength: 316
+          description: Authored descriptions are limited to 300 characters. A proximity Moodle can append its power count.
         iconId:
           type: integer
           format: int32

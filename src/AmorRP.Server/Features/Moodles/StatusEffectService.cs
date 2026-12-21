@@ -52,10 +52,15 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         ApiFault.Require(id != Guid.Empty && id == body.Id && PlainText.Error(body.Name, 80) == null &&
             ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
         if (body.Proximity is { } rule)
+        {
             ApiFault.Require(rule.GroupId is { } groupId
                     ? await db.Groups.AnyAsync(group => group.Id == groupId && group.CommunityId == seasonId && !group.Deleted, ct)
                     : SeasonClassService.Classes(season).Any(entry => entry.Id == rule.ClassId),
                 422, "invalid_proximity_source", "Choose an existing group or class from this season.");
+            if (rule.SelfEffect is { } self)
+                ApiFault.Require(self.Id != id && (await FindAsync(seasonId, self, ct)) is { CanApplyAsAuraSelf: true },
+                    422, "invalid_aura_self_effect", "Choose a saved, timed effect for the aura bearer.");
+        }
         if (body.Dispel?.EffectId is { } target)
             ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
                 && Decode(saved.EffectJson) is { DurationSeconds: > 0 }, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
@@ -105,10 +110,22 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             var preview = effect.Proximity == null ? effect : effect with
             {
                 Id = MoodleService.EffectId(seasonId, actor, "proximity-test", effect.Id.ToString("N")),
-                Name = $"Preview: {effect.Name}", DurationSeconds = 30, Proximity = null
+                Name = $"Preview: {effect.Name}", DurationSeconds = 30, Proximity = null,
+                Moodle = effect.Moodle is { } visual && effect.Proximity.Mode == "pack"
+                    ? MoodleService.WithPowerCount(visual, 1) : effect.Moodle
             };
             var applied = await ApplyAsync(seasonId, actor, preview, ct);
             RequireApplied(applied.Applied);
+            if (effect.Proximity?.SelfEffect is { } self
+                && await FindAsync(seasonId, self, ct) is { CanApplyAsAuraSelf: true } personal)
+            {
+                var bearer = personal with
+                {
+                    Id = MoodleService.EffectId(seasonId, actor, "aura-bearer-test", effect.Id.ToString("N")),
+                    Name = $"Preview: {personal.Name}", DurationSeconds = 30
+                };
+                RequireApplied((await ApplyAsync(seasonId, actor, bearer, ct)).Applied);
+            }
             op.SubjectCharacterId = actor;
             op.Summary = applied.Message ?? (effect.Proximity == null ? $"Applied {effect.Name} to self for testing."
                 : $"Previewed one stack of {effect.Name} for 30 seconds.");
@@ -134,9 +151,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             return (rule.Mode is "pack" or "aura") && (rule.GroupId.HasValue != rule.ClassId.HasValue)
                 && rule.Radius is >= 1 and <= StatusProximity.MaximumRadius
                 && rule.MaximumStacks is >= 1 and <= StatusProximity.StackLimit
-                && (rule.Mode == "pack" || rule.MaximumStacks == 1)
-                && (effect.DurationSeconds is >= 15 and <= 86400 || !rule.OnUse && effect.DurationSeconds == 0)
-                && effect.Moodle == null && effect.Resource == null
+                && (rule.Mode == "pack" ? rule.SelfEffect == null : rule.MaximumStacks == 1)
+                && (effect.DurationSeconds is >= 15 and <= 86400 || !rule.OnUse && effect.DurationSeconds == 0 && effect.Moodle == null)
+                && effect.Modifier != "display" && effect.Resource == null
                 && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null
                 && ValidModifier(effect);
         if (effect.Modifier is "upgrade" or "recover")

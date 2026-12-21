@@ -26,18 +26,29 @@ public sealed partial class SeasonsPanel
     internal string DiscordInviteTooltip() => discordLinkCopy.IsVisible ? DiscordInviteCopied : DiscordInviteLabel;
     internal Vector4 DiscordInviteTint(Vector4 normal) => discordLinkCopy.Highlight(normal);
 
-    public void OpenDiscordInvite()
+    public void OpenDiscordInvite() => OpenDiscordInvite(ActiveDiscordInvite);
+
+    private void OpenDiscordInvite(string url)
     {
-        if (!DiscordInvite.TryNormalize(ActiveDiscordInvite, out var invite) || invite.Length == 0) return;
+        if (!DiscordInvite.TryNormalize(url, out var invite) || invite.Length == 0) return;
         if (!Util.IsWine() && BrowserLinks.TryOpen(invite)) return;
         if (discordLinkCopy.Copy(invite)) return;
         feedback.AddHistory("Discord", "Could not copy the Discord invite to your clipboard.",
             DateTimeOffset.UtcNow, "", isError: true);
     }
 
-    private void DrawJoinDiscordButton()
+    private float JoinDiscordButtonWidth
     {
-        if (!HasDiscordInvite) return;
+        get
+        {
+            var style = ImGui.GetStyle();
+            return style.FramePadding.X * 2 + ImGui.CalcTextSize(DiscordInviteLabel).X
+                + (DiscordIcon() == null ? 0 : ImGui.GetTextLineHeight() + style.ItemInnerSpacing.X);
+        }
+    }
+
+    private void DrawJoinDiscordButton(string invite)
+    {
         var label = DiscordInviteLabel;
         var color = DiscordInviteTint(PluginTheme.SelectedButton);
         if (DiscordIcon() is { } icon)
@@ -45,17 +56,17 @@ public sealed partial class SeasonsPanel
             var style = ImGui.GetStyle();
             var side = ImGui.GetTextLineHeight();
             var height = ImGui.GetFrameHeight();
-            var width = side + style.ItemInnerSpacing.X + style.FramePadding.X * 2 + ImGui.CalcTextSize(label).X;
+            var width = JoinDiscordButtonWidth;
             ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(1, .5f));
             var clicked = UiPanels.TintedButton(label + "###Join Discord", new Vector2(width, height), color);
             ImGui.PopStyleVar();
             var top = ImGui.GetItemRectMin() + new Vector2(style.FramePadding.X, (height - side) / 2);
             ImGui.GetWindowDrawList().AddImage(icon.Handle, top, top + new Vector2(side), Vector2.Zero, Vector2.One,
                 ImGui.GetColorU32(ImGuiCol.Text));
-            if (clicked) OpenDiscordInvite();
+            if (clicked) OpenDiscordInvite(invite);
         }
-        else if (UiPanels.TintedButton(label + "###Join Discord", Vector2.Zero, color)) OpenDiscordInvite();
-        if (discordLinkCopy.IsVisible) ImGui.TextColored(LinkCopyFeedback.Green, DiscordInviteCopied);
+        else if (UiPanels.TintedButton(label + "###Join Discord", Vector2.Zero, color)) OpenDiscordInvite(invite);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(DiscordInviteTooltip());
     }
 
     private void DrawDiscordInviteEditor()

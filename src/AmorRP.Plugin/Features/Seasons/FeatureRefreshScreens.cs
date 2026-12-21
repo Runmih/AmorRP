@@ -54,6 +54,7 @@ public sealed partial class SeasonsPanel
 
     public void RefreshData()
     {
+        worldGuideRefresh.Invalidate();
         if (session == null || origin == null) return;
         refreshNeeded = true;
         RefreshCommunityFeatures();

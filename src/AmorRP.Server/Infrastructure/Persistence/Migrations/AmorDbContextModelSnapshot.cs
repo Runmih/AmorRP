@@ -647,6 +647,17 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("Version")
                         .HasColumnType("integer");
 
+                    b.Property<string>("WorldGuideJson")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("WorldImageAssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("WorldImageVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByCharacterId");
@@ -663,6 +674,8 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasIndex("Id", "CurrencyIconAssetId");
 
                     b.HasIndex("Id", "LogoAssetId");
+
+                    b.HasIndex("Id", "WorldImageAssetId");
 
                     b.ToTable("communities", null, t =>
                         {
@@ -1536,7 +1549,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.ToTable("media_assets", null, t =>
                         {
-                            t.HasCheckConstraint("ck_media_bounds", "(\"Purpose\" = 'currency' AND \"Width\" BETWEEN 1 AND 128 AND \"Height\" BETWEEN 1 AND 128 AND octet_length(\"Png\") <= 131072) OR (\"Purpose\" IN ('community_logo', 'group_logo') AND \"Width\" BETWEEN 1 AND 512 AND \"Height\" BETWEEN 1 AND 512 AND octet_length(\"Png\") <= 1048576)");
+                            t.HasCheckConstraint("ck_media_bounds", "(\"Purpose\" = 'currency' AND \"Width\" BETWEEN 1 AND 128 AND \"Height\" BETWEEN 1 AND 128 AND octet_length(\"Png\") <= 131072)\nOR (\"Purpose\" IN ('community_logo', 'group_logo') AND \"Width\" BETWEEN 1 AND 512 AND \"Height\" BETWEEN 1 AND 512 AND octet_length(\"Png\") <= 1048576)\nOR (\"Purpose\" = 'world_image' AND \"Width\" BETWEEN 1 AND 1024 AND \"Height\" BETWEEN 1 AND 1024 AND octet_length(\"Png\") <= 2097152)");
                         });
                 });
 
@@ -2614,6 +2627,11 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasOne("AmorRP.Server.Infrastructure.Persistence.MediaAssetRow", null)
                         .WithMany()
                         .HasForeignKey("Id", "LogoAssetId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AmorRP.Server.Infrastructure.Persistence.MediaAssetRow", null)
+                        .WithMany()
+                        .HasForeignKey("Id", "WorldImageAssetId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

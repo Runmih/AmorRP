@@ -69,6 +69,11 @@ public sealed partial class SeasonsPanel
         UiIcons.Draw(FontAwesomeIcon.Bullhorn); ImGui.SameLine();
         ImGui.TextUnformatted("Announcements"); ImGui.Separator();
         if (editable && CanAnnounce) DrawAnnouncementComposer();
+        DrawAnnouncementPosts();
+    }
+
+    private void DrawAnnouncementPosts()
+    {
         if (announcementError.Length > 0) Wrapped(announcementError);
         else if (!announcementsLoaded) ImGui.TextDisabled("Loading announcements…");
         else if (announcements.Length == 0) ImGui.TextDisabled("No announcements yet.");
