@@ -44,19 +44,17 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                 sql: "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','temp-armor','tome','other','supply') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
 
             migrationBuilder.Sql("""
-                UPDATE categories SET "AllowedTypeIds" = array_append("AllowedTypeIds", 'temp-armor'), "Version" = "Version" + 1
-                WHERE "Name" = 'Blacksmithing' AND "AllowedTypeIds" @> ARRAY['weapon','armor','shield']
-                    AND NOT ('temp-armor' = ANY("AllowedTypeIds"));
+                INSERT INTO categories ("CommunityId", "Id", "Name", "AllowedTypeIds", "Retired", "Version")
+                SELECT s."Id", gen_random_uuid(), 'Temp Armor', ARRAY['temp-armor'], false, 1
+                FROM communities s WHERE NOT s."Deleted" AND NOT EXISTS (
+                    SELECT 1 FROM categories c WHERE c."CommunityId" = s."Id" AND NOT c."Retired"
+                        AND 'temp-armor' = ANY(c."AllowedTypeIds"));
                 """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("""
-                UPDATE categories SET "AllowedTypeIds" = array_remove("AllowedTypeIds", 'temp-armor'), "Version" = "Version" + 1
-                WHERE 'temp-armor' = ANY("AllowedTypeIds");
-                """);
             migrationBuilder.DropCheckConstraint(
                 name: "ck_holding_armor",
                 table: "holdings");

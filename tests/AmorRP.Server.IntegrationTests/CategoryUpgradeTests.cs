@@ -36,10 +36,11 @@ public sealed partial class FoundationTests
         foreach (var category in categories) await LegacyInsert(db, category, ct); db.ChangeTracker.Clear();
         await db.Database.MigrateAsync(ct);
         var upgraded = await db.Categories.ToDictionaryAsync(x => x.Id, ct);
-        Assert.Equal(categories.Length + 6, upgraded.Count);
+        Assert.Equal(categories.Length + 7, upgraded.Count);
         Assert.Single(upgraded.Values, x => x.Name == "Alchemy"); Assert.Single(upgraded.Values, x => x.Name == "Cooking");
         var blacksmithing = Assert.Single(upgraded.Values, x => x.Name == "Blacksmithing");
         Assert.Equal(new[] { "weapon", "armor", "shield" }, blacksmithing.AllowedTypeIds);
+        Assert.Equal(new[] { "temp-armor" }, Assert.Single(upgraded.Values, x => x.Name == "Temp Armor").AllowedTypeIds);
         Assert.Equal(new[] { "tome" }, Assert.Single(upgraded.Values, x => x.Name == "Tomes").AllowedTypeIds);
         Assert.Equal(new[] { "other" }, Assert.Single(upgraded.Values, x => x.Name == "Other").AllowedTypeIds);
         Assert.Equal(new[] { "supply" }, Assert.Single(upgraded.Values, x => x.Name == "Supply").AllowedTypeIds);

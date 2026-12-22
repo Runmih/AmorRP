@@ -18,9 +18,11 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         // Participants can recover terminal outcomes after removal, without community/private inventory access.
-        ApiFault.Require(await db.Memberships.AnyAsync(x => x.CommunityId == communityId && x.CharacterId == actor, ct), 404, "not_found", "Trades not found.");
-        if (await db.Seasons.AnyAsync(x => x.Id == communityId && x.SeasonState == "draft", ct))
-            await communities.RequireAsync(communityId, actor, ct);
+        var visible = from member in db.Memberships
+            join season in db.Seasons on member.CommunityId equals season.Id
+            where member.CommunityId == communityId && member.CharacterId == actor && season.SeasonState != "draft"
+            select member.CharacterId;
+        ApiFault.Require(await visible.AnyAsync(ct), 404, "not_found", "Trades not found.");
         await using (var expiry = await db.Database.BeginTransactionAsync(ct))
         {
             await CommandStore.LockAsync(db, ["season:" + communityId], ct);

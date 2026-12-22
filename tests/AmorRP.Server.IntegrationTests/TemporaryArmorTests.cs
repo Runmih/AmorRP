@@ -18,7 +18,7 @@ public sealed partial class FoundationTests
 {
     [Fact]
     [Trait(PostgresDatabaseTemplate.EmptySchemaTrait, "true")]
-    public async Task Temp_armor_migration_enables_the_existing_blacksmithing_category()
+    public async Task Temp_armor_migration_adds_a_category_and_preserves_existing_blacksmithing()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory(); await Migrate(factory);
@@ -31,15 +31,17 @@ public sealed partial class FoundationTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
             await db.GetService<IMigrator>().MigrateAsync("20261221194447_SeasonWorldGuide", ct);
-            var originalTypes = new[] { "weapon", "armor", "shield" };
             await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE categories SET "AllowedTypeIds" = {originalTypes} WHERE "CommunityId" = {season.Id} AND "Id" = {category.Id}
+                DELETE FROM categories WHERE "CommunityId" = {season.Id} AND 'temp-armor' = ANY("AllowedTypeIds")
                 """, ct);
         }
         await Migrate(factory);
         var updated = (await owner.GetFromJsonAsync<Category>(path + $"/{category.Id}", ct))!;
-        Assert.Contains(CraftingTypes.TempArmor, updated.AllowedTypeIds);
-        Assert.Equal(category.Id, updated.Id);
+        Assert.Equal(category.AllowedTypeIds, updated.AllowedTypeIds);
+        Assert.Equal(category.Version, updated.Version);
+        var armor = Assert.Single((await owner.GetFromJsonAsync<CategoryPage>(path, ct))!.Items,
+            row => row.AllowedTypeIds.Contains(CraftingTypes.TempArmor));
+        Assert.Equal("Temp Armor", armor.Name);
     }
 
     [Fact]

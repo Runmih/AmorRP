@@ -27,7 +27,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
     {
         db.Categories.AddRange(new CategoryRow { CommunityId = communityId, Name = "Alchemy", AllowedTypeIds = CraftingTypes.Alchemy },
             new CategoryRow { CommunityId = communityId, Name = "Cooking", AllowedTypeIds = CraftingTypes.Cooking },
-            new CategoryRow { CommunityId = communityId, Name = "Blacksmithing", AllowedTypeIds = CraftingTypes.Blacksmithing },
+            new CategoryRow { CommunityId = communityId, Name = "Blacksmithing", AllowedTypeIds = ["weapon", "armor", "shield"] },
+            new CategoryRow { CommunityId = communityId, Name = "Temp Armor", AllowedTypeIds = [CraftingTypes.TempArmor] },
             new CategoryRow { CommunityId = communityId, Name = "Books", AllowedTypeIds = ["book", "letter", "note"] },
             new CategoryRow { CommunityId = communityId, Name = "Tomes", AllowedTypeIds = [CraftingTypes.Tome] },
             new CategoryRow { CommunityId = communityId, Name = "Other", AllowedTypeIds = [CraftingTypes.OtherItem] },
