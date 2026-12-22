@@ -46,12 +46,12 @@ public sealed partial class SeasonsPanel
             || communities.Length == 0 || session.AccessExpiresAt <= DateTimeOffset.UtcNow || DateTimeOffset.UtcNow < nextAnnouncementPoll) return;
         nextAnnouncementPoll = DateTimeOffset.UtcNow.AddSeconds(30);
         var uri = origin; var token = session.AccessToken; var actor = session.Character.Id; var selectedId = community?.Id;
-        var epoch = announcementEpoch; var ct = requests.Token;
+        var epoch = announcementEpoch; var ct = requests.Token; var preview = DraftPreview;
         announcementWork = Task.Run(async () =>
         {
             var unread = await client.GetAsync<AnnouncementUnreadPage>(uri, "api/v2/announcements/unread", token, ct);
             AnnouncementPage? page = null;
-            if (selectedId.HasValue && unread.Seasons.Any(x => x.CommunityId == selectedId))
+            if (selectedId.HasValue && (preview || unread.Seasons.Any(x => x.CommunityId == selectedId)))
                 page = await client.GetAsync<AnnouncementPage>(uri, $"api/v2/seasons/{selectedId}/announcements", token, ct);
             return (Action)(() =>
             {
@@ -99,10 +99,12 @@ public sealed partial class SeasonsPanel
     private void OpenAnnouncement(Guid id)
     {
         var communityId = community!.Id; var uri = origin!; var token = session!.AccessToken;
+        var preview = DraftPreview;
         Start(async ct =>
         {
             var path = $"api/v2/seasons/{communityId}/announcements/{id}";
             var post = await client.GetAsync<Announcement>(uri, path, token, ct);
+            if (preview) return () => { if (community?.Id == communityId) { openAnnouncement = post; openAnnouncementReader = true; } };
             var json = await client.CommandAsync(uri, new CommandRequest("PUT", path + "/read", null, null), Guid.CreateVersion7(), token, ct);
             var read = JsonSerializer.Deserialize<AnnouncementReadResult>(json, FoundationClient.Json)!;
             return () =>

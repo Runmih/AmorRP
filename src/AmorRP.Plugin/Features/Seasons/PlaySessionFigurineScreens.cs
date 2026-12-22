@@ -53,7 +53,7 @@ public sealed partial class SeasonsPanel
             ImGui.GetColorU32(ImGuiCol.Text), figure.Label);
     }
 
-    private bool CanEditBoard => !WriteBlocked && !SeasonReadOnly && !Busy;
+    private bool CanEditBoard => !WriteBlocked && !SeasonGameplayUnavailable && !Busy;
 
     private void DrawBoardTools(PlaySessionView room, bool host)
     {

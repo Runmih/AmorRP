@@ -102,7 +102,17 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
                 inventory.Add(source);
                 continue;
             }
-            await ReceiveAsync(inventory, to, source, quantity, ct);
+            if (quantity == source.Quantity && source.ArmorPoints is { } worn)
+            {
+                var received = new HoldingRow { CommunityId = source.CommunityId, CharacterId = to,
+                    TypeId = source.TypeId, Name = source.Name, CategoryId = source.CategoryId,
+                    DefinitionId = source.DefinitionId, DefinitionRevision = source.DefinitionRevision, Quantity = 1, ArmorPoints = worn };
+                db.Holdings.Add(received);
+                inventory.Add(received);
+                source.ArmorPoints = null;
+                if (quantity > 1) await ReceiveAsync(inventory, to, source, quantity - 1, ct);
+            }
+            else await ReceiveAsync(inventory, to, source, quantity, ct);
             source.Quantity -= quantity;
             source.Version++;
         }

@@ -42,6 +42,9 @@ public sealed partial class SeasonsPanel
         skillDraft = updated.Skills;
         if (!updated.Skills.Any(skill => skill.Id == editingSkill)) editingSkill = null;
         skillLibraryRefresh.Invalidate();
+        combatRefresh.Invalidate();
+        playSessionRefresh.Invalidate();
+        moodleRefresh.Invalidate();
     }
 
     private void ReadSkillLibrary()
@@ -79,7 +82,7 @@ public sealed partial class SeasonsPanel
         ImGui.SameLine();
         ImGui.BeginDisabled(draft.SequenceEqual(saved.Skills) || draft.Any(skill =>
             PlainText.Error(skill.Name, 80) != null || PlainText.Error(skill.Description, 300, multiline: true, required: false) != null ||
-            (skill.Effects.Length == 0 || skill.Effects.Any(effect => effect.Kind == "status" && effect.Status == null))));
+            skill.Effects.Length == 0 || skill.Effects.Any(effect => (skill.AlwaysActive || effect.Kind == "status") && effect.Status == null)));
         if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, new SkillLibrary(saved.Version, draft));
         ImGui.EndDisabled();
 
@@ -101,7 +104,7 @@ public sealed partial class SeasonsPanel
                         editingSkill = skill.Id;
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
-                    ImGui.TextUnformatted(skill.Kind == "spell" ? "Spell" : "Skill");
+                    ImGui.TextUnformatted(skill.AlwaysActive ? "Passive spell" : skill.Kind == "spell" ? "Spell" : "Skill");
                     ImGui.TableNextColumn();
                     var inUse = classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(skill.Id) == true) == true;
                     ImGui.BeginDisabled(inUse);
@@ -147,6 +150,7 @@ public sealed partial class SeasonsPanel
         var rollAbility = Math.Max(0, Array.IndexOf(SkillAbilities, skill.RollAbility));
         var saveDc = skill.SaveDc;
         var apCost = skill.ApCost;
+        var alwaysActive = skill.AlwaysActive;
 
         ImGui.PushID(skill.Id.ToString("N"));
         BeginContentCard("AbilityCard", "Ability");
@@ -158,13 +162,20 @@ public sealed partial class SeasonsPanel
         FieldLabel("Description");
         ImGui.InputTextMultiline("##AbilityDescription", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
         ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
-        ImGui.InputInt("AP cost", ref apCost);
-        ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
-        DrawSectionHeading("Resolution");
-        ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
-        if (resolution != 0)
-            ImGui.Combo(resolution == 1 ? "Attack ability" : "Target's saving throw", ref rollAbility, SkillAbilities, SkillAbilities.Length);
-        if (resolution == 2) ImGui.InputInt("Save DC", ref saveDc);
+        if (kind == 1) ImGui.Checkbox("Always active", ref alwaysActive);
+        else alwaysActive = false;
+        if (alwaysActive)
+            Wrapped("Proximity effects run while the character has access to this spell.");
+        else
+        {
+            ImGui.InputInt("AP cost", ref apCost);
+            ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
+            DrawSectionHeading("Resolution");
+            ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
+            if (resolution != 0)
+                ImGui.Combo(resolution == 1 ? "Attack ability" : "Target's saving throw", ref rollAbility, SkillAbilities, SkillAbilities.Length);
+            if (resolution == 2) ImGui.InputInt("Save DC", ref saveDc);
+        }
         EndContentCard();
 
         DrawSectionHeading("Effects");
@@ -173,7 +184,7 @@ public sealed partial class SeasonsPanel
         {
             ImGui.PushID(index);
             var current = effects[index];
-            var edited = DrawSkillEffect(current, index, out var remove);
+            var edited = DrawSkillEffect(current, index, alwaysActive, out var remove);
             ImGui.PopID();
             if (remove)
             {
@@ -189,15 +200,23 @@ public sealed partial class SeasonsPanel
         return skill with
         {
             Name = name, Description = description, Kind = kind == 1 ? "spell" : "skill", Icon = icon,
-            Target = target == 0 ? "self" : "selected",
-            Resolution = resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
-            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects, ApCost = Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost)
+            Target = alwaysActive || target == 0 ? "self" : "selected",
+            Resolution = alwaysActive ? "automatic" : resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
+            RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects,
+            ApCost = alwaysActive ? 0 : Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost), AlwaysActive = alwaysActive
         };
     }
 
-    private SkillEffect DrawSkillEffect(SkillEffect current, int index, out bool remove)
+    private SkillEffect DrawSkillEffect(SkillEffect current, int index, bool passive, out bool remove)
     {
         BeginContentCard("SkillEffectCard", $"Effect {index + 1}");
+        if (passive)
+        {
+            remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
+            var selected = DrawStatusSelector(current.Status, allowUpgrade: false, proximityOnly: true);
+            EndContentCard();
+            return new("status", Status: selected);
+        }
         var effect = current.Kind switch { "healing" => 1, "status" => 2, _ => 0 };
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - RowActionWidth - ImGui.GetStyle().ItemSpacing.X);
         ImGui.Combo("##AbilityEffectType", ref effect, ["Damage", "Healing", "Status effect"], 3);

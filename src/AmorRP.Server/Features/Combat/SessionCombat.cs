@@ -18,7 +18,7 @@ public sealed partial class CombatService
         var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
         var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
         var library = Library(season);
-        return (library.Version, GrantedSkills(season, member, sheet, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
+        return (library.Version, GrantedActions(season, member, sheet, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
             !member.CombatRestricted && sheet.HitPoints > 0, sheet.AbilityPoints);
     }
 
@@ -79,15 +79,17 @@ public sealed partial class CombatService
         var rolledDamage = RollDice(dice, attack.Damage.Sides);
         var damage = hit ? CombatRules.Damage(rolledDamage, attack.Damage.Bonus) : 0;
         var stayedStanding = false;
+        ArmorDamage? armor = null;
         if (damage > 0)
         {
-            if (enemy != null) enemy.AdjustHealth(-damage);
-            else stayedStanding = ApplyDamage(season, member!, player!, damage);
+            if (enemy != null) armor = enemy.Damage(damage);
+            else (stayedStanding, armor) = await ApplyDamageAsync(season, member!, player!, damage, ct);
         }
         enemy?.Save();
         var hp = enemy?.Stats.HitPoints ?? player!.HitPoints;
         operation.Summary = hit ? $"{attacker.Stats.Name} hit {targetName} for {damage} damage." : $"{attacker.Stats.Name} missed {targetName}.";
-        return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding), attack);
+        if (armor != null) operation.Summary += " " + ArmorSummary(armor) + ".";
+        return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding, armor), attack);
     }
 
     private sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
@@ -105,6 +107,24 @@ public sealed partial class CombatService
 
         public void AdjustHealth(int delta) => Stats = Stats with { HitPoints = Math.Clamp(Stats.HitPoints + delta, 0, Stats.MaxHitPoints) };
 
+        public ArmorDamage? Damage(int amount)
+        {
+            var remaining = amount;
+            var pools = active.Where(item => item.ArmorPoints > 0).OrderBy(item => item.ExpiresAt).ThenBy(item => item.Definition.Id).ToArray();
+            foreach (var pool in pools)
+            {
+                var absorbed = Math.Min(remaining, pool.ArmorPoints!.Value);
+                remaining -= absorbed;
+                var index = active.IndexOf(pool);
+                if (absorbed == pool.ArmorPoints) active.RemoveAt(index);
+                else active[index] = pool with { ArmorPoints = pool.ArmorPoints - absorbed };
+                effectsChanged = true;
+                if (remaining == 0) break;
+            }
+            AdjustHealth(-remaining);
+            return remaining == amount ? null : new(amount - remaining);
+        }
+
         public (bool Applied, string? Message) Apply(StatusEffect effect)
         {
             if (effect.Dispel is { } dispel)
@@ -116,7 +136,7 @@ public sealed partial class CombatService
             }
             if (active.Any(item => item.Definition.Id == effect.Id && item.Definition.Revision != effect.Revision)) return (false, null);
             active.RemoveAll(item => item.Definition.Id == effect.Id);
-            active.Add(new(effect, now.AddSeconds(effect.DurationSeconds)));
+            active.Add(new(effect, now.AddSeconds(effect.DurationSeconds), effect.Modifier == StatusEffect.ArmorHp ? effect.Amount : null));
             effectsChanged = true;
             return (true, null);
         }

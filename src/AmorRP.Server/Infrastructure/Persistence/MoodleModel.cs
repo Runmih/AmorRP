@@ -19,6 +19,7 @@ public sealed class StatusEffectGrantRow
     public Guid StatusEffectId { get; set; }
     public string EffectJson { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
+    public int? ArmorPoints { get; set; }
 }
 
 public sealed partial class AmorDbContext

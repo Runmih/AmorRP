@@ -1,6 +1,7 @@
 using System.Numerics;
 using AmorRP.Contracts.Combat;
 using AmorRP.Core.Combat;
+using AmorRP.Core.Items;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 
@@ -40,14 +41,18 @@ public sealed partial class SeasonsPanel
         var twoHanded = sheet.Weapon?.Gear.TwoHanded == true;
         DrawGearSlot(At(83, 113), cell, "offhand", "Off-hand", twoHanded ? FontAwesomeIcon.Lock : ItemTypeIcon("shield"),
             sheet.OffHand, showLabels, twoHanded);
+        var reinforcement = sheet.Protection is { } protection && sheet.TempArmor != null
+            ? $"{protection.ItemPoints} / {protection.ItemMaximum} Armor HP · {sheet.TempArmorQuantity} in stack" : null;
+        DrawGearSlot(At(0, 161), cell, CraftingTypes.TempArmor, "Temp Armor", ItemTypeIcon(CraftingTypes.TempArmor),
+            sheet.TempArmor, showLabels, details: reinforcement);
 
         ImGui.SetCursorScreenPos(origin);
-        ImGui.Dummy(new Vector2(width, 200 * scale));
+        ImGui.Dummy(new Vector2(width, 218 * scale));
         if (showDropHint) ImGui.TextDisabled("Drop gear anywhere here.");
     }
 
     private void DrawGearSlot(Vector2 center, float size, string slot, string label, FontAwesomeIcon icon,
-        EquippedItem? equipped, bool showLabel, bool locked = false)
+        EquippedItem? equipped, bool showLabel, bool locked = false, string? details = null)
     {
         var top = center - new Vector2(size / 2);
         ImGui.SetCursorScreenPos(top);
@@ -76,7 +81,7 @@ public sealed partial class SeasonsPanel
             else if (equipped != null)
             {
                 ImGui.TextUnformatted(equipped.Name);
-                ImGui.TextUnformatted(GearLabel(equipped.Gear));
+                ImGui.TextUnformatted(details ?? GearLabel(equipped.Gear));
                 if (CanEditLoadout) ImGui.TextDisabled("Right-click to unequip.");
             }
             else ImGui.TextDisabled(slot == "weapon" ? "Default Strength attack" : "Empty");

@@ -16,7 +16,15 @@ public sealed record CombatSheet(int Version, int[] Scores, int AvailablePoints,
     int ArmorClass, EquippedItem? Weapon, EquippedItem? Armor, bool CanAttack, int ResetPotions, int SkillLibraryVersion = 0, CombatSkill[]? Skills = null,
     EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null, int Movement = CombatPolicy.DefaultBaseMovement,
     int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints,
-    int[]? PermanentScores = null, ActiveCombatEffect[]? ActiveEffects = null);
+    int[]? PermanentScores = null, ActiveCombatEffect[]? ActiveEffects = null,
+    EquippedItem? TempArmor = null, int TempArmorQuantity = 0, ArmorProtection? Protection = null);
+public sealed record ArmorProtection(int ItemPoints, int ItemMaximum, int SpellPoints, int SpellMaximum)
+{
+    public const int MaximumLayer = 200;
+    public int Points => ItemPoints + SpellPoints;
+    public int Maximum => ItemMaximum + SpellMaximum;
+}
+public sealed record ArmorDamage(int Absorbed, bool Shattered = false);
 public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? BaseMovement = null)
 {
@@ -24,7 +32,8 @@ public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? Dow
     public const int MaximumBaseMovement = 24;
 }
 public sealed record CharacterVitals(int HitPoints, int MaxHitPoints, int Movement,
-    int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints)
+    int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints,
+    ArmorProtection? Protection = null)
 {
     public const int DefaultAbilityPoints = 10;
 }
@@ -43,7 +52,8 @@ public sealed record CombatAttack(Guid TargetId, string Destination = "",
 public sealed record CombatCheck(string Ability, string Destination = "");
 public sealed record CombatRoll(string Ability, int Die, int Modifier, int Proficiency, int Total, int StatusModifier = 0);
 public sealed record CombatHit(string Attacker, string Target, string Weapon, CombatRoll Roll, int ArmorClass,
-    bool Hit, bool Critical, int Damage, int RemainingHp, bool Downed, int RolledDamage = 0, int DamageDiceCount = 0, int DamageDiceSides = 0, bool StayedStanding = false);
+    bool Hit, bool Critical, int Damage, int RemainingHp, bool Downed, int RolledDamage = 0, int DamageDiceCount = 0, int DamageDiceSides = 0, bool StayedStanding = false,
+    ArmorDamage? Armor = null, string? OnKill = null);
 public sealed record CombatHealthEdit(int HitPoints, bool RestoreFull = false);
 public sealed record ResetPotionProduct(int Version, long Price, int PerCharacterLimit, int Purchased, int Owned, string? Name = "Character Reset Potion");
 public sealed record ResetPotionSettings(int Version, long Price, int PerCharacterLimit);

@@ -15,7 +15,7 @@ public sealed partial class SeasonsPanel
     private string loadoutError = "";
     public Action<bool>? SetPotionHudVisible { get; set; }
 
-    private bool CanEditLoadout => combatSheet != null && !WriteBlocked && !SeasonReadOnly;
+    private bool CanEditLoadout => combatSheet != null && !WriteBlocked && !SeasonGameplayUnavailable;
 
     private void DrawLoadoutSource(Holding item, bool potion)
     {
@@ -148,7 +148,7 @@ public sealed partial class SeasonsPanel
             if (hudIconSize.HasValue && item == null) continue;
             StartTradeCell(drawn++, columns);
             ImGui.PushID(index);
-            var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonReadOnly;
+            var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonGameplayUnavailable;
             ImGui.BeginDisabled(!editLoadout && !canConsume);
             float? glyphScale = hudIconSize.HasValue ? cell / (ImGui.GetFrameHeight() * 1.65f) : null;
             if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell, glyphScale) && canConsume && item != null)

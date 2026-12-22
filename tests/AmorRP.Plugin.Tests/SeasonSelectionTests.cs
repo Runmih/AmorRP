@@ -17,7 +17,7 @@ public sealed class SeasonSelectionTests
         Assert.True(SeasonSelection.CanSubmit(season, new("POST", $"api/v2/seasons/{season.Id}/archive", "{}", null)));
         Assert.True(SeasonSelection.CanSubmit(season, new("PUT", $"api/v2/seasons/creation-permissions/{Guid.NewGuid()}", "{}", null)));
         Assert.False(SeasonSelection.CanSubmit(season, new("POST", $"api/v2/seasons/{season.Id}/inventory/potions", "{}", null)));
-        Assert.False(SeasonSelection.CanSubmit(season, new("PATCH", $"api/v2/seasons/{season.Id}", "{}", null)));
+        Assert.Equal(state == "draft", SeasonSelection.CanSubmit(season, new("PATCH", $"api/v2/seasons/{season.Id}", "{}", null)));
     }
 
     [Fact]
@@ -57,10 +57,19 @@ public sealed class SeasonSelectionTests
 
     [Theory]
     [InlineData("active", false)]
-    [InlineData("draft", true)]
+    [InlineData("draft", false)]
     [InlineData("archived", true)]
-    public void Only_the_active_season_is_writable(string state, bool readOnly)
+    public void Archives_are_read_only_and_drafts_allow_setup(string state, bool readOnly)
         => Assert.Equal(readOnly, SeasonSelection.ReadOnly(Season(state)));
+
+    [Fact]
+    public void Draft_preview_stays_selected_until_the_player_leaves_or_loses_access()
+    {
+        var live = Season("active"); var draft = Season("draft");
+        Assert.Equal(draft, SeasonSelection.Choose([live, draft], draft.Id, live.Id, null, false, canBrowse: false));
+        Assert.Equal(live, SeasonSelection.Choose([live, draft], live.Id, live.Id, live.Id, true, canBrowse: false));
+        Assert.Equal(live, SeasonSelection.Choose([live], draft.Id, live.Id, live.Id, true, canBrowse: false));
+    }
 
     [Fact]
     public void Rollover_between_discovery_and_membership_reads_is_observed_on_the_next_refresh()

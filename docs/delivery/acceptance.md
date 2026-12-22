@@ -9,7 +9,7 @@ records current acceptance status; this checklist describes what to verify.
 | Feature | Acceptance |
 | --- | --- |
 | F01 identity | Fresh browser pairing, wrong/shared code rejected, saved login renewal, mismatch preserves stable assets |
-| F02 seasons | New and returning characters follow the active season. Server administrators can browse drafts and archives and activate drafts from Season Management. |
+| F02 seasons | Players follow the live season. Owners can copy a season and grant private draft access. Draft edits stay isolated until an administrator activates it. Archives remain read-only. |
 | F03 permissions | Ordinary user sees no season creation; administrator default works; explicit grant/revoke; no group/season escalation |
 | F04 currency | Accurate owned/reserved/available balances; authorized adjustments; treasury conservation and actual-owner disband returns |
 | F05 types | Alchemy/Cooking and book/letter/note remain distinct; unknown type fails safely |

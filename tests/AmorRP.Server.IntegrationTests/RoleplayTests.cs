@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using AmorRP.Contracts.Auth;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Groups;
@@ -213,6 +214,79 @@ public sealed partial class FoundationTests
         Assert.Equal(-1, (await Check("WIS")).Modifier);
         Assert.Empty(await Moodles(host));
         Assert.Empty(await Moodles(ally));
+    }
+
+    [Fact]
+    public async Task Passive_spells_follow_current_access_outside_sessions_and_cannot_be_cast()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory(); await Migrate(factory);
+        using var owner = factory.CreateClient(); var first = (await Login(owner, "65535")).Character;
+        using var ally = factory.CreateClient(); var second = (await Login(ally, "65536")).Character;
+        var season = await Create(owner);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var group = await Command<AmorRP.Contracts.Groups.Group>(owner, HttpMethod.Post, root + "/groups", new GroupWrite("Amor Maids", ""));
+        await Command<Receipt>(ally, HttpMethod.Post, root + $"/groups/{group.Id}/join", new GroupJoin());
+        var pack = new StatusEffect(Guid.NewGuid(), 0, "Maid company", 15, "check", 2, "CHA",
+            new("Maid company", "Stay close.", 200001, 15, false), Proximity: new("pack", group.Id, null, 5, 2, OnUse: true));
+        pack = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + pack.Id, pack);
+        var constitution = pack with { Id = Guid.NewGuid(), Revision = 0, Name = "Maid resilience", Modifier = "stat", Ability = "CON", Moodle = null };
+        constitution = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + constitution.Id, constitution);
+        var spell = new CombatSkill(Guid.NewGuid(), "Maid company", "", "spell", "spark", "self", "automatic", "CHA", 10,
+            [new("status", Status: pack.Reference()), new("status", Status: constitution.Reference())], AlwaysActive: true);
+        var library = await Command<SkillLibrary>(owner, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell]));
+        var senior = new SeasonClass(Guid.NewGuid(), "Senior maid", "", [], [spell.Id]);
+        var junior = new SeasonClass(Guid.NewGuid(), "Junior maid", "", [], [spell.Id]);
+        var classes = await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [senior, junior])));
+        await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(classes.PolicyVersion, 1, [senior.Id], 0));
+        await Command<ClassSelection>(ally, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(classes.PolicyVersion, 1, [junior.Id], 0));
+
+        async Task<PlaySessionState> Observe(HttpClient client, Character peer, float distance, Guid? room = null)
+        {
+            using var response = await client.PostAsJsonAsync(root + "/play-session/presence",
+                new PlaySessionPresence(room, room.HasValue ? [new(peer.Id, distance)] : [],
+                    new(35, 128, [new(peer.DisplayName, peer.HomeWorldId, distance)])), ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!;
+        }
+        Task<CombatRoll> Check(HttpClient client) => Command<CombatRoll>(client, HttpMethod.Post, root + "/combat/checks", new CombatCheck("CHA"));
+        async Task<MoodleGrant[]> Moodles(HttpClient client) =>
+            (await client.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active;
+
+        var initial = await Observe(owner, second, 2);
+        Assert.True(initial.WorldProximityEnabled);
+        Assert.Null(initial.Current);
+        Assert.Equal(0, (await Check(owner)).StatusModifier);
+        await Observe(ally, first, 2);
+        Assert.Equal(2, (await Check(owner)).StatusModifier);
+        Assert.Equal(2, (await Check(ally)).StatusModifier);
+        var sheet = (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Empty(sheet.Skills!);
+        Assert.Contains(sheet.ActiveEffects!, effect => effect.Kind == "stat" && effect.Ability == "CON" && effect.Amount == 2);
+        Assert.Null(Assert.Single(await Moodles(owner)).ExpiresAt);
+        using (var cast = Request(HttpMethod.Post, root + "/combat/skill-uses", new SkillUse(spell.Id, library.Version, null)))
+        using (var denied = await owner.SendAsync(cast, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        clock.UtcNow = clock.UtcNow.AddSeconds(16);
+        await Observe(owner, second, 2); await Observe(ally, first, 2);
+        Assert.Equal(2, (await Check(ally)).StatusModifier);
+        await Observe(ally, first, 8);
+        Assert.Equal(0, (await Check(owner)).StatusModifier);
+        Assert.Empty(await Moodles(owner));
+        await Observe(ally, first, 2);
+        Assert.Equal(2, (await Check(owner)).StatusModifier);
+
+        var room = await Command<Guid>(owner, HttpMethod.Post, root + "/play-session/commands", new PlaySessionEdit("start", Title: "Maid session"));
+        await Command<Guid>(owner, HttpMethod.Post, root + "/play-session/commands", new PlaySessionEdit("invite", room, second.Id));
+        await Command<Guid>(ally, HttpMethod.Post, root + "/play-session/commands", new PlaySessionEdit("accept", room));
+        Assert.Empty((await Observe(owner, second, 2, room)).Current!.Skills!);
+        await Observe(ally, first, 2, room);
+        Assert.Equal(2, (await Check(owner)).StatusModifier);
+        await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy",
+            new ClassPolicyEdit(classes.PolicyVersion, classes.Policy with { Classes = [senior, junior with { SkillIds = [] }] }));
+        Assert.Equal(0, (await Check(ally)).StatusModifier);
+        Assert.Empty(await Moodles(ally));
+        Assert.Equal(2, (await Check(owner)).StatusModifier);
     }
 
     [Fact]

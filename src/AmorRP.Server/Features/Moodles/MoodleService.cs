@@ -74,7 +74,8 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
                 if (effect.Effect.Moodle is not { } visual) continue;
                 var kind = effect.ForBearer ? "aura-bearer" : "proximity";
                 if (effect.Effect.Proximity?.Mode == "pack") visual = WithPowerCount(visual, effect.Stacks);
-                active.Add(new(EffectId(season.Id, actor, kind, effect.SourceEffectId.ToString("N")), visual, effect.ExpiresAt));
+                active.Add(new(EffectId(season.Id, actor, kind, effect.SourceEffectId.ToString("N")), visual,
+                    effect.WhileGranted ? null : effect.ExpiresAt));
             }
         }
         var ownershipEffect = EnslavementEffect(season?.OwnershipEffectJson);

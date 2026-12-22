@@ -43,7 +43,7 @@ public sealed partial class FoundationTests
         using var admin = f.CreateClient(); await Login(admin, "90001");
         Assert.True((await admin.GetFromJsonAsync<SeasonContext>("/api/v2/seasons/context", TestContext.Current.CancellationToken))!.IsAdministrator);
         var draft = await Draft(admin, "First season"); Assert.Equal("draft", draft.SeasonState);
-        Assert.Equal(draft.Id, Assert.Single((await SeasonList(ordinary))!.Items).Id);
+        Assert.Empty((await SeasonList(ordinary))!.Items);
         using (var activate = Request(HttpMethod.Post, $"/api/v2/seasons/{draft.Id}/activation", new SeasonTransition(draft.Name), etag: $"\"season:{draft.Id:N}:1\""))
             Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.SendAsync(activate, TestContext.Current.CancellationToken)).StatusCode);
         using var empty = SeasonFactory(configured: false); using var noAdmin = empty.CreateClient(); await Login(noAdmin, "90001");
@@ -60,14 +60,14 @@ public sealed partial class FoundationTests
         var archive = await Draft(admin, "Earlier"); await Transition(admin, archive);
         var active = await Draft(admin, "Current"); await Transition(admin, active);
         var draft = await Draft(admin, "Upcoming");
-        Assert.Equal(3, (await SeasonList(player))!.Items.Length);
+        Assert.Equal(2, (await SeasonList(player))!.Items.Length);
         using var late = f.CreateClient(); var newcomer = await Login(late, "90004");
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => SeasonList(late)));
         var seasons = (await SeasonList(late))!.Items;
-        Assert.Equal(3, seasons.Length);
+        Assert.Equal(2, seasons.Length);
         Assert.Contains(seasons, x => x.Id == archive.Id && x.SeasonState == "archived");
         Assert.Contains(seasons, x => x.Id == active.Id && x.SeasonState == "active");
-        Assert.Contains(seasons, x => x.Id == draft.Id && x.SeasonState == "draft");
+        Assert.DoesNotContain(seasons, x => x.Id == draft.Id);
         await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
         Assert.Equal(9, await db.Memberships.CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(3, await db.Memberships.CountAsync(x => x.CharacterId == newcomer.Character.Id, TestContext.Current.CancellationToken));
@@ -122,6 +122,68 @@ public sealed partial class FoundationTests
         await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
         Assert.False((await db.Groups.SingleAsync(x => x.Id == group.Id, TestContext.Current.CancellationToken)).Deleted);
         Assert.Equal("100", (await SeasonList(admin))!.Items.Single(x => x.Id == first.Id).MyBalance.Owned);
+    }
+
+    [Fact]
+    public async Task Season_carry_over_is_an_editable_snapshot_with_revocable_private_access()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = SeasonFactory(); await Migrate(factory);
+        using var owner = factory.CreateClient(); var ownerId = (await Login(owner, "90001")).Character.Id;
+        using var staff = factory.CreateClient(); var staffId = (await Login(staff, "90012")).Character.Id;
+        var source = await Draft(owner, "Live season"); await Transition(owner, source);
+        var root = $"/api/v2/seasons/{source.Id}";
+        await ChangeCraftingLimits(owner, source, ownerId, new(Alchemy: 12));
+        await Fund(owner, source, ownerId, "100");
+        var recipe = await Recipe(owner, source);
+        var item = (await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions", new PotionCreate(recipe.Id, recipe.Revision, 1))).Holding;
+        var group = await Command<Group>(owner, HttpMethod.Post, root + "/groups", new GroupWrite("Guild", "Live description"));
+        var guildClass = new SeasonClass(Guid.NewGuid(), "Guild crafter", "", [], Visibility: "group", GroupId: group.Id);
+        await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 100, [guildClass])));
+        var effect = new StatusEffect(Guid.NewGuid(), 0, "Inspired", 90, "stat", 2, "STR", null);
+        var savedEffect = await Command<StatusEffect>(owner, HttpMethod.Put, root + $"/status-effects/{effect.Id}", effect);
+        var world = new SeasonWorldEdit(0, "The opening setting", [new(Guid.NewGuid(), "Market", "", "")], []);
+        var guide = await Command<SeasonWorldGuide>(owner, HttpMethod.Put, root + "/world", world);
+        using (var art = await UploadCommunityImage(owner, root + "/world/image", LogoBytes(100, 50), $"\"world-image:{source.Id:N}:1\""))
+            Assert.Equal(HttpStatusCode.OK, art.StatusCode);
+
+        var create = new SeasonCreate("Upcoming", "", "Coins", "C", 0, source.Id, CopyInventory: true);
+        var draft = await Command<Season>(owner, HttpMethod.Post, "/api/v2/seasons", create);
+        var path = $"/api/v2/seasons/{draft.Id}";
+        Assert.Equal("draft", draft.SeasonState);
+        Assert.Equal("0", draft.MyBalance.Owned);
+        Assert.NotEqual(source.Currency.Id, draft.Currency.Id);
+        Assert.Equal(source.Id, Assert.Single((await SeasonList(staff))!.Items).Id);
+        using (var denied = await staff.GetAsync(path + "/world", ct)) Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        var copy = (await owner.GetFromJsonAsync<SeasonWorldGuide>(path + "/world", ct))!;
+        Assert.Equal(guide.Content.Description, copy.Content.Description);
+        Assert.Equal(await owner.GetByteArrayAsync(root + "/world/image", ct), await owner.GetByteArrayAsync(path + "/world/image", ct));
+        var classes = (await owner.GetFromJsonAsync<ClassSelection>(path + "/classes", ct))!;
+        Assert.Equal(group.Id, Assert.Single(classes.Policy.Classes).GroupId);
+        Assert.Empty(classes.Selected);
+        Assert.Equal(group.Name, (await owner.GetFromJsonAsync<Group>(path + $"/groups/{group.Id}", ct))!.Name);
+        Assert.Contains(savedEffect, (await owner.GetFromJsonAsync<StatusEffect[]>(path + "/status-effects", ct))!);
+        Assert.Equal(recipe.Id, (await owner.GetFromJsonAsync<Definition>(path + $"/item-definitions/{recipe.Id}", ct))!.Id);
+        Assert.Equal(item.Id, Assert.Single((await owner.GetFromJsonAsync<HoldingPage>(path + "/inventory", ct))!.Items).Id);
+        var catalogOnly = await Command<Season>(owner, HttpMethod.Post, "/api/v2/seasons", create with { Name = "Empty inventories", CopyInventory = false });
+        Assert.Empty((await owner.GetFromJsonAsync<HoldingPage>($"/api/v2/seasons/{catalogOnly.Id}/inventory", ct))!.Items);
+
+        await GrantHome(owner, draft, staffId, SeasonCapabilities.PreviewDraft);
+        Assert.Contains(draft.Id, (await SeasonList(staff))!.Items.Select(season => season.Id));
+        using (var noEdit = Request(HttpMethod.Put, path + "/world", copy.Content))
+        using (var response = await staff.SendAsync(noEdit, ct)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await GrantHome(owner, draft, staffId, SeasonCapabilities.PreviewDraft, "season.moderate");
+        await Command<SeasonWorldGuide>(staff, HttpMethod.Put, path + "/world", copy.Content with { Description = "The next setting" });
+        Assert.Equal(world.Description, (await owner.GetFromJsonAsync<SeasonWorldGuide>(root + "/world", ct))!.Content.Description);
+        using (var discard = Request(HttpMethod.Post, path + $"/inventory/{item.Id}/discard", new DiscardRequest(1, 1)))
+        using (var response = await owner.SendAsync(discard, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        await GrantHome(owner, draft, staffId);
+        using (var denied = await staff.GetAsync(path, ct)) Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        await Transition(owner, draft);
+        Assert.Equal("The next setting", (await staff.GetFromJsonAsync<SeasonWorldGuide>(path + "/world", ct))!.Content.Description);
+        Assert.Equal("archived", (await owner.GetFromJsonAsync<Season>(root, ct))!.SeasonState);
     }
 
     [Fact]

@@ -6,6 +6,8 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private bool initialAllowancesEdited;
+    private Guid? copyFromSeason;
+    private bool copySeasonInventory = true;
     public Action? OpenCreateCommunity { get; set; }
     public Action? CloseCreateCommunity { get; set; }
     public bool CanDrawCommunityForms => CanCreateSeasons && session != null && session.AccessExpiresAt > DateTimeOffset.UtcNow
@@ -33,13 +35,34 @@ public sealed partial class SeasonsPanel
     private void DrawCreateCommunityForm()
     {
         FieldLabel("Season name"); LimitedInput("##NewCommunityName", ref name, 80, countCodeUnits: true);
-        FieldLabel("Description"); WrappedInput("##NewCommunityDescription", ref description, 8192, new(-1, 85), maximumCharacters: SeasonEdit.MaximumDescriptionCharacters);
-        FieldLabel("Currency name"); LimitedInput("##NewCurrencyName", ref currencyName, 80, countCodeUnits: true);
-        Wrapped("A default coin icon is used until you upload a custom icon in the season profile.");
-        FieldLabel("Initial written items / character / week"); initialAllowancesEdited |= ImGui.InputInt("##InitialWrittenItems", ref initialLetters);
-        Wrapped("Creates a draft with a fresh economy. Activate it from Season management when ready.");
+        var sources = communities.Where(entry => entry.OwnerCharacterId == session!.Character.Id && entry.SeasonState != "draft").ToArray();
+        var source = Array.Find(sources, entry => entry.Id == copyFromSeason);
+        FieldLabel("Copy from season");
+        if (ImGui.BeginCombo("##SeasonCopySource", source?.Name ?? "Start empty"))
+        {
+            if (ImGui.Selectable("Start empty", source == null)) copyFromSeason = null;
+            foreach (var entry in sources)
+                if (ImGui.Selectable($"{entry.Name} · {entry.SeasonState}###SeasonCopy{entry.Id}", entry.Id == copyFromSeason)) copyFromSeason = entry.Id;
+            ImGui.EndCombo();
+            source = Array.Find(sources, entry => entry.Id == copyFromSeason);
+        }
+        if (source == null)
+        {
+            FieldLabel("Description"); WrappedInput("##NewCommunityDescription", ref description, 8192, new(-1, 85), maximumCharacters: SeasonEdit.MaximumDescriptionCharacters);
+            FieldLabel("Currency name"); LimitedInput("##NewCurrencyName", ref currencyName, 80, countCodeUnits: true);
+            FieldLabel("Initial written items / character / week"); initialAllowancesEdited |= ImGui.InputInt("##InitialWrittenItems", ref initialLetters);
+        }
+        else
+        {
+            Wrapped("Copies the season settings, World guide, groups, classes, skills, effects, recipes and shop listings as they are now.");
+            ImGui.Checkbox("Carry over player items and group stock", ref copySeasonInventory);
+        }
+        Wrapped("You can edit the private draft before activating it for everyone.");
         ImGui.BeginDisabled(WriteBlocked);
-        if (ImGui.Button("Create season")) Mutate("POST", "api/v2/seasons", new SeasonCreate(name, description, currencyName, symbol, initialLetters));
+        if (ImGui.Button("Create draft"))
+            Mutate("POST", "api/v2/seasons", source == null
+                ? new SeasonCreate(name, description, currencyName, symbol, initialLetters)
+                : new SeasonCreate(name, "", source.Currency.Name, source.Currency.Symbol, 0, source.Id, copySeasonInventory));
         ImGui.EndDisabled();
     }
 
@@ -48,6 +71,8 @@ public sealed partial class SeasonsPanel
         name = description = ""; currencyName = "Coins"; symbol = "C";
         initialLetters = serviceLimits?.DefaultLettersPerWeek ?? 5;
         initialAllowancesEdited = false;
+        copyFromSeason = null;
+        copySeasonInventory = true;
         CloseCreateCommunity?.Invoke();
     }
 }

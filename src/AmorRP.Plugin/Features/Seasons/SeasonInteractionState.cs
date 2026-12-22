@@ -40,12 +40,7 @@ public sealed partial class SeasonsPanel
     private void ApplyFormSuccess(CommandRequest request, string? response)
     {
         if (request.Operation.Kind == CommandKind.CreateSeason)
-        {
-            name = description = ""; currencyName = "Coins"; symbol = "C";
-            initialLetters = serviceLimits?.DefaultLettersPerWeek ?? 5;
-            initialAllowancesEdited = false;
-            CloseCreateCommunity?.Invoke();
-        }
+            ResetCommunityForms();
         if (request.Operation.Handler == CommandHandler.SeasonForm && response != null)
             selected = JsonSerializer.Deserialize<CommandResult<Season>>(response, FoundationClient.Json)!.Result.Id;
     }

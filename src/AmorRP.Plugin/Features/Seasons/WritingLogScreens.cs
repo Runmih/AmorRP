@@ -83,7 +83,7 @@ public sealed partial class SeasonsPanel
             DrawNoSeason();
             return;
         }
-        ImGui.BeginDisabled(SeasonReadOnly);
+        ImGui.BeginDisabled(SeasonGameplayUnavailable);
         if (ImGui.Button("New writing")) { writingLogComposing = true; editingLetter = null; }
         ImGui.EndDisabled();
         DrawSeasonState();
@@ -164,7 +164,7 @@ public sealed partial class SeasonsPanel
         ImGui.TextDisabled(TypeName(letter.TypeId) + (letter.Locked ? " · sealed after trading" : " · original writing"));
         var reserved = writingLogDetails.Holding.Reserved;
         if (ImGui.Button("Copy text")) ImGui.SetClipboardText(letter.Body);
-        if (!SeasonReadOnly && letter.Author.Id == session!.Character.Id && !letter.Locked)
+        if (!SeasonGameplayUnavailable && letter.Author.Id == session!.Character.Id && !letter.Locked)
         {
             ImGui.SameLine(); ImGui.BeginDisabled(reserved > 0);
             if (ImGui.Button(editingLetter == letter.Id ? "Reload saved text" : "Edit writing"))
@@ -172,7 +172,7 @@ public sealed partial class SeasonsPanel
             ImGui.EndDisabled();
         }
         ImGui.Separator();
-        if (!SeasonReadOnly && editingLetter == letter.Id && letter.Author.Id == session!.Character.Id && !letter.Locked)
+        if (!SeasonGameplayUnavailable && editingLetter == letter.Id && letter.Author.Id == session!.Character.Id && !letter.Locked)
         { DrawWritingLogEditor(letter, reserved); return; }
         var body = letter.Body;
         WrappedInput("##WritingReadBody", ref body, Math.Max(1024, System.Text.Encoding.UTF8.GetByteCount(body) + 1),

@@ -10,4 +10,5 @@ public sealed record SeasonCreationPermissionEdit(bool CanCreate, string Reason)
 public static class SeasonCapabilities
 {
     public const string Create = "seasons.create";
+    public const string PreviewDraft = "season.draft.preview";
 }

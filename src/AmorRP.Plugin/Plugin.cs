@@ -59,7 +59,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CharacterContext context;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IPlayerState playerState,
-        IContextMenu contextMenu, IPartyList party, ITextureProvider textures, IObjectTable objects, ITargetManager targets)
+        IContextMenu contextMenu, IPartyList party, ITextureProvider textures, IObjectTable objects, ITargetManager targets, IClientState clientState)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
@@ -72,7 +72,7 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow = new MainWindow(playerState, party, configuration, () => pluginInterface.SavePluginConfig(configuration), textures, pluginInterface.UiBuilder.FontAtlas, targets);
         mainWindow.Moodles = new MoodleAdapter(pluginInterface, objects);
         mainWindow.HeightTest = new PenumbraHeightTest(pluginInterface, objects);
-        mainWindow.SessionProximity = new SessionProximityReader(objects);
+        mainWindow.SessionProximity = new SessionProximityReader(objects, clientState);
         mainWindow.CheckForPluginUpdates = CheckForUpdates;
         hub = new(() => InterfaceSettings, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints,
             () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation);

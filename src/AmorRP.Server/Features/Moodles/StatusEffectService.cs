@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Combat;
@@ -64,6 +65,10 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         if (body.Dispel?.EffectId is { } target)
             ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
                 && Decode(saved.EffectJson) is { DurationSeconds: > 0 }, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
+        if (body.OnKill is { } outcomes)
+            foreach (var outcome in outcomes)
+                ApiFault.Require(outcome.Id != id && (await FindAsync(seasonId, outcome, ct))?.CanTriggerOnKill() == true,
+                    422, "invalid_on_kill_effect", "Choose saved effects that can apply to the attacker on a kill.");
         var previous = await LatestAsync(seasonId, id, ct);
         var current = previous?.Revision ?? 0;
         ApiFault.Require(previous?.Retired != true, 409, "status_effect_deleted", "This effect has been deleted.");
@@ -147,6 +152,13 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     private static bool ValidEffect(StatusEffect effect)
     {
+        if (effect.Modifier == StatusEffect.KillTrigger)
+            return effect.DurationSeconds is >= 15 and <= 86400 && effect.Amount == 0 && effect.Ability == null
+                && effect.Resource == null && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null && effect.Proximity == null
+                && effect.OnKill is { Length: >= 1 and <= StatusEffect.MaximumKillEffects } outcomes
+                && outcomes.All(x => x is { Revision: > 0 } && x.Id != Guid.Empty)
+                && outcomes.Select(x => x.Id).Distinct().Count() == outcomes.Length;
+        if (effect.OnKill != null) return false;
         if (effect.Proximity is { } rule)
             return (rule.Mode is "pack" or "aura") && (rule.GroupId.HasValue != rule.ClassId.HasValue)
                 && rule.Radius is >= 1 and <= StatusProximity.MaximumRadius
@@ -162,6 +174,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                 && (effect.Modifier == "upgrade" ? !effect.AllowOverflow && ProgressionRules.IsUpgradeTarget(effect.Resource)
                     : (!effect.RestoreFull || !effect.AllowOverflow) && effect.Resource != null && ProgressionRules.RecoveryResources.Contains(effect.Resource));
         if (effect.Resource != null || effect.RestoreFull || effect.AllowOverflow) return false;
+        if (effect.Modifier == StatusEffect.ArmorHp)
+            return effect.DurationSeconds is >= 15 and <= 86400 && effect.Amount is >= 1 and <= ArmorProtection.MaximumLayer
+                && effect.Ability == null && effect.Dispel == null;
         if (effect.Modifier == "dispel")
             return effect.Amount == 0 && effect.Ability == null && effect.DurationSeconds == 0 && effect.Moodle == null
                 && effect.Dispel is { } dispel && (dispel.Kind switch
@@ -217,7 +232,50 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         }
         current.EffectJson = Encode(effect);
         current.ExpiresAt = now.AddSeconds(effect.DurationSeconds > 0 ? effect.DurationSeconds : StatusProximity.DefaultDuration);
+        current.ArmorPoints = effect.Modifier == StatusEffect.ArmorHp ? effect.Amount : null;
         return (true, effect.Proximity == null ? null : $"{effect.Name} activated for nearby players in a shared Session");
+    }
+
+    internal async Task<(int Points, int Maximum)> SpellArmorAsync(Guid season, Guid character, CancellationToken ct)
+    {
+        var grants = await ReadGrantsAsync(season, [character], time.GetUtcNow(), ct);
+        var armor = grants.Where(row => row.ArmorPoints > 0).ToArray();
+        return (armor.Sum(row => row.ArmorPoints!.Value), armor.Sum(row => Decode(row.EffectJson)!.Amount));
+    }
+
+    internal async Task<int> AbsorbSpellArmorAsync(Guid season, Guid character, int damage, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        await db.StatusGrants.Where(row => row.CommunityId == season && row.CharacterId == character
+            && row.ExpiresAt > now && row.ArmorPoints > 0).LoadAsync(ct);
+        var remaining = damage;
+        foreach (var pool in db.StatusGrants.Local.Where(row => row.CommunityId == season && row.CharacterId == character
+                     && row.ExpiresAt > now && row.ArmorPoints > 0).OrderBy(row => row.ExpiresAt).ThenBy(row => row.Id))
+        {
+            var absorbed = Math.Min(remaining, pool.ArmorPoints!.Value);
+            remaining -= absorbed;
+            pool.ArmorPoints -= absorbed;
+            if (pool.ArmorPoints == 0) pool.ExpiresAt = now;
+            if (remaining == 0) break;
+        }
+        return damage - remaining;
+    }
+
+    internal async Task<string?> TriggerOnKillAsync(Guid season, Guid character, CancellationToken ct)
+    {
+        var active = await ReadGrantsAsync(season, [character], time.GetUtcNow(), ct);
+        var outcomes = new List<string>();
+        foreach (var grant in active.OrderBy(row => row.ExpiresAt).ThenBy(row => row.Id))
+        {
+            if (Decode(grant.EffectJson) is not { Modifier: StatusEffect.KillTrigger, OnKill: { } children }) continue;
+            foreach (var child in children)
+            {
+                if (await FindAsync(season, child, ct) is not { } effect) continue;
+                var outcome = await ApplyAsync(season, character, effect, ct);
+                if (outcome.Applied) outcomes.Add(outcome.Message ?? effect.Name);
+            }
+        }
+        return outcomes.Count == 0 ? null : "On kill · " + string.Join(", ", outcomes);
     }
 
     private async Task<string> DispelAsync(Guid season, Guid character, StatusDispel dispel, DateTimeOffset now, CancellationToken ct)

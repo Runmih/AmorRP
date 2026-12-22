@@ -6,19 +6,35 @@ using AmorRP.Contracts.History;
 using AmorRP.Contracts.Common;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
+using AmorRP.Server.Options;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AmorRP.Server.Features.Seasons;
 
-public sealed class SeasonAccess(AmorDbContext db)
+public sealed class SeasonAccess(AmorDbContext db, IOptions<SeasonPolicyOptions> policy)
 {
-    public static readonly string[] GrantableActions = [CraftingTypes.BlacksmithPermission, CraftingTypes.BlacksmithRecipePermission, "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", AmorRP.Server.Features.Permits.PermitService.ManageListings, AmorRP.Core.Items.CraftingTypes.GatherPermission, AmorRP.Contracts.Inventory.ItemReward.Permission];
+    public static readonly string[] GrantableActions = [CraftingTypes.BlacksmithPermission, CraftingTypes.BlacksmithRecipePermission, "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", AmorRP.Server.Features.Permits.PermitService.ManageListings, AmorRP.Core.Items.CraftingTypes.GatherPermission, AmorRP.Contracts.Inventory.ItemReward.Permission, SeasonCapabilities.PreviewDraft];
+
+    public async Task<bool> IsAdministratorAsync(Guid actor, CancellationToken ct)
+    {
+        var lodestone = await db.Characters.Where(x => x.Id == actor).Select(x => x.LodestoneId).SingleAsync(ct);
+        return policy.Value.AdministratorLodestoneIds.Contains(lodestone, StringComparer.Ordinal);
+    }
+
+    public IQueryable<CommunityRow> PreviewableDrafts(Guid actor) => db.Seasons.Where(season =>
+        season.SeasonState == "draft" && !season.Deleted && (season.OwnerCharacterId == actor || db.Memberships.Any(member =>
+            member.CommunityId == season.Id && member.CharacterId == actor && member.Status == "active"
+            && member.Capabilities.Contains(SeasonCapabilities.PreviewDraft))));
+
     public async Task<(CommunityRow Season, MembershipRow Member)> RequireAsync(Guid communityId, Guid actor, CancellationToken ct)
     {
         var community = await db.Seasons.SingleOrDefaultAsync(x => x.Id == communityId && !x.Deleted, ct);
         if (community != null) await SeasonMemberships.EnrollAsync(db, actor, communityId, ct);
         var member = await db.Memberships.SingleOrDefaultAsync(x => x.CommunityId == communityId && x.CharacterId == actor && x.Status == "active", ct);
         ApiFault.Require(community != null && member != null, 404, "not_found", "Season was not found or is inaccessible.");
+        if (community!.SeasonState == "draft" && community.OwnerCharacterId != actor && !member!.Capabilities.Contains(SeasonCapabilities.PreviewDraft))
+            ApiFault.Require(await IsAdministratorAsync(actor, ct), 404, "not_found", "Season was not found or is inaccessible.");
         return (community!, member!);
     }
     public static void Owner(CommunityRow community, Guid actor) => ApiFault.Require(community.OwnerCharacterId == actor, 403, "owner_required", "Only the season owner may do this.");

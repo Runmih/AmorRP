@@ -28,7 +28,7 @@ public sealed partial class SeasonsPanel
     private int boardIndex, boardDraftVersion;
     private Guid? boardDraftRoom;
     private string playSessionError = "";
-    public Func<PlaySessionView, AmorRP.Contracts.Auth.Character, PlaySessionPresence?>? ObserveSessionProximity { private get; set; }
+    public Func<PlaySessionView?, bool, AmorRP.Contracts.Auth.Character, PlaySessionPresence?>? ObserveSessionProximity { private get; set; }
     private Guid? layoutDraftRoom;
     private PlaySessionBoardLayout? layoutSaved, layoutDraft;
     private PlaySessionBoardLayout? boardDraftLayout;
@@ -63,14 +63,14 @@ public sealed partial class SeasonsPanel
         var endpoint = PlaySessionPath + "/presence";
         playSessionRefresh.Start(now, dataGeneration, requests.Token, ct =>
         {
-            var sample = playSession.Current is { ProximityEnabled: true } room ? ObserveSessionProximity?.Invoke(room, actor.Character) : null;
+            var sample = ObserveSessionProximity?.Invoke(playSession.Current, playSession.WorldProximityEnabled, actor.Character);
             return client.PostPresenceAsync<PlaySessionState>(uri, endpoint, actor.AccessToken, ct, sample);
         });
     }
 
     private void ChangePlaySession(PlaySessionEdit change, string activity)
     {
-        if (!playSessionSeason.HasValue || Busy || WriteBlocked || SeasonReadOnly) return;
+        if (!playSessionSeason.HasValue || Busy || WriteBlocked || SeasonGameplayUnavailable) return;
         playSessionError = "";
         Mutate("POST", PlaySessionPath + "/commands", change, activity: activity);
     }
@@ -204,7 +204,7 @@ public sealed partial class SeasonsPanel
         {
             ImGui.PushID(listing.Id.ToString());
             var selected = playSession.Current?.Id == listing.Id;
-            ImGui.BeginDisabled(Busy || WriteBlocked || SeasonReadOnly);
+            ImGui.BeginDisabled(Busy || WriteBlocked || SeasonGameplayUnavailable);
             if (ImGui.Selectable(listing.Title.Replace("##", "# #") + "###SessionEntry", selected) && !selected)
                 ChangePlaySession(new("select", listing.Id), "Open " + listing.Title);
             ImGui.EndDisabled();
@@ -283,6 +283,7 @@ public sealed partial class SeasonsPanel
     {
         DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
         if (armorClass == null) DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
+        DrawArmorBar(vitals.Protection);
         Wrapped(armorClass is { } ac ? $"Movement {vitals.Movement} · AC {ac}" : $"Movement {vitals.Movement}");
     }
 

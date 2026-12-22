@@ -83,10 +83,16 @@ on each joined player’s roster card.
 
 ## Shared season context
 
-Every verified character automatically receives every non-deleted season.
-Player windows follow the active season. The browsing selector is available to
-server administrators in Season Management, where drafts and archives are
-available for read-only inspection.
+Player windows follow the live season. In Season Management, choose **Create
+season** and use **Copy from season** to start with an independent copy of a season
+you own. **Carry over player items and group stock** includes those items as they
+exist at creation. The draft has its own currency identity and starts with fresh
+balances and character progression.
+
+Open **Preview draft** in Season Management to prepare the draft. The owner can
+grant **Preview draft season** from the draft's **Members → Season permissions**
+and grant each collaborator the editing permissions they need. The season selector
+returns you to the live season. Server administrators can also inspect archives.
 
 Only `seasons.create` holders see creation controls. Administrators can activate or
 archive with typed-name confirmation. They can grant creation permission with a
@@ -186,12 +192,33 @@ damage roll, heal, or status. Effects resolve in their displayed order after a
 successful roll. A Dispel status can remove all buffs, all debuffs, or a selected
 status. Assign it to a potion or ability from the same effect library.
 
+Blacksmithing recipes can define **Temp Armor** with Armor HP per piece and a
+stack limit. Equip a stack in the separate Temp Armor slot on the Character page.
+One piece provides protection at a time. Armor HP absorbs damage from a hit and
+any excess reaches character HP. A shattered piece spends one unit, and the
+next piece in that stack is ready for the next hit. Unequipping preserves wear.
+
+The **Armor HP** status effect adds timed protection alongside equipped Temp Armor.
+Spells absorb damage before the equipped piece. Reapplying the same effect renews
+its pool. **On kill** binds one or more saved effects to a timed buff. They apply
+to the bearer when they bring a standing target to zero HP with an attack or
+ability. The same action can trigger the buff only once.
+
 Season Management → Status Effects can make check, attack, armor class, and
 Hunting Risk modifiers depend on proximity. A Pack rule grants a stack for each
 nearby eligible ally up to its cap. An Aura rule affects participants near any
-eligible source. Eligibility is based on a configured class or group. Both players
-must select the same Session and see one another in game. The plugin sends
-relative distances for that Session, and those observations expire after 12 seconds.
+eligible source. Eligibility is based on a configured class or group. For
+Session-based effects, both players select the same Session and see one another
+in game.
+
+In **Skills & Spells**, enable **Always active** on a spell and attach saved
+proximity effects. A class or Tome that grants the spell also grants its passive
+effects. The spell has no AP cost or castable action. Pack bonuses follow eligible
+characters within range, and aura effects come from nearby eligible bearers.
+Outside a Session, both clients report nearby characters in the same in-game
+world and territory. The server resolves registered characters and uses matching
+observations that expire after 12 seconds. Losing the spell grant removes its
+benefits even if the characters stay nearby.
 
 ## Gathering, rewards and access
 

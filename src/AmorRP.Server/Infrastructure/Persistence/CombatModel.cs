@@ -23,6 +23,7 @@ public sealed class CombatSheetRow
     public Guid? WeaponId { get; set; }
     public Guid? ArmorId { get; set; }
     public Guid? OffHandId { get; set; }
+    public Guid? TempArmorId { get; set; }
     public Guid?[] EquippedPotionIds { get; set; } = new Guid?[AmorRP.Contracts.Combat.CombatEquip.MaximumPotionSlots];
     public int ResetPotions { get; set; }
     public int ResetPurchases { get; set; }

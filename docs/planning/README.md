@@ -11,9 +11,10 @@ and management both live under Home → Groups. Season management, Trade and
 Settings have their own windows. The launcher opens
 the matching tab or window, and Power controls automatic HUDs.
 
-All verified players automatically belong to all non-deleted seasons, including
-drafts and archives. One season is active; drafts and archives are read-only.
-Economies and scoped grants remain separate. `seasons.create` is global and defaults
+All verified players automatically belong to all non-deleted seasons. One season
+is live. Owners can copy its setup into a private draft and grant access to edit
+the draft before activation. Archives are read-only. Economies and scoped grants
+remain separate. `seasons.create` is global and defaults
 to the configured Lodestone administrator. Other players never see creation controls. Server administrators grant this under Season Management → Members.
 Season membership has no join, leave, removal, block or restore operation.
 

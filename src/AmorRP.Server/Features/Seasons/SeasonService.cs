@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace AmorRP.Server.Features.Seasons;
 
 public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, CommandStore commands,
-    TradeReservations trades, IOptions<SeasonPolicyOptions> policy, PageCursor pages)
+    TradeReservations trades, SeasonAccess access, IOptions<SeasonPolicyOptions> policy, PageCursor pages)
 {
     public async Task<string[]> CapabilitiesAsync(Guid actor, CancellationToken ct) =>
         await IsAdministratorAsync(actor, ct) || await db.SeasonCreationPermissions.AnyAsync(x => x.CharacterId == actor && x.CanCreate, ct)
@@ -20,11 +20,7 @@ public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, Comm
     public async Task RequireCreationAsync(Guid actor, CancellationToken ct) =>
         ApiFault.Require((await CapabilitiesAsync(actor, ct)).Contains(SeasonCapabilities.Create), 403, "season_creation_required", "Creating a season requires the seasons.create permission.");
 
-    public async Task<bool> IsAdministratorAsync(Guid actor, CancellationToken ct)
-    {
-        var lodestone = await db.Characters.Where(x => x.Id == actor).Select(x => x.LodestoneId).SingleAsync(ct);
-        return policy.Value.AdministratorLodestoneIds.Contains(lodestone, StringComparer.Ordinal);
-    }
+    public Task<bool> IsAdministratorAsync(Guid actor, CancellationToken ct) => access.IsAdministratorAsync(actor, ct);
 
     public async Task RequireAdministratorAsync(Guid actor, CancellationToken ct) =>
         ApiFault.Require(await IsAdministratorAsync(actor, ct), 403, "season_administrator_required", "Only a configured server administrator may manage seasons.");
@@ -39,9 +35,11 @@ public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, Comm
         var admin = await IsAdministratorAsync(session.CharacterId, ct);
         var active = await db.Seasons.Where(x => x.SeasonState == "active" && !x.Deleted).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         var capabilities = await CapabilitiesAsync(session.CharacterId, ct);
-        var seasons = (admin || capabilities.Contains(SeasonCapabilities.Create)) ? await db.Seasons.AsNoTracking()
-            .Where(x => !x.Deleted && (admin || x.CreatedByCharacterId == session.CharacterId)).OrderByDescending(x => x.Id)
-            .Select(x => new SeasonSummary(x.Id, x.Name, x.SeasonState, x.Version)).ToArrayAsync(ct) : [];
+        var actor = session.CharacterId;
+        var permittedDrafts = access.PreviewableDrafts(actor).Select(x => x.Id);
+        var seasons = await db.Seasons.AsNoTracking().Where(x => !x.Deleted && (admin || permittedDrafts.Contains(x.Id)
+            || x.SeasonState != "draft" && capabilities.Contains(SeasonCapabilities.Create) && x.CreatedByCharacterId == actor))
+            .OrderByDescending(x => x.Id).Select(x => new SeasonSummary(x.Id, x.Name, x.SeasonState, x.Version)).ToArrayAsync(ct);
         return Results.Json(new SeasonContext(admin, active, seasons, capabilities));
     }
 

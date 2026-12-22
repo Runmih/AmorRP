@@ -19,8 +19,12 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
     {
         var session = await sessions.GetAsync(http, ct);
         await seasons.EnsureMembershipAsync(session.CharacterId, ct);
+        var administrator = await access.IsAdministratorAsync(session.CharacterId, ct);
+        var drafts = access.PreviewableDrafts(session.CharacterId).Select(x => x.Id);
         var rows = await (from m in db.Memberships join g in db.Seasons on m.CommunityId equals g.Id
-            where m.CharacterId == session.CharacterId && m.Status == "active" && !g.Deleted orderby g.Id select new { G = g, M = m }).ToArrayAsync(ct);
+            where m.CharacterId == session.CharacterId && m.Status == "active" && !g.Deleted
+                && (administrator || g.SeasonState != "draft" || drafts.Contains(g.Id))
+            orderby g.Id select new { G = g, M = m }).ToArrayAsync(ct);
         var items = new List<Season>();
         foreach (var row in rows) items.Add(await access.ViewAsync(row.G, row.M, time.GetUtcNow(), ct));
         return Results.Json(new SeasonPage(items.ToArray(), null, string.Join('-', items.Select(x => $"{x.Id:N}:{x.Version}")), null));
@@ -33,7 +37,9 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
         ValidateWritingAllowance(body.WeeklyLetters);
         var session = await sessions.GetAsync(http, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await CommandStore.LockAsync(db, ["character:" + session.CharacterId], ct);
+        var resources = new List<string> { "character:" + session.CharacterId };
+        if (body.CopyFromSeasonId is { } sourceId) resources.Add("season:" + sourceId);
+        await CommandStore.LockAsync(db, resources, ct);
         await seasons.RequireCreationAsync(session.CharacterId, ct);
         var scope = "character:" + session.CharacterId;
         var replay = await commands.ReplayAsync(http, scope, body, ct);
@@ -50,10 +56,21 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
             CurrencyName = body.CurrencyName.Trim(), CurrencySymbol = body.CurrencySymbol, PolicyPeriod = SeasonAccess.Period(time.GetUtcNow()),
             CurrentLetters = body.WeeklyLetters, NextLetters = body.WeeklyLetters };
         var member = new MembershipRow { CommunityId = community.Id, CharacterId = session.CharacterId };
-        db.Seasons.Add(community); AmorRP.Server.Features.Catalog.CatalogService.Seed(db, community.Id); db.Memberships.Add(member);
+        CommunityRow? source = null;
+        if (body.CopyFromSeasonId is { } copyFrom)
+        {
+            source = await db.Seasons.AsNoTracking().SingleOrDefaultAsync(x => x.Id == copyFrom && !x.Deleted
+                && x.OwnerCharacterId == session.CharacterId && x.SeasonState != "draft", ct);
+            ApiFault.Require(source != null, 404, "copy_source_not_found", "Choose a live or archived season you own.");
+        }
+        db.Seasons.Add(community);
+        if (source == null) AmorRP.Server.Features.Catalog.CatalogService.Seed(db, community.Id);
+        db.Memberships.Add(member);
         await db.SaveChangesAsync(ct);
         await SeasonMemberships.EnrollAsync(db, null, community.Id, ct);
+        if (source != null) await SeasonCarryOver.CopyAsync(db, source, community, body.CopyInventory, ct);
         var op = commands.New(http, scope, body, session.CharacterId, community.Id, "season.create");
+        if (source != null) op.Summary = $"Created a draft from {source.Name}{(body.CopyInventory ? " with player items" : "")}.";
         http.Response.Headers.ETag = CommandStore.ETag("season", community.Id, community.Version);
         var result = await commands.SaveAsync(http, op, new CommandResult<Season>(op.Id, await access.ViewAsync(community, member, time.GetUtcNow(), ct)), ct);
         await tx.CommitAsync(ct); return result;

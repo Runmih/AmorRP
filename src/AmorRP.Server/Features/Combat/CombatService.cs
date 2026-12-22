@@ -48,13 +48,17 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             ApiFault.Require(gear == null, 422, "invalid_gear", "Only Blacksmithing recipes can define equipment.");
             return null;
         }
-        ApiFault.Require(type == "weapon"
-            ? gear is { Form: "melee", Ability: not null, Value: 0, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 }
-                && CombatRules.Abilities.Contains(gear.Ability) && (gear.WeaponType == null || CombatRules.WeaponTypes.Contains(gear.WeaponType))
-            : type == "armor"
-                ? gear is { Form: "armor", Ability: null, WeaponType: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false }
-                : gear is { Form: "shield", Ability: null, WeaponType: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
-            422, "invalid_gear", "Choose valid weapon dice and ability, armor class from 10 to 25, or a shield with +2 AC.");
+        var valid = type switch
+        {
+            "weapon" => gear is { Form: "melee", Ability: not null, Value: 0, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 }
+                && CombatRules.Abilities.Contains(gear.Ability) && (gear.WeaponType == null || CombatRules.WeaponTypes.Contains(gear.WeaponType)),
+            "armor" => gear is { Form: "armor", Ability: null, WeaponType: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+            "shield" => gear is { Form: "shield", Ability: null, WeaponType: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+            CraftingTypes.TempArmor => gear is { Form: CraftingTypes.TempArmor, Ability: null, WeaponType: null,
+                Value: >= 1 and <= ArmorProtection.MaximumLayer, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+            _ => false
+        };
+        ApiFault.Require(valid, 422, "invalid_gear", "Choose valid stats for the selected equipment type.");
         return JsonSerializer.Serialize(gear);
     }
 
@@ -66,7 +70,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         if (damage == 0) return 0;
         var sheet = await SheetAsync(season.Id, member.CharacterId, true, ct);
         var before = sheet.HitPoints;
-        if (before > 0) ApplyDamage(season, member, sheet, damage);
+        if (before > 0) await ApplyDamageAsync(season, member, sheet, damage, ct);
         return before - sheet.HitPoints;
     }
 
@@ -179,11 +183,15 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var library = Library(season);
         var active = await effects.ActiveModifiersAsync(season.Id, member.CharacterId, ct);
         var vitals = Vitals(season, SeasonClassService.Selected(season, member), sheet, EffectTotal(active, "stat", "CON"));
+        var reinforcement = await TempArmorAsync(sheet, ct);
+        var protection = await ProtectionAsync(season.Id, member.CharacterId, reinforcement, ct);
         return new(sheet.Version, CombatRules.Abilities.Select((_, index) => CharacterProgression.Score(sheet, index)).ToArray(), Available(season, sheet), sheet.BonusPoints,
             vitals.HitPoints, vitals.MaxHitPoints, ArmorClass(sheet, armor, shield, active), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
-            library.Version, GrantedSkills(season, member, sheet, library), shield,
+            library.Version, GrantedActions(season, member, sheet, library), shield,
             await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), AttackProfile(season, member, sheet, weapon, active), vitals.Movement,
-            vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, active);
+            vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, active, reinforcement == null ? null
+                : new(reinforcement.Holding.Id, reinforcement.Holding.Name, new(CraftingTypes.TempArmor, null, reinforcement.Maximum)),
+            reinforcement?.Available ?? 0, protection);
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -282,7 +290,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
 
     private async Task EquipGearAsync(CombatSheetRow sheet, string slot, Guid? id, CancellationToken ct)
     {
-        ApiFault.Require(slot is "weapon" or "armor" or "offhand", 422, "invalid_slot", "Choose Weapon, Armor, Off-hand or a potion slot.");
+        ApiFault.Require(slot is "weapon" or "armor" or "offhand" or CraftingTypes.TempArmor,
+            422, "invalid_slot", "Choose Weapon, Armor, Off-hand, Temp Armor or a potion slot.");
         var gear = await GearAsync(sheet, id, slot == "offhand" ? "shield" : slot, ct);
         ApiFault.Require(id == null || gear != null, 409, "gear_unavailable", "Choose an available item that fits this slot.");
         switch (slot)
@@ -293,6 +302,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
                 break;
             case "armor":
                 sheet.ArmorId = id;
+                break;
+            case CraftingTypes.TempArmor:
+                sheet.TempArmorId = id;
                 break;
             case "offhand":
                 if (id != null)
@@ -349,16 +361,21 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var diceCount = hit ? CombatRules.DamageDiceCount(attack.DamageDiceCount, critical) : 0;
             var rolledDamage = RollDice(diceCount, attack.DamageDiceSides);
             var damage = hit ? CombatRules.Damage(rolledDamage, attack.DamageBonus) : 0;
-            var stayedStanding = damage > 0 && target != null && ApplyDamage(season, targetMember!, target, damage);
-            if (enemy != null && damage > 0) { enemy.AdjustHealth(-damage); enemy.Save(); }
+            var armor = default(ArmorDamage);
+            var stayedStanding = false;
+            if (damage > 0 && target != null) (stayedStanding, armor) = await ApplyDamageAsync(season, targetMember!, target, damage, ct);
+            if (enemy != null && damage > 0) { armor = enemy.Damage(damage); enemy.Save(); }
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == body.TargetId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
             var targetName = enemy?.Stats.Name ?? names[body.TargetId];
             var hp = enemy?.Stats.HitPoints ?? target!.HitPoints;
+            var onKill = hp == 0 ? await effects.TriggerOnKillAsync(id, member.CharacterId, ct) : null;
             operation.SubjectCharacterId = targetId;
             operation.Summary = hit ? $"Hit {targetName} with {attack.Weapon} for {damage} damage." : $"Missed {targetName} with {attack.Weapon}.";
+            if (armor != null) operation.Summary += " " + ArmorSummary(armor) + ".";
+            if (onKill != null) operation.Summary += " " + onKill + ".";
             return new CombatHit(names[member.CharacterId], targetName, attack.Weapon, roll, ac, hit, critical,
-                damage, hp, hp == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding);
+                damage, hp, hp == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding, armor, onKill);
         }, ct);
 
     private Task<IResult> HealthAsync(HttpContext h, Guid id, Guid character, CombatHealthEdit body, CancellationToken ct) =>

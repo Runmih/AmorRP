@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
+using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Seasons;
@@ -16,10 +17,13 @@ public sealed partial class CombatService
     internal static SkillLibrary Library(CommunityRow season) =>
         new(season.SkillLibraryVersion, JsonSerializer.Deserialize<CombatSkill[]>(season.SkillCatalog) ?? []);
 
-    private static CombatSkill[] GrantedSkills(CommunityRow season, MembershipRow member, CombatSheetRow sheet, SkillLibrary library)
+    internal static HashSet<Guid> GrantedSkillIds(IEnumerable<SeasonClass> classes, MembershipRow member, IEnumerable<Guid> learned) =>
+        classes.Where(entry => member.ClassIds.Contains(entry.Id)).SelectMany(entry => entry.SkillIds ?? []).Concat(learned).ToHashSet();
+
+    private static CombatSkill[] GrantedActions(CommunityRow season, MembershipRow member, CombatSheetRow sheet, SkillLibrary library)
     {
-        var ids = SeasonClassService.Selected(season, member).SelectMany(c => c.SkillIds ?? []).Concat(sheet.LearnedSkills).ToHashSet();
-        return library.Skills.Where(skill => ids.Contains(skill.Id)).ToArray();
+        var ids = GrantedSkillIds(SeasonClassService.Classes(season), member, sheet.LearnedSkills);
+        return library.Skills.Where(skill => !skill.AlwaysActive && ids.Contains(skill.Id)).ToArray();
     }
 
     private async Task<IResult> ReadSkillLibraryAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -55,10 +59,13 @@ public sealed partial class CombatService
                             && product.DefinitionRevision == revision.Revision && product.Listed && !product.Deleted)), ct),
                     409, "skill_in_use", "This ability is still taught by a tome recipe, shop listing, or owned tome.");
             }
-            foreach (var reference in body.Skills!.SelectMany(skill => skill.Effects).Select(effect => effect.Status).OfType<StatusEffectReference>().Distinct())
+            foreach (var entry in body.Skills!.SelectMany(skill => skill.Effects.Where(effect => effect.Status != null)
+                         .Select(effect => (Reference: effect.Status!, skill.AlwaysActive))).Distinct())
             {
-                var saved = await effects.FindAsync(id, reference, ct);
+                var saved = await effects.FindAsync(id, entry.Reference, ct);
                 ApiFault.Require(saved?.Modifier != "upgrade", 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
+                ApiFault.Require(!entry.AlwaysActive || saved?.Proximity != null, 422, "invalid_passive_effect",
+                    "Always-active spells require saved proximity effects.");
             }
             season.SkillCatalog = JsonSerializer.Serialize(body.Skills);
             season.SkillLibraryVersion++;
@@ -76,6 +83,8 @@ public sealed partial class CombatService
         && skill.SaveDc is >= 1 and <= 30
         && skill.ApCost is >= 0 and <= ProgressionRules.MaximumApCost
         && skill.Effects is { Length: > 0 }
+        && (!skill.AlwaysActive || skill.Kind == "spell" && skill.Target == "self" && skill.Resolution == "automatic" && skill.ApCost == 0
+            && skill.Effects.All(effect => effect?.Kind == "status"))
         && skill.Effects.All(ValidSkillEffect);
 
     private static bool ValidSkillEffect(SkillEffect? effect) => effect switch
@@ -95,7 +104,7 @@ public sealed partial class CombatService
             var library = Library(season);
             ApiFault.Require(body.LibraryVersion == library.Version, 409, "skill_library_changed", "Review the updated ability first.");
             var actor = await SheetAsync(id, member.CharacterId, true, ct);
-            var skill = GrantedSkills(season, member, actor, library).FirstOrDefault(item => item.Id == body.SkillId);
+            var skill = GrantedActions(season, member, actor, library).FirstOrDefault(item => item.Id == body.SkillId);
             ApiFault.Require(skill != null, 403, "skill_not_granted", "Learn this ability from a tome or select a class that grants it.");
             ApiFault.Require(actor.AbilityPoints >= skill!.ApCost, 409, "insufficient_ap", $"This ability costs {skill.ApCost} AP.");
             if (skill.ApCost > 0)
@@ -111,6 +120,7 @@ public sealed partial class CombatService
             var targetMember = body.TargetId is { } other ? await seasons.TargetAsync(id, other, true, ct) : enemy == null ? member : null;
             var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, true, ct);
             int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
+            var targetWasStanding = TargetHp() > 0;
             ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind != "damage"), 409, "target_downed", "That unit is already Downed.");
 
             CombatRoll? roll = null;
@@ -142,6 +152,8 @@ public sealed partial class CombatService
             var damage = 0;
             var healing = 0;
             var stayedStanding = false;
+            var armorAbsorbed = 0;
+            var shattered = 0;
             var appliedStatuses = new List<string>();
             var failures = new List<string>();
             var outcomes = new List<string>();
@@ -153,7 +165,7 @@ public sealed partial class CombatService
                     if (effect.Kind == "status")
                     {
                         var status = (await effects.FindAsync(id, effect.Status, ct))!;
-                        if (enemy != null && (status.Proximity != null || status.Modifier == "stat"))
+                        if (enemy != null && (status.Proximity != null || status.Modifier is "stat" or StatusEffect.KillTrigger))
                         {
                             failures.Add($"{status.Name} requires a player character target.");
                             continue;
@@ -184,14 +196,26 @@ public sealed partial class CombatService
                     rolled += dice;
                     modifier += adjustment;
                     var before = TargetHp();
-                    if (enemy != null) enemy.AdjustHealth(effect.Kind == "damage" ? -points : points);
                     if (effect.Kind == "damage")
                     {
-                        if (points > 0 && target != null) stayedStanding |= ApplyDamage(season, targetMember!, target, points);
+                        ArmorDamage? armor = null;
+                        if (points > 0 && before > 0)
+                        {
+                            if (enemy != null) armor = enemy.Damage(points);
+                            else
+                            {
+                                var impact = await ApplyDamageAsync(season, targetMember!, target!, points, ct);
+                                stayedStanding |= impact.StayedStanding;
+                                armor = impact.Armor;
+                            }
+                        }
+                        armorAbsorbed += armor?.Absorbed ?? 0;
+                        if (armor?.Shattered == true) shattered++;
                         damage += before - TargetHp();
                     }
                     else
                     {
+                        if (enemy != null) enemy.AdjustHealth(points);
                         if (target != null)
                         {
                             var maximum = CharacterProgression.MaximumHp(target, await ConstitutionEffectAsync(id, target.CharacterId, ct));
@@ -203,6 +227,10 @@ public sealed partial class CombatService
             }
             if (damage > 0) outcomes.Insert(0, $"{damage} damage");
             if (healing > 0) outcomes.Insert(damage > 0 ? 1 : 0, $"{healing} healing");
+            if (armorAbsorbed > 0) outcomes.Add($"Armor absorbed {armorAbsorbed}");
+            if (shattered > 0) outcomes.Add(shattered == 1 ? "A reinforcement shattered" : $"{shattered} reinforcements shattered");
+            if (targetWasStanding && TargetHp() == 0 && target != actor
+                && await effects.TriggerOnKillAsync(id, member.CharacterId, ct) is { } onKill) outcomes.Add(onKill);
             enemy?.Save();
             var targetId = targetMember?.CharacterId;
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == targetId)
@@ -218,9 +246,11 @@ public sealed partial class CombatService
                 failures.Count == 0 ? null : string.Join(" ", failures), hasMoodle, summary);
         }, ct);
 
-    private bool ApplyDamage(CommunityRow season, MembershipRow member, CombatSheetRow sheet, int damage)
+    private async Task<(bool StayedStanding, ArmorDamage? Armor)> ApplyDamageAsync(CommunityRow season, MembershipRow member,
+        CombatSheetRow sheet, int damage, CancellationToken ct)
     {
-        var hp = Math.Max(0, sheet.HitPoints - damage);
+        var armor = await AbsorbArmorAsync(season, sheet, damage, ct);
+        var hp = Math.Max(0, sheet.HitPoints - (damage - (armor?.Absorbed ?? 0)));
         var period = SeasonAccess.Period(time.GetUtcNow());
         var stayStanding = hp == 0 && sheet.HitPoints > 0 && sheet.StayedStandingPeriod != period
             && SeasonClassService.Selected(season, member).Any(c => c.DownedBehavior == "stay_standing");
@@ -230,7 +260,7 @@ public sealed partial class CombatService
             if (sheet.HitPoints == 1) sheet.Version++;
         }
         SetHitPoints(sheet, stayStanding ? 1 : hp);
-        return stayStanding;
+        return (stayStanding, armor);
     }
 
     private void SetHitPoints(CombatSheetRow sheet, int hp)

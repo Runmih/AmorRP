@@ -89,7 +89,7 @@ public sealed partial class SeasonsPanel
         var active = (sheet.ActiveEffects ?? []).Where(effect => effect.ExpiresAt > DateTimeOffset.UtcNow).ToArray();
         ImGui.TextUnformatted($"Unspent points: {Math.Max(0, sheet.AvailablePoints - draftCost)}");
         if (sheet.BonusPoints > 0) ImGui.TextDisabled($"Permanent points earned from potions: {sheet.BonusPoints}");
-        var canAllocate = sheet.AvailablePoints > 0 && !SeasonReadOnly;
+        var canAllocate = sheet.AvailablePoints > 0 && !SeasonGameplayUnavailable;
         if (ImGui.BeginTable("CombatStats", canAllocate ? 5 : 4, ListRows))
         {
             ImGui.TableSetupColumn("Ability", ImGuiTableColumnFlags.WidthFixed);
@@ -129,7 +129,7 @@ public sealed partial class SeasonsPanel
                 if (canAllocate)
                 {
                     ImGui.TableNextColumn();
-                    ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || allocation[i] == 0);
+                    ImGui.BeginDisabled(WriteBlocked || SeasonGameplayUnavailable || allocation[i] == 0);
                     if (ImGui.SmallButton("-")) allocation[i]--;
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                         ImGui.SetTooltip("Undo one pending increase. Saved scores reset with a Character Reset Potion.");
@@ -137,7 +137,7 @@ public sealed partial class SeasonsPanel
                     ImGui.SameLine();
                     var nextCost = CombatRules.AllocationCost(purchased[i] + allocation[i], 1);
                     var atCap = purchased[i] + allocation[i] >= CombatRules.PointBuyMaximum || baseScore >= CombatRules.MaximumScore;
-                    ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || draftCost + nextCost > sheet.AvailablePoints
+                    ImGui.BeginDisabled(WriteBlocked || SeasonGameplayUnavailable || draftCost + nextCost > sheet.AvailablePoints
                         || atCap);
                     if (ImGui.SmallButton("+")) allocation[i]++;
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -186,6 +186,7 @@ public sealed partial class SeasonsPanel
     {
         "armor" => $"Armor class {gear.Value}",
         "shield" => $"+{gear.Value} AC",
+        CraftingTypes.TempArmor => $"{gear.Value} Armor HP per piece",
         _ => $"{gear.WeaponType ?? CombatRules.OtherWeaponType} · {gear.Ability} · {gear.DiceCount}d{gear.DiceSides}" + (gear.TwoHanded ? " · Two-handed" : "")
     };
 
@@ -196,7 +197,8 @@ public sealed partial class SeasonsPanel
     internal static Vector2 MeasureHealthHud(CombatSheet[] sheets, HudLayout layout)
     {
         var scale = HealthHudScale(layout.Width);
-        var height = sheets.Length > 0 ? HealthHudBarHeight(scale) * 2 + ImGui.GetStyle().ItemSpacing.Y : ImGui.GetTextLineHeight();
+        var bars = sheets.FirstOrDefault()?.Protection is { Maximum: > 0 } ? 3 : 2;
+        var height = sheets.Length > 0 ? HealthHudBarHeight(scale) * bars + ImGui.GetStyle().ItemSpacing.Y * (bars - 1) : ImGui.GetTextLineHeight();
         if (layout.ShowHeader && sheets.Length > 0) height += ImGui.GetTextLineHeightWithSpacing();
         return new(210 * ImGuiHelpers.GlobalScale * scale, height);
     }
@@ -211,10 +213,12 @@ public sealed partial class SeasonsPanel
         DrawCombatMeter(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP",
             HealthColor, HealthHudBarHeight(scale), scale);
         DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints, HealthHudBarHeight(scale), scale);
+        DrawArmorBar(sheet.Protection, HealthHudBarHeight(scale), scale);
     }
 
     private static readonly Vector4 HealthColor = new(.64f, .20f, .22f, 1);
     private static readonly Vector4 AbilityPointsColor = new(.20f, .43f, .70f, 1);
+    private static readonly Vector4 ArmorPointsColor = new(.59f, .43f, .22f, 1);
 
     private static void DrawHealthBar(CombatSheet sheet) =>
         DrawHealthBar(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : null);
@@ -224,6 +228,14 @@ public sealed partial class SeasonsPanel
 
     private static void DrawAbilityPointsBar(int points, int maximum, float? height = null, float scale = 1) =>
         DrawCombatMeter(points, maximum, $"{points} / {maximum} AP", AbilityPointsColor, height ?? ImGui.GetTextLineHeight(), scale);
+
+    private static void DrawArmorBar(ArmorProtection? armor, float? height = null, float scale = 1)
+    {
+        if (armor is not { Maximum: > 0 }) return;
+        DrawCombatMeter(armor.Points, armor.Maximum, $"{armor.Points} / {armor.Maximum} Armor HP", ArmorPointsColor,
+            height ?? ImGui.GetTextLineHeight(), scale);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Temp Armor {armor.ItemPoints} / {armor.ItemMaximum}\nSpell armor {armor.SpellPoints} / {armor.SpellMaximum}");
+    }
 
     private static void DrawCombatMeter(int value, int maximum, string label, Vector4 color, float height, float scale = 1)
     {
@@ -324,6 +336,9 @@ public sealed partial class SeasonsPanel
                 if (hit.StayedStanding) result += ", target stays standing at 1 HP";
                 if (hit.Hit && hit.DamageDiceCount > 0)
                     result += $" ({hit.DamageDiceCount}d{hit.DamageDiceSides}: {hit.RolledDamage} {Signed(hit.Roll.Modifier)})";
+                if (hit.Armor is { } protection)
+                    result += $". Armor absorbed {protection.Absorbed}" + (protection.Shattered ? " and a reinforcement shattered" : "");
+                if (hit.OnKill != null) { result += ". " + hit.OnKill; combatRefresh.Invalidate(); moodleRefresh.Invalidate(); }
                 var attackText = hit.DamageDiceSides == 0 ? "strikes unarmed at" : "attacks";
                 WriteCombatResult($"{hit.Attacker} {attackText} {hit.Target}: {hit.Roll.Ability} {hit.Roll.Die} {Signed(hit.Roll.Modifier)} +{hit.Roll.Proficiency}{StatusRollText(hit.Roll)} = {hit.Roll.Total} vs AC {hit.ArmorClass}. {result}.",
                     attack.Destination, recovering || response.Replayed);

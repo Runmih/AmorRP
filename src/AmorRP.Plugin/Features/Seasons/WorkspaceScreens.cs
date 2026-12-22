@@ -14,7 +14,7 @@ public sealed partial class SeasonsPanel
     public bool GroupsSelected => (requestedCommunityPage ?? activeCommunityPage) == CommunityBrowserPage.Groups;
     public void SelectGroupsPage() => requestedCommunityPage = CommunityBrowserPage.Groups;
     public bool CanOpenRecipeCreation => session != null && (CanDefinePotions || CanDefineCooking || CanDefineBlacksmith);
-    public bool CanOpenCommunityManagement => CanCreateSeasons || IsSeasonAdministrator || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
+    public bool CanOpenCommunityManagement => CanCreateSeasons || CanSelectSeason || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
     private bool CanManageCommunityMembers => Owner || CanGeneralModerate || CanManageGameplay || CanCoins || CanGiveItemRewards || community?.MyCapabilities.Contains("inventory.remove") == true;
 
     public void OpenWorkspace(WorkspaceKind kind) => OpenWorkspaceWindow?.Invoke(kind);
@@ -23,19 +23,21 @@ public sealed partial class SeasonsPanel
     {
         if (kind == WorkspaceKind.Writing)
         {
+            DrawSeasonState();
             DrawWritingLog();
             return;
         }
         if (kind == WorkspaceKind.Session)
         {
+            DrawSeasonState();
             DrawPlaySession();
             return;
         }
         ImGui.TextColored(InventoryGold, WorkspaceWindow.Title(kind).ToUpperInvariant());
-        if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || IsSeasonAdministrator)) DrawSeasonManagementSelection();
+        if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || CanSelectSeason)) DrawSeasonManagementSelection();
         DrawSeasonState();
         if (community == null && kind != WorkspaceKind.Season)
-        { if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || IsSeasonAdministrator)) DrawCommunityManagementWorkspace(); else DrawNoSeason(); return; }
+        { if (kind == WorkspaceKind.CommunityManagement && CanOpenCommunityManagement) DrawCommunityManagementWorkspace(); else DrawNoSeason(); return; }
         var crafting = kind is WorkspaceKind.Crafting or WorkspaceKind.RecipeCreation;
         var scroll = crafting ? ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse : ImGuiWindowFlags.None;
         ImGui.BeginChild("WorkspaceContent", System.Numerics.Vector2.Zero, false, scroll);
@@ -91,7 +93,7 @@ public sealed partial class SeasonsPanel
     private void DrawCommunityManagementWorkspace()
     {
         if (!ImGui.BeginTabBar("CommunityManagementTabs", ImGuiTabBarFlags.FittingPolicyScroll)) return;
-        if ((CanCreateSeasons || IsSeasonAdministrator || CanAnnounce || CanGeneralModerate) && ImGui.BeginTabItem("Season###Seasons"))
+        if ((CanCreateSeasons || CanSelectSeason || CanAnnounce || CanGeneralModerate) && ImGui.BeginTabItem("Season###Seasons"))
         {
             DrawSeasonAdministration();
             ImGui.EndTabItem();
@@ -195,7 +197,7 @@ public sealed partial class SeasonsPanel
             if (profile) DrawSeasonAdministrationProfile();
             if (announcements) DrawAnnouncements();
         }
-        if (!CanCreateSeasons && !IsSeasonAdministrator) return;
+        if (!CanCreateSeasons && !CanSelectSeason) return;
         ImGui.Spacing();
         DrawSectionHeading("Season list");
         DrawSeasonManagement();

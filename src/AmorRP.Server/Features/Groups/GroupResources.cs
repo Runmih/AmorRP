@@ -68,6 +68,8 @@ public sealed class GroupResources(AmorDbContext db, SessionAccess sessions, Sea
                 ApiFault.Require(holding?.DefinitionId != null && holding.DefinitionRevision != null
                     && holding.Version == body.Version && holding.Quantity - holding.Reserved >= body.Quantity,
                     409, "holding_changed", "Select available, unreserved copies of a stackable item.");
+                ApiFault.Require(!holding!.ArmorPoints.HasValue || body.Quantity < holding.Quantity - holding.Reserved,
+                    409, "worn_armor", "Only intact pieces of Temp Armor can be deposited.");
                 var definition = holding!.DefinitionId!.Value;
                 var revision = holding.DefinitionRevision!.Value;
                 var stock = await db.GroupStock.SingleOrDefaultAsync(x => x.CommunityId == season && x.GroupId == group

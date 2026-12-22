@@ -411,6 +411,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("StayedStandingPeriod")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("TempArmorId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer");
 
@@ -1275,6 +1278,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ArmorPoints")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("uuid");
 
@@ -1322,7 +1328,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.ToTable("holdings", null, t =>
                         {
-                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','tome','other','supply') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
+                            t.HasCheckConstraint("ck_holding_armor", "\"ArmorPoints\" IS NULL OR (\"TypeId\" = 'temp-armor' AND \"Quantity\" > 0 AND \"ArmorPoints\" BETWEEN 1 AND 200)");
+
+                            t.HasCheckConstraint("ck_holding_payload", "(\"TypeId\" IN ('potion','poison','explosive','drug','medicine','meal','drink','dessert','alchemy-supplies','cooking-supplies','weapon','armor','shield','temp-armor','tome','other','supply') AND \"DefinitionId\" IS NOT NULL AND \"DefinitionRevision\" IS NOT NULL AND \"LetterId\" IS NULL) OR (\"TypeId\" IN ('letter','book','note') AND \"LetterId\" IS NOT NULL AND \"DefinitionId\" IS NULL AND \"DefinitionRevision\" IS NULL AND \"Quantity\" <= 1)");
 
                             t.HasCheckConstraint("ck_holding_quantity", "\"Quantity\" >= 0 AND \"Reserved\" >= 0 AND \"Reserved\" <= \"Quantity\"");
                         });
@@ -2245,6 +2253,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("ArmorPoints")
+                        .HasColumnType("integer");
 
                     b.Property<string>("EffectJson")
                         .IsRequired()

@@ -26,6 +26,7 @@ public sealed partial class SeasonsPanel
             {
                 definitionCategory = 0;
                 recipeGear = null;
+                if (RecipeType == CraftingTypes.TempArmor) recipeStackSize = 3;
             }
             ImGui.EndDisabled();
         }
@@ -120,6 +121,8 @@ public sealed partial class SeasonsPanel
                 ImGui.EndTable();
             }
             else if (gear.Form != "melee") Wrapped(RecipeGearSummary(gear));
+            if (gear.Form == CraftingTypes.TempArmor && recipe.MaxStackSize is { } stack)
+                DrawRecipeValue("Stack limit", stack.ToString());
         }
         else
         {

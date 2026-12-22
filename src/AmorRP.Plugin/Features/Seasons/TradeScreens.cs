@@ -54,10 +54,10 @@ public sealed partial class SeasonsPanel
 
         SetTradeRequestWindow?.Invoke(true);
         if (ActiveTrade != null || outgoingRecipient.HasValue || tradeRequestTarget != null || resolvingTradeTarget) return false;
-        if (session == null || community == null || SeasonReadOnly || community.MyTradingRestricted)
+        if (session == null || community == null || SeasonGameplayUnavailable || community.MyTradingRestricted)
         {
             tradeRequestMessage = session == null ? "Sign in from Settings to trade."
-                : community == null || SeasonReadOnly ? "An active season is required to trade."
+                : community == null || SeasonGameplayUnavailable ? "An active season is required to trade."
                 : "Trading is restricted for your character.";
             return false;
         }
@@ -76,7 +76,7 @@ public sealed partial class SeasonsPanel
     private void SendTradeRequest(Member target)
     {
         if (session == null || community == null || ActiveTrade != null || outgoingRecipient.HasValue || WriteBlocked
-            || SeasonReadOnly || community.MyTradingRestricted || target.TradingRestricted || target.Character.Id == session.Character.Id
+            || SeasonGameplayUnavailable || community.MyTradingRestricted || target.TradingRestricted || target.Character.Id == session.Character.Id
             || target.Status != "active")
         {
             tradeRequestMessage = "This trade request could not be sent. Check both players’ trading access and any pending request.";

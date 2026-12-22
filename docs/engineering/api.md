@@ -13,11 +13,16 @@ mode are exposed. [OpenAPI](openapi.yaml) records implemented and planned operat
   administrators receive it automatically and may grant/revoke it with a reason.
   Individual season/group roles do not grant global creation authority.
 - Creation returns a draft. Activation and archival are administrator-only,
-  versioned, idempotent transitions. One season is active at a time.
+  versioned, idempotent transitions. One season is active at a time. An optional
+  `copyFromSeasonId` copies configuration from a live or archived season the
+  creator owns. With `copyInventory`, held items and group stock are also copied.
 - Every verified character belongs to every non-deleted season automatically,
   including drafts and archives. Season membership has no join, leave, removal,
   block or restore commands. User bans belong to separate account moderation.
-  New seasons do not inherit assets or scoped grants; archives stay read-only.
+  Draft discovery and reads are restricted to the owner, configured administrators,
+  and members with the direct `season.draft.preview` capability. Authorized draft
+  setup commands use the same idempotency and authorization checks as live edits.
+  Archives stay read-only and gameplay commands require the active season.
   Shared season access does not grant another player's private records or items.
 - IDs are UUIDs, monetary amounts are bounded whole-number decimal strings, and
   all scoped resources use seasonId. Internal historical database names remain
@@ -56,7 +61,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/badges/awards` | Give a copy for the active season | Design owner and active-season recipient |
 | GET | `/api/v2/seasons/{seasonId}/badges/settings` | Read the global design limit and edit access | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/badges/settings` | Set the global lifetime design limit | Active-season moderator or configured administrator |
-| POST | `/api/v2/seasons/{seasonId}/play-session/presence` | Refresh presence and read your session or invitations | Verified character; room data limited to joined members |
+| POST | `/api/v2/seasons/{seasonId}/play-session/presence` | Refresh presence, optionally report proximity for passive spells, and read your session or invitations | Verified character; room data limited to joined members |
 | POST | `/api/v2/seasons/{seasonId}/play-session/commands` | Start or manage a session, edit terrain or move figurines | Host manages roster, terrain and enemies. Players can place and control their own figurine. |
 | GET | `/api/v2/seasons/context` | Active season and authenticated administrator capabilities | Verified character session; lifecycle summaries are administrator-only |
 | POST | `/api/v2/seasons/{seasonId}/activation` | Activate a draft season and archive the current season | Server-configured provider-verified Lodestone administrator allowlist; exact name and current ETag required |

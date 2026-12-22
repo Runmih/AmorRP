@@ -40,7 +40,7 @@ public sealed partial class SeasonsPanel
 
         DrawRefreshState(characterDescriptionRefresh, "Character description");
         if (characterDescriptionProfile is not { } member) return;
-        if (SeasonReadOnly)
+        if (SeasonGameplayUnavailable)
         {
             if (member.Description.Length > 0) Wrapped(member.Description);
             return;

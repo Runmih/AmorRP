@@ -7,7 +7,10 @@ namespace AmorRP.Contracts.Roleplay;
 public sealed record PlaySessionInvite(Guid Id, string Title, string Host);
 public sealed record PlaySessionListing(Guid Id, string Title, bool Hosted);
 public sealed record PlaySessionDistance(Guid CharacterId, float Distance);
-public sealed record PlaySessionPresence(Guid SessionId, PlaySessionDistance[] Nearby)
+public sealed record WorldNearbyCharacter(string Name, string HomeWorldId, float Distance);
+public sealed record WorldProximityReport(uint CurrentWorldId, uint TerritoryId, WorldNearbyCharacter[] Nearby);
+public sealed record PlaySessionPresence(Guid? SessionId, PlaySessionDistance[] Nearby,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorldProximityReport? World = null)
 {
     public const int MaximumParticipants = 24;
 }
@@ -21,7 +24,7 @@ public sealed record PlaySessionBoardLayout(int GridSize, int CellSize, [propert
     [JsonIgnore] public int CellCount => Columns * RowCount;
 }
 public sealed record PlaySessionEnemyStats(string Name, int HitPoints = 10, int MaxHitPoints = 10, int Movement = 6, int ArmorClass = 10);
-public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt);
+public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt, int? ArmorPoints = null);
 public sealed record PlaySessionFigurine(Guid Id, int Index, Guid? OwnerId, string Label, int Version = 1,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyStats? Enemy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyEffect[]? Effects = null);
@@ -50,7 +53,8 @@ public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int Bo
 {
     [JsonIgnore] public PlaySessionBoardLayout Layout => new(GridSize, CellSize, Rows ?? GridSize);
 }
-public sealed record PlaySessionState(PlaySessionView? Current, PlaySessionInvite[] Invites, PlaySessionListing[] Sessions);
+public sealed record PlaySessionState(PlaySessionView? Current, PlaySessionInvite[] Invites, PlaySessionListing[] Sessions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool WorldProximityEnabled = false);
 public sealed record PlaySessionEdit(string Action, Guid? SessionId = null, Guid? PlayerId = null,
     string Title = "", PlaySessionCell? Cell = null, int? BoardVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionFigurineEdit? Figurine = null,

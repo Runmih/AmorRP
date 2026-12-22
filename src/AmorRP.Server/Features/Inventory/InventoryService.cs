@@ -20,7 +20,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
     CatalogService catalog, InventoryDelivery delivery, StatusEffectService effects, CombatService combat, CharacterProgression progression, CommandStore commands, PageCursor cursors, TimeProvider time, IOptions<ServicePolicyOptions> policy)
 {
     public static Holding View(HoldingRow x) => new(x.Id, x.CommunityId, x.CharacterId, x.TypeId, x.Name, x.CategoryId,
-        x.Quantity, x.Reserved, x.Quantity - x.Reserved, x.Version, x.DefinitionId, x.DefinitionRevision, x.LetterId);
+        x.Quantity, x.Reserved, x.Quantity - x.Reserved, x.Version, x.DefinitionId, x.DefinitionRevision, x.LetterId, x.ArmorPoints);
     internal static int EffectiveQuotaLimit(CommunityRow season, MembershipRow member, QuotaRow quota)
     {
         var custom = quota.Kind switch
@@ -260,6 +260,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             }
         }
         holding.Quantity -= quantity; holding.Version++;
+        if (holding.Quantity == 0) holding.ArmorPoints = null;
         community.InventoryVersion++;
         var op = commands.New(h, scope, body, actor, communityId, body is ConsumptionRequest ? "potion.use" : body is InventoryRemoval || target != actor ? "inventory.remove" : "inventory.discard");
         op.SubjectCharacterId = target; op.Reason = removalReason; op.Summary = statusOutcome ?? $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";

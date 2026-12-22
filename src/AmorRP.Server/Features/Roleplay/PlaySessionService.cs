@@ -64,6 +64,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var rosters = players.ToLookup(row => row.SessionId);
         var proximityEnabled = active != null && await proximity.EnabledAsync(seasonId, ct);
         proximity.Observe(seasonId, actor, active?.SessionId, proximityEnabled ? body : null, players);
+        var worldProximityEnabled = SessionProximity.WorldEnabled(season);
+        await proximity.ObserveWorldAsync(seasonId, actor, worldProximityEnabled ? body?.World : null, ct);
         PlaySessionView? view = null;
         var listings = new List<PlaySessionListing>(seats.Length);
         foreach (var seat in seats)
@@ -78,7 +80,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var invites = await Invites(seasonId, actor, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Json(new PlaySessionState(view, invites, listings.ToArray()));
+        return Results.Json(new PlaySessionState(view, invites, listings.ToArray(), worldProximityEnabled));
     }
 
     private Task<PlaySessionInvite[]> Invites(Guid seasonId, Guid actor, CancellationToken ct) =>
@@ -128,7 +130,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         foreach (var row in characters)
         {
             var constitution = row.Sheet == null ? 0 : await combat.ConstitutionEffectAsync(season.Id, row.CharacterId, ct);
-            vitals.Add(row.CharacterId, CombatService.Vitals(season, classes.Where(c => row.ClassIds.Contains(c.Id)), row.Sheet, constitution));
+            var protection = await combat.ProtectionAsync(season.Id, row.CharacterId, row.Sheet, ct);
+            vitals.Add(row.CharacterId, CombatService.Vitals(season, classes.Where(c => row.ClassIds.Contains(c.Id)), row.Sheet, constitution)
+                with { Protection = protection });
         }
         return vitals;
     }
@@ -274,7 +278,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             case "enemy_attack":
                 var (hit, attack) = await combat.EnemyAttackAsync(season, room, roster, edit.EnemyAttack, receipt, ct);
                 await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, hit.Attacker, $"Attack → {hit.Target}", hit.Roll,
-                    $"{attack.ToHit} vs AC {hit.ArmorClass} · " + (hit.Hit ? $"{hit.Damage} damage ({attack.Damage})" : "Miss"), receipt.OccurredAt), ct);
+                    $"{attack.ToHit} vs AC {hit.ArmorClass} · " + (hit.Hit ? $"{hit.Damage} damage ({attack.Damage})" : "Miss")
+                    + HitEffects(hit), receipt.OccurredAt), ct);
                 break;
             default:
                 throw new ApiFault(422, "invalid_session_action", "Choose a supported session action.");
@@ -344,7 +349,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var (action, roll, detail) = result switch
         {
             CombatRoll check => (check.Ability + " check", check, ""),
-            CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, hit.Hit ? $"{hit.Damage} damage vs AC {hit.ArmorClass}" : $"Miss vs AC {hit.ArmorClass}"),
+            CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, (hit.Hit ? $"{hit.Damage} damage vs AC {hit.ArmorClass}" : $"Miss vs AC {hit.ArmorClass}") + HitEffects(hit)),
             SkillResult skill when skill.Roll != null || skill.RolledEffect > 0 =>
                 (skill.Skill + " → " + skill.Target, skill.Roll, skill.RolledEffect > 0
                     ? $"Effect roll {skill.RolledEffect} · {skill.EffectSummary ?? $"{skill.Amount} {skill.Effect}"}"
@@ -359,6 +364,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var name = await db.Characters.Where(row => row.Id == actor).Select(row => row.DisplayName).SingleAsync(ct);
         await AppendRoll(db, season, room.Value, new(operation.Id, name, action, roll, detail, operation.OccurredAt), ct);
     }
+
+    private static string HitEffects(CombatHit hit) => (hit.Armor is { } armor ? " · " + CombatService.ArmorSummary(armor) : "")
+        + (hit.OnKill is { } trigger ? " · " + trigger : "");
 
     private static async Task AppendRoll(AmorDbContext db, Guid season, Guid room, PlaySessionRoll entry, CancellationToken ct)
     {

@@ -73,7 +73,7 @@ public sealed partial class SeasonsPanel
         var selected = state.Policy.Classes.Where(c => state.Selected.Contains(c.Id)).ToArray();
         DrawSelectedClassCards(selected);
         var canAdd = selected.Length < state.Policy.Slots && selected.Length < SelectableClasses(state).Length;
-        if (SeasonReadOnly || !(state.FreeCorrection || canAdd))
+        if (SeasonGameplayUnavailable || !(state.FreeCorrection || canAdd))
         {
             if (selected.Length == 0) ImGui.TextDisabled("No class selected.");
             return;

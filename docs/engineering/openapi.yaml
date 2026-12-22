@@ -1285,7 +1285,7 @@ paths:
       - Session: []
       responses:
         '201':
-          description: Create isolated season and defaults within caps
+          description: Create a private draft from defaults or an optional copy source
           content:
             application/json:
               schema:
@@ -12573,6 +12573,10 @@ components:
     PlaySessionFigurine:
       type: object
       properties:
+        effects:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaySessionEnemyEffect'
         id:
           type: string
           format: uuid
@@ -12727,6 +12731,7 @@ components:
         sessionId:
           type: string
           format: uuid
+          nullable: true
         nearby:
           type: array
           maxItems: 24
@@ -12741,10 +12746,35 @@ components:
                 type: number
                 minimum: 0
                 maximum: 30
+        world:
+          allOf:
+          - $ref: '#/components/schemas/WorldProximityReport'
+          nullable: true
       required: [sessionId, nearby]
+    WorldProximityReport:
+      type: object
+      description: Optional nearby observations for always-active spells, independent of Session membership.
+      properties:
+        currentWorldId: {type: integer, minimum: 1}
+        territoryId: {type: integer, minimum: 1}
+        nearby:
+          type: array
+          maxItems: 24
+          items:
+            type: object
+            required: [name, homeWorldId, distance]
+            properties:
+              name: {type: string, maxLength: 80}
+              homeWorldId: {type: string, maxLength: 10}
+              distance: {type: number, minimum: 0, maximum: 30}
+      required: [currentWorldId, territoryId, nearby]
     PlaySessionState:
       type: object
       properties:
+        worldProximityEnabled:
+          type: boolean
+          default: false
+          description: The active season has an always-active proximity spell, so clients can report visible nearby characters.
         current:
           allOf:
           - $ref: '#/components/schemas/PlaySessionView'
@@ -12849,10 +12879,12 @@ components:
           - dispel
           - upgrade
           - recover
+          - armor-hp
+          - on-kill
         amount:
           type: integer
           minimum: -100
-          maximum: 100
+          maximum: 200
           description: Bounds depend on the modifier. Fixed recovery and upgrades require a positive amount. Full recovery uses zero.
         ability:
           type: string
@@ -12917,6 +12949,14 @@ components:
               - $ref: '#/components/schemas/StatusEffectReference'
               nullable: true
               description: Optional saved timed effect for the aura bearer. The bearer receives it while the aura is active.
+        onKill:
+          type: array
+          minItems: 1
+          maxItems: 16
+          nullable: true
+          items:
+            $ref: '#/components/schemas/StatusEffectReference'
+          description: Saved effects applied to the bearer after they defeat a target while the On kill buff is active.
       required:
       - id
       - revision
@@ -12950,6 +12990,10 @@ components:
     CombatSkill:
       type: object
       properties:
+        alwaysActive:
+          type: boolean
+          default: false
+          description: A self-targeted, automatic spell with zero AP cost and saved proximity effects only. It is available through grants and omitted from castable actions.
         id:
           type: string
           format: uuid
@@ -13153,6 +13197,7 @@ components:
           - melee
           - armor
           - shield
+          - temp-armor
         ability:
           type: string
           enum:
@@ -13166,6 +13211,7 @@ components:
         value:
           type: integer
           format: int32
+          description: Armor HP per piece for temp-armor, from 1 to 200. For armor and shield this is the AC value.
         diceCount:
           type: integer
           default: 0
@@ -13230,6 +13276,17 @@ components:
     CombatSheet:
       type: object
       properties:
+        tempArmor:
+          allOf:
+          - $ref: '#/components/schemas/EquippedItem'
+          nullable: true
+        tempArmorQuantity:
+          type: integer
+          minimum: 0
+        protection:
+          allOf:
+          - $ref: '#/components/schemas/ArmorProtection'
+          nullable: true
         offHand:
           nullable: true
           allOf:
@@ -13306,9 +13363,34 @@ components:
       - armor
       - canAttack
       - resetPotions
+    ArmorProtection:
+      type: object
+      properties:
+        itemPoints: {type: integer, minimum: 0}
+        itemMaximum: {type: integer, minimum: 0}
+        spellPoints: {type: integer, minimum: 0}
+        spellMaximum: {type: integer, minimum: 0}
+        points: {type: integer, minimum: 0}
+        maximum: {type: integer, minimum: 0}
+    ArmorDamage:
+      type: object
+      properties:
+        absorbed: {type: integer, minimum: 1}
+        shattered: {type: boolean}
+    PlaySessionEnemyEffect:
+      type: object
+      properties:
+        definition:
+          $ref: '#/components/schemas/StatusEffect'
+        expiresAt: {type: string, format: date-time}
+        armorPoints: {type: integer, minimum: 1, maximum: 200, nullable: true}
     CharacterVitals:
       type: object
       properties:
+        protection:
+          allOf:
+          - $ref: '#/components/schemas/ArmorProtection'
+          nullable: true
         hitPoints:
           type: integer
           minimum: 0
@@ -13376,6 +13458,7 @@ components:
           - weapon
           - armor
           - offhand
+          - temp-armor
           - potion1
           - potion2
           - potion3
@@ -13459,6 +13542,14 @@ components:
     CombatHit:
       type: object
       properties:
+        armor:
+          allOf:
+          - $ref: '#/components/schemas/ArmorDamage'
+          nullable: true
+        onKill:
+          type: string
+          nullable: true
+          description: Summary of effects triggered by defeating the target.
         attacker:
           type: string
         target:
@@ -15396,6 +15487,15 @@ components:
           format: int32
           minimum: 0
           default: 5
+        copyFromSeasonId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Live or archived season owned by the creator. Copies its configuration into an independent draft with the submitted name.
+        copyInventory:
+          type: boolean
+          default: false
+          description: Include player inventory and group stock in the copy snapshot when a source is selected.
       required:
       - name
       - description
@@ -15677,6 +15777,7 @@ components:
           - weapon
           - armor
           - shield
+          - temp-armor
           - other
           - supply
         revision: *id010
@@ -15735,7 +15836,7 @@ components:
           type: integer
           minimum: 1
           maximum: 9999
-          description: Optional per-stack cap for this Alchemy recipe revision.
+          description: Per-stack cap for this Alchemy or Temp Armor recipe revision. Temp Armor defaults to one per stack.
         gear:
           allOf:
           - $ref: '#/components/schemas/CombatGear'
@@ -15766,6 +15867,7 @@ components:
           - weapon
           - armor
           - shield
+          - temp-armor
           - other
           - supply
         name: *id009
@@ -15787,6 +15889,12 @@ components:
     Holding:
       type: object
       properties:
+        armorPoints:
+          type: integer
+          minimum: 1
+          maximum: 200
+          nullable: true
+          description: Remaining Armor HP on the worn piece of a Temp Armor stack. Null means the piece is intact.
         id: *id002
         seasonId: *id002
         characterId: *id002
@@ -15804,6 +15912,7 @@ components:
           - weapon
           - armor
           - shield
+          - temp-armor
           - other
           - supply
           - book

@@ -150,8 +150,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
                 || (rewardItem || body.TypeId == CraftingTypes.Tome) && string.IsNullOrWhiteSpace(body.Potion!.UseMessage);
             var messageError = optionalMessage ? null : LiteralChatText.Error(body.Potion!.UseMessage, policy.Value.ChatMessageTextElements);
             ApiFault.Require(messageError == null, 422, "invalid_message", messageError ?? "Invalid potion message.");
-            ApiFault.Require(body.MaxStackSize == null || (CraftingTypes.Alchemy.Contains(body.TypeId) && body.MaxStackSize is >= 1 and <= 9999),
-                422, "invalid_stack_size", "Alchemy stack sizes must be between 1 and 9,999.");
+            ApiFault.Require(body.MaxStackSize == null || (CraftingTypes.HasStackLimit(body.TypeId) && body.MaxStackSize is >= 1 and <= 9999),
+                422, "invalid_stack_size", "Alchemy and Temp Armor stack sizes must be between 1 and 9,999.");
             var gear = CombatService.EncodeGear(body.TypeId, body.Gear);
             var previous = id.HasValue ? await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId
                 && x.DefinitionId == row.Id && x.Revision == row.Revision, ct) : null;
@@ -161,7 +161,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             var lesson = await ResolveTomeLessonAsync(community, row.Id, body, tome, ct);
             ApiFault.Require(!CraftingTypes.IsGear(body.TypeId) || body.StatusEffect == null, 422,
                 "invalid_gear_effect", "Only consumable recipes can apply a status effect.");
-            var previousStackSize = CraftingTypes.Alchemy.Contains(body.TypeId) ? previous?.MaxStackSize : null;
+            var previousStackSize = CraftingTypes.HasStackLimit(body.TypeId) ? previous?.MaxStackSize : null;
+            if (body.TypeId == CraftingTypes.TempArmor) previousStackSize ??= 1;
             var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
             ApiFault.Require(!rewardItem || effect != null, 422, "reward_effect_required", "Choose a status effect for this item.");
             ApiFault.Require(!body.AppliesWhileCarried || effect is { CanApplyWhileCarried: true },

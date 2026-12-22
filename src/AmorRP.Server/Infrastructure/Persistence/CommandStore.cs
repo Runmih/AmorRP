@@ -47,8 +47,8 @@ public sealed class CommandStore(AmorDbContext db, SecretVault vault, TimeProvid
         if (operation.CommunityId is { } id && operation.Kind is not ("season.create" or "season.activate" or "season.archive"))
         {
             var community = await db.Seasons.SingleAsync(x => x.Id == id, ct);
-            ApiFault.Require(community.SeasonState == "active",
-                409, "season_read_only", "This season is read-only. Select the active season to make changes.");
+            ApiFault.Require(community.SeasonState == "active" || community.SeasonState == "draft" && AllowsDraftEdit(operation.Kind),
+                409, "season_read_only", "This action requires the live season. Draft previews accept setup changes only.");
         }
         if (operation.Kind is "group.create" or "announcement.create" or "season.create" or "ownership.propose" or "login.start" or "category.create" or "definition.create" or "potion.create" or "letter.create") operation.ResponseStatus = 201;
         var json = JsonSerializer.Serialize(response, Json);
@@ -65,4 +65,17 @@ public sealed class CommandStore(AmorDbContext db, SecretVault vault, TimeProvid
         ApiFault.Require(requested == etag, 412, "version_mismatch", "Resource changed. Refresh before editing.");
     }
     public static string ETag(string kind, Guid id, int version) => $"\"{kind}:{id:N}:{version}\"";
+
+    private static bool AllowsDraftEdit(string kind) => kind is
+        "season.edit" or "season.currency" or "season.policies" or "season.logo.replace" or "season.logo.remove"
+        or "season.world.save" or "season.world.image.replace" or "season.world.image.remove"
+        or "currency.icon.replace" or "currency.icon.remove" or "billing.policy" or "discord.policy" or "permit.policy"
+        or "combat.policy" or "combat.skills.configure" or "combat.reset_potion.settings" or "classes.configure"
+        or "gathering.policy" or "hunting.policy" or "moodle.ownership_policy" or "status_effect.save" or "status_effect.delete"
+        or "category.create" or "category.edit" or "category.retire" or "definition.create" or "definition.revise" or "definition.retire"
+        or "editor_folders.edit" or "shop.product" or "shop.product.delete"
+        or "member.capabilities" or "member.crafting-limits" or "member.restriction" or "announcement.create"
+        or "group.create" or "group.edit" or "group.delete" or "group.logo.replace" or "group.logo.remove"
+        or "group.features" or "group.staff" or "group.billing_settings" or "group.notice" or "group.announcement"
+        or "group.event" or "group.member.remove";
 }

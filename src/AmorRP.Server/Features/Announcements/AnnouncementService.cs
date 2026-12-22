@@ -14,7 +14,7 @@ public sealed class AnnouncementService(AmorDbContext db, SessionAccess sessions
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var members = await (from m in db.Memberships.AsNoTracking() join g in db.Seasons on m.CommunityId equals g.Id
-            where m.CharacterId == actor && m.Status == "active" && !g.Deleted select m).ToArrayAsync(ct);
+            where m.CharacterId == actor && m.Status == "active" && !g.Deleted && g.SeasonState != "draft" select m).ToArrayAsync(ct);
         var ids = members.Select(x => x.CommunityId).ToArray();
         var posts = await db.Announcements.AsNoTracking().Where(x => ids.Contains(x.CommunityId)).Select(x => new { x.CommunityId, x.Id }).ToArrayAsync(ct);
         h.Response.Headers.CacheControl = "no-store";

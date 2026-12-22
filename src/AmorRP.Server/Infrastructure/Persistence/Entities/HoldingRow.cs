@@ -14,4 +14,5 @@ public sealed class HoldingRow
     public Guid? DefinitionId { get; set; }
     public int? DefinitionRevision { get; set; }
     public Guid? LetterId { get; set; }
+    public int? ArmorPoints { get; set; }
 }

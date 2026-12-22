@@ -15,7 +15,10 @@ public static class CraftingTypes
     public const string RewardSupply = "supply";
     public static readonly string[] Alchemy = ["potion", "poison", "explosive", "drug", "medicine"];
     public static readonly string[] Cooking = ["meal", "drink", "dessert"];
-    public static readonly string[] Blacksmithing = ["weapon", "armor", "shield"];
+    public const string TempArmor = "temp-armor";
+    public static readonly string[] Blacksmithing = ["weapon", "armor", "shield", TempArmor];
+
+    public static bool HasStackLimit(string type) => Alchemy.Contains(type) || type == TempArmor;
     private static readonly string[] TomeRecipes = [Tome];
     public static readonly string[] Writing = ["book", "letter", "note"];
     public static readonly string[] RewardItems = [OtherItem, RewardSupply];

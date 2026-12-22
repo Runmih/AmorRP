@@ -36,17 +36,19 @@ public sealed partial class FoundationTests
             await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM memberships WHERE \"CommunityId\" = {other.Id} AND \"CharacterId\" = {identity.Character.Id}", ct);
         }
         await Migrate(f);
-        var seasons = (await SeasonList(player))!.Items;
-        Assert.Equal(2, seasons.Length);
-        Assert.Equal("75", seasons.Single(x => x.Id == season.Id).MyBalance.Owned);
-        Assert.Equal("0", seasons.Single(x => x.Id == other.Id).MyBalance.Owned);
-        Assert.Empty(seasons.Single(x => x.Id == season.Id).MyCapabilities);
+        var live = Assert.Single((await SeasonList(player))!.Items);
+        Assert.Equal(season.Id, live.Id);
+        Assert.Equal("75", live.MyBalance.Owned);
+        Assert.Empty(live.MyCapabilities);
         var member = await Member(admin, season, identity.Character.Id);
         Assert.Equal("active", member.Status); Assert.Equal("Keep my profile", member.Description);
         await SeasonList(player);
         await using var check = f.Services.CreateAsyncScope(); var database = check.ServiceProvider.GetRequiredService<AmorDbContext>();
         Assert.Equal(4, await database.Memberships.CountAsync(ct));
         Assert.Equal(75, (await database.Memberships.SingleAsync(x => x.CommunityId == season.Id && x.CharacterId == identity.Character.Id, ct)).Owned);
+        var privateDraft = await database.Memberships.SingleAsync(x => x.CommunityId == other.Id && x.CharacterId == identity.Character.Id, ct);
+        Assert.Equal("active", privateDraft.Status);
+        Assert.Equal(0, privateDraft.Owned);
     }
 
     [Fact]

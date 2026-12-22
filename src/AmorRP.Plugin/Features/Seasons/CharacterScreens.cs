@@ -47,6 +47,7 @@ public sealed partial class SeasonsPanel
         {
             DrawHealthBar(sheet);
             DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints);
+            DrawArmorBar(sheet.Protection);
         }
         else DrawRefreshState(combatRefresh, "Character");
 
@@ -58,6 +59,12 @@ public sealed partial class SeasonsPanel
             ImGui.TableNextColumn();
             DrawCombatRatings(combatSheet);
             ImGui.EndTable();
+        }
+        else
+        {
+            DrawSectionHeading("Equipped Gear");
+            if (combatSheet is { } gear) DrawEquippedGear(gear, showDropHint: false);
+            DrawCombatRatings(combatSheet);
         }
         DrawSectionHeading("Potions");
         if (combatSheet?.Potions is { Length: > 0 } slots) DrawReadyPotionSlots(slots, editLoadout: true);
@@ -105,7 +112,8 @@ public sealed partial class SeasonsPanel
         ImGui.TableSetupColumn("Equipment", ImGuiTableColumnFlags.WidthStretch, .4f);
         if (wide) ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch, .6f);
         ImGui.TableNextColumn();
-        var summaryHeight = frame * (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 25 ? 16.5f : 22f);
+        var summaryHeight = frame * (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 25 ? 17.5f : 23f);
+        if (combatSheet?.Protection != null) summaryHeight += frame;
         if (combatSheet?.Potions is { Length: > 5 }) summaryHeight += ImGui.GetFrameHeight() * 1.65f + ImGui.GetStyle().ItemSpacing.Y;
         BeginCharacterPanel("CharacterEquipment", summaryHeight);
         DrawCharacterSummary();

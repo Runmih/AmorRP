@@ -19,7 +19,7 @@ public sealed partial class SeasonsPanel
     private void DrawSeasonManagementSelection()
     {
         const string create = "Create season";
-        var canSelect = IsSeasonAdministrator && communities.Length > 0;
+        var canSelect = CanSelectSeason && communities.Length > 0;
         var style = ImGui.GetStyle();
         var buttonWidth = ImGui.CalcTextSize(create).X + style.FramePadding.X * 2 + style.ItemSpacing.X;
         ImGui.SetNextItemWidth(Math.Max(1, ImGui.GetContentRegionAvail().X - (CanCreateSeasons ? buttonWidth : 0)));
@@ -29,8 +29,10 @@ public sealed partial class SeasonsPanel
             var incoming = tradeInbox.Pending(DateTimeOffset.UtcNow).Select(x => x.CommunityId).ToHashSet();
             foreach (var entry in communities)
             {
+                if (!IsSeasonAdministrator && entry.SeasonState == "archived") continue;
                 var note = incoming.Contains(entry.Id) ? " • trade request" : announcementUnread.GetValueOrDefault(entry.Id) > 0 ? " • new announcements" : "";
-                if (ImGui.Selectable($"{entry.Name} · {entry.SeasonState}{note}###community{entry.Id}", selected == entry.Id)
+                var state = entry.SeasonState == "draft" ? "Private draft" : entry.SeasonState == "active" ? "Live" : "Archived";
+                if (ImGui.Selectable($"{entry.Name} · {state}{note}###community{entry.Id}", selected == entry.Id)
                     && community?.Id != entry.Id) SwitchCommunity(entry);
             }
             ImGui.EndCombo();

@@ -16,6 +16,7 @@ public sealed partial class SeasonsPanel
         "weapon" => FontAwesomeIcon.Khanda,
         "armor" => FontAwesomeIcon.Tshirt,
         "shield" => FontAwesomeIcon.ShieldAlt,
+        CraftingTypes.TempArmor => FontAwesomeIcon.LayerGroup,
         "book" or "tome" => FontAwesomeIcon.Book,
         "letter" => FontAwesomeIcon.Envelope,
         CraftingTypes.RewardSupply or CraftingTypes.OtherItem => FontAwesomeIcon.Box,

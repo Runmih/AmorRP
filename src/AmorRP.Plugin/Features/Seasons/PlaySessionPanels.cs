@@ -126,7 +126,10 @@ public sealed partial class SeasonsPanel
             var stats = figure.Enemy!;
             ImGui.PushID(figure.Id.ToString());
             BeginContentCard("SessionEnemy", stats.Name == figure.Label ? stats.Name : $"{stats.Name} · {figure.Label}");
-            DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement), stats.ArmorClass);
+            var pools = (figure.Effects ?? []).Where(effect => effect.ArmorPoints > 0 && effect.ExpiresAt > DateTimeOffset.UtcNow).ToArray();
+            var protection = pools.Length == 0 ? null : new ArmorProtection(0, 0,
+                pools.Sum(pool => pool.ArmorPoints!.Value), pools.Sum(pool => pool.Definition.Amount));
+            DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement, Protection: protection), stats.ArmorClass);
             DrawSessionTargetButton(new(null, figure.Id));
             if (host)
             {

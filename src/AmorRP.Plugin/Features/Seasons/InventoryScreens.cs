@@ -118,7 +118,12 @@ public sealed partial class SeasonsPanel
         if (definition != null && definition.Description.Length > 0) Wrapped(definition.Description);
         if (definition != null && canUse) DrawConsumptionDetails(definition);
         else if (definition is { AppliesWhileCarried: true, StatusEffect: { } effect }) DrawRecipeValue("Effect", effect.Name + " · " + StatusSummary(effect, whileCarried: true));
-        else if (definition?.Gear is { } gear) ImGui.TextUnformatted(GearLabel(gear));
+        else if (definition?.Gear is { } gear)
+        {
+            ImGui.TextUnformatted(GearLabel(gear));
+            if (item.ArmorPoints is { } points)
+                ImGui.TextUnformatted($"Current piece · {points} / {gear.Value} Armor HP");
+        }
         if (selectedItem.Letter != null && ImGui.SmallButton("Read in Writing Log")) OpenWritingLog(item);
         ImGui.PopID();
         return openDiscard;

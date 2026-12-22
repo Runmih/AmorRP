@@ -27,7 +27,7 @@ public sealed partial class SeasonsPanel
     private PrivatePermitPrice? privatePermitPrice;
     private Guid? privatePriceGroup;
     private bool CanNominatePermit => Owner || community?.MyCapabilities.Contains(ManagePermitListings) == true;
-    public bool CanOfferPrivatePermit => session != null && community != null && !SeasonReadOnly
+    public bool CanOfferPrivatePermit => session != null && community != null && !SeasonGameplayUnavailable
         && communityGroups.Any(CanBuyPermitForGroup);
 
     private string PermitsPath => $"api/v2/seasons/{community!.Id}/permits";

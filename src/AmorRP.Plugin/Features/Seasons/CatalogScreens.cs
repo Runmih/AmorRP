@@ -85,6 +85,13 @@ public sealed partial class SeasonsPanel
             recipeGear = new("melee", abilities[ability], 0, Math.Clamp(count, 1, 20), Math.Clamp(sides, 1, 200), twoHanded, weaponTypes[weaponType]);
             ImGui.TextDisabled(RecipeGearSummary(recipeGear));
         }
+        else if (type == CraftingTypes.TempArmor)
+        {
+            var value = recipeGear is { Form: CraftingTypes.TempArmor } layer ? layer.Value : 2;
+            FieldLabel("Armor HP per piece");
+            ImGui.InputInt("##TempArmorHp", ref value);
+            recipeGear = new(CraftingTypes.TempArmor, null, Math.Clamp(value, 1, ArmorProtection.MaximumLayer));
+        }
         else if (type == "shield")
         {
             recipeGear = new("shield", null, 2);
@@ -190,7 +197,7 @@ public sealed partial class SeasonsPanel
             ImGui.TextUnformatted(RecipeType == CraftingTypes.Tome ? "Writing points per tome" : $"{recipeDiscipline} points per unit");
             ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
             ImGui.InputInt("##RecipeCost", ref definitionCost);
-            if (CraftingTypes.Alchemy.Contains(RecipeType))
+            if (CraftingTypes.HasStackLimit(RecipeType))
             {
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted("Max stack size");
@@ -211,7 +218,7 @@ public sealed partial class SeasonsPanel
         {
             var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,
                 isGear || RecipeType == CraftingTypes.Tome ? null : recipeStatus, recipeGear,
-                MaxStackSize: CraftingTypes.Alchemy.Contains(RecipeType) ? recipeStackSize : null,
+                MaxStackSize: CraftingTypes.HasStackLimit(RecipeType) ? recipeStackSize : null,
                 TomeSkillId: RecipeType == CraftingTypes.Tome ? LessonSkill(recipeLesson) : null, Private: definitionPrivate,
                 TomeClassId: RecipeType == CraftingTypes.Tome ? recipeLesson?.ClassId : null,
                 TomeRecipeId: RecipeType == CraftingTypes.Tome ? recipeLesson?.RecipeId : null);

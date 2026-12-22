@@ -439,7 +439,11 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     {
         if (session == null || origin == null || WriteBlocked) return;
         var command = new CommandRequest(method, path, body == null ? null : JsonSerializer.Serialize(body, FoundationClient.Json), etag, Activity: activity);
-        if (!SeasonSelection.CanSubmit(community, command)) return;
+        if (!SeasonSelection.CanSubmit(community, command))
+        {
+            if (DraftPreview) actionResult = "Switch to the live season to use this action.";
+            return;
+        }
         requests.ChangeData();
         var pending = new PendingCommand { Origin = origin.AbsoluteUri, CharacterId = session.Character.Id, Key = Guid.CreateVersion7(), ProtectedRequest = PendingCommand.Protect(command) };
         configuration.PendingCommands.Add(pending); save(); ExecutePending(pending, signOut);

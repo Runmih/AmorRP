@@ -149,7 +149,7 @@ public sealed partial class SeasonsPanel
                 continue;
             }
             var button = CombatButtons.First(button => button.Id == id);
-            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
+            ImGui.BeginDisabled(WriteBlocked || SeasonGameplayUnavailable);
             if (CombatIcon(button.Icon, button.Label + " check", id, size))
                 Mutate("POST", CombatPath + "/checks", new CombatCheck(id, CombatDestination()));
             ImGui.EndDisabled();
@@ -160,7 +160,7 @@ public sealed partial class SeasonsPanel
     {
         var needsTarget = skill.Target == "selected";
         var sufficientAp = sheet.AbilityPoints >= skill.ApCost;
-        var allowed = sufficientAp && sheet.CanAttack && sheet.HitPoints > 0 && !WriteBlocked && !SeasonReadOnly;
+        var allowed = sufficientAp && sheet.CanAttack && sheet.HitPoints > 0 && !WriteBlocked && !SeasonGameplayUnavailable;
         var target = allowed && needsTarget ? ResolveActionsTarget(ReadActionsTarget()) : null;
         ImGui.BeginDisabled(!allowed || (needsTarget && target == null));
         var hint = !sufficientAp ? "\nNot enough AP." : needsTarget && target == null && allowed ? "\nSelect an active season player." : "";
@@ -174,7 +174,7 @@ public sealed partial class SeasonsPanel
     {
         var reason = !sheet.CanAttack ? "Attack permission is disabled."
             : sheet.HitPoints == 0 ? "You are downed."
-            : SeasonReadOnly ? "Attacks require an active season."
+            : SeasonGameplayUnavailable ? "Attacks require an active season."
             : WriteBlocked ? "Combat is temporarily unavailable."
             : null;
         Member? member = null;

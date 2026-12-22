@@ -15,6 +15,7 @@ public sealed partial class SeasonsPanel
     private string memberSearch = "", appliedMemberSearch = "";
     private Member[] memberSearchResults = [];
     private string? memberSearchCursor;
+    private bool grantDraftPreview;
     private readonly HashSet<string> blockedGameplayGrants = [];
     private Member? SelectedMember => members.Concat(memberSearchResults).FirstOrDefault(x => x.Character.Id == memberSelection);
     private void SelectMember(Member row)
@@ -36,6 +37,7 @@ public sealed partial class SeasonsPanel
         grantGameMaster = row.Capabilities.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission);
         grantPermitListings = row.Capabilities.Contains(ManagePermitListings);
         grantGroupCreation = row.Capabilities.Contains("groups.create"); grantGroupManagement = row.Capabilities.Contains("groups.manage");
+        grantDraftPreview = row.Capabilities.Contains(SeasonCapabilities.PreviewDraft);
         grantGeneralModeration = row.Capabilities.Contains("season.moderate"); grantAnnouncements = row.Capabilities.Contains("announcements.manage"); grantGameplayPermissions = row.Capabilities.Contains("members.gameplay.manage");
         grantCoins = row.Capabilities.Contains("currency.manage"); grantPotions = row.Capabilities.Contains("items.potion.create"); grantRemoval = row.Capabilities.Contains("inventory.remove"); tradingAllowed = !row.TradingRestricted; grantDefinitions = row.Capabilities.Contains("items.potion.define");
         reason = itemRemovalReason = delta = ""; removeItemsConfirmed = false;
@@ -100,7 +102,7 @@ public sealed partial class SeasonsPanel
             if (view != MemberView.Management)
             {
                 if (target.Description.Length > 0) Wrapped(target.Description);
-                if (!SeasonReadOnly && target.Status == "active" && target.Character.Id != session!.Character.Id && !target.TradingRestricted && !community!.MyTradingRestricted && ImGui.Button("Trade with this member"))
+                if (!SeasonGameplayUnavailable && target.Status == "active" && target.Character.Id != session!.Character.Id && !target.TradingRestricted && !community!.MyTradingRestricted && ImGui.Button("Trade with this member"))
                 { if (BeginTradeRequest()) SendTradeRequest(target); }
                 DrawMemberBadges(target.Character.Id);
                 DrawPersonalNote(target);
@@ -159,6 +161,7 @@ public sealed partial class SeasonsPanel
             || grantAnnouncements != caps.Contains("announcements.manage") || grantGameplayPermissions != caps.Contains("members.gameplay.manage")
             || grantPermitListings != caps.Contains(ManagePermitListings)
             || grantGameMaster != caps.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission)
+            || grantDraftPreview != caps.Contains(SeasonCapabilities.PreviewDraft)
             || grantGroupCreation != caps.Contains("groups.create") || grantGroupManagement != caps.Contains("groups.manage");
     }
     private void RequestMemberSelection(Guid characterId)
@@ -244,6 +247,11 @@ public sealed partial class SeasonsPanel
         if (IsSeasonAdministrator) ImGui.Separator();
         DrawPermissionConflict(target);
         ImGui.TextUnformatted("Moderation");
+        if (DraftPreview)
+        {
+            ImGui.Checkbox("Preview draft season", ref grantDraftPreview);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Allows this character to open this draft. Their other permissions control what they can edit.");
+        }
         ImGui.Checkbox("General Moderation", ref grantGeneralModeration);
         ImGui.Checkbox("Manage Gameplay Permissions", ref grantGameplayPermissions);
         ImGui.Checkbox("Create Announcements", ref grantAnnouncements);
@@ -265,6 +273,11 @@ public sealed partial class SeasonsPanel
         {
             // Do not silently save or discard an unfinished gameplay draft.
             var actions = target.Capabilities.Where(x => x is not ("currency.manage" or "inventory.remove" or "items.potion.define" or "season.moderate" or "announcements.manage" or "members.gameplay.manage" or "groups.create" or "groups.manage" or "items.cooking.define" or CraftingTypes.BlacksmithRecipePermission or ManagePermitListings or AmorRP.Contracts.Inventory.ItemReward.Permission)).ToList();
+            if (DraftPreview)
+            {
+                actions.Remove(SeasonCapabilities.PreviewDraft);
+                if (grantDraftPreview) actions.Add(SeasonCapabilities.PreviewDraft);
+            }
             if (grantGameMaster) actions.Add(AmorRP.Contracts.Inventory.ItemReward.Permission);
             if (grantPermitListings) actions.Add(ManagePermitListings);
             if (grantGroupCreation) actions.Add("groups.create");

@@ -35,6 +35,8 @@ public sealed partial class TradeService
             var holding = await db.Holdings.SingleOrDefaultAsync(x => x.CommunityId == row.CommunityId && x.Id == line.HoldingId && x.CharacterId == actor && x.Quantity > 0, ct);
             ApiFault.Require(holding != null, 404, "not_found", "An offered item is no longer owned in this season.");
             ApiFault.Require(line.Quantity <= holding!.Quantity - holding.Reserved, 409, "insufficient_available_quantity", "Insufficient unreserved item quantity.");
+            ApiFault.Require(!holding.ArmorPoints.HasValue || line.Quantity < holding.Quantity - holding.Reserved,
+                409, "worn_armor", "Only intact pieces of Temp Armor can be offered in a trade.");
             holding.Reserved += line.Quantity; holding.Version++;
             var snapshot = previous.SingleOrDefault(x => x.HoldingId == line.HoldingId);
             if (snapshot == null) { snapshot = new TradeLineRow { CommunityId = row.CommunityId, TradeId = row.Id, CharacterId = actor, HoldingId = holding.Id }; db.TradeLines.Add(snapshot); }

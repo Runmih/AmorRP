@@ -25,7 +25,7 @@ public sealed partial class SeasonsPanel
 
     private readonly BackgroundRefresh<Member?> contextCustomerRefresh = new(TimeSpan.FromMinutes(1));
     private ContextBillDraft? contextBill;
-    public bool CanOpenContextBilling => session != null && community != null && !SeasonReadOnly
+    public bool CanOpenContextBilling => session != null && community != null && !SeasonGameplayUnavailable
         && communityGroups.Any(group => CanGroupAction(group, GroupCapabilities.Billing));
 
     public bool OpenContextBilling(CharacterTarget target)
@@ -49,7 +49,7 @@ public sealed partial class SeasonsPanel
     public void DrawContextBilling()
     {
         if (contextBill is not { } draft || session is not { } actor || origin is not { } uri
-            || community is not { } season || draft.Season != season.Id || draft.Actor != actor.Character.Id || SeasonReadOnly)
+            || community is not { } season || draft.Season != season.Id || draft.Actor != actor.Character.Id || SeasonGameplayUnavailable)
         {
             Wrapped("Open Billing from a player’s context menu in the active season.");
             return;

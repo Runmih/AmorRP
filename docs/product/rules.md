@@ -17,8 +17,18 @@ old inactive/blocked membership rows without reviving old grants or resetting as
 Creating a draft requires global `seasons.create`. Privately configured Lodestone
 administrators receive it automatically and can grant/revoke it with a reason.
 Only administrators activate/archive seasons. One season is active. New seasons
-start fresh; existing assets remain in their original economy. Drafts and archives
-reject fresh gameplay mutations. Durable retries may recover their original receipt.
+can start empty or copy a live or archived season the creator owns. The copy takes
+a snapshot of the settings, World guide, groups and rosters, recipe and effect
+catalogs, classes, skills, and shop listings. The creator can include existing
+player items and group stock. Balances, debts, trades, session history, awarded
+badges, character progression, and direct season grants are scoped to the source.
+
+Drafts are visible to their owner, configured administrators, and characters
+with that draft's Preview draft season permission. The permission opens the draft.
+Each editing tool checks its existing authorization. Owners can prepare the
+season and grant or revoke preview access while the live season continues.
+Gameplay is available in the active season. Archives are read-only. Durable
+retries may recover their original receipt.
 
 Season ownership is scoped authority, not global creation permission. Ownership
 transfer is proposed by the owner and accepted by the recipient; it transfers
