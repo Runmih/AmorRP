@@ -1,6 +1,6 @@
 # Repository layout and navigation
 
-Paths are relative to the repository. Source version comes from Directory.Build.props;
+Paths are relative to the repository. Plugin and server versions come from Directory.Build.props;
 repo.json identifies the published package. [Architecture](architecture.md) explains
 state ownership, dependencies and transaction boundaries.
 

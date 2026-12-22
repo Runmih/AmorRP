@@ -88,7 +88,7 @@ ImGui window IDs during refactoring. Feature visibility is not server authorizat
 
 ## Build, protocol and verification
 
-Directory.Build.props is the release-version source. ApiProtocol owns the separate
+Directory.Build.props defines independent plugin and server versions. ApiProtocol owns the separate
 wire-support floor; ServiceCompatibility checks advertised versions and API. The
 server reports its built assembly version. Main-only publication uses exact Windows
 artifacts and immutable versioned packages after both source CI workflows pass.

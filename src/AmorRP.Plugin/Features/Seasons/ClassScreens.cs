@@ -229,12 +229,12 @@ public sealed partial class SeasonsPanel
         var assigned = c.SkillIds ?? [];
         DrawSectionHeading($"Skills & Spells ({assigned.Length}/{SeasonClass.MaximumSkills})");
         DrawRefreshState(skillLibraryRefresh, "Skills & Spells");
-        if (skillLibrary is not { } library) return c;
+        if (skillEditor.Saved is not { } library) return c;
         foreach (var id in assigned)
         {
             var skill = library.Skills.FirstOrDefault(item => item.Id == id);
             ImGui.PushID(id.ToString());
-            UiIcons.Draw(SkillIcon(skill?.Icon ?? "spark"));
+            UiIcons.Draw(SkillIcons.Resolve(skill?.Icon ?? SkillIconIds.Spark));
             ImGui.SameLine();
             Wrapped(skill?.Name ?? "Saved ability");
             ImGui.SameLine();

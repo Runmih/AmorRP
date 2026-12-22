@@ -9,22 +9,6 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private sealed class FolderList(string key, string root)
-    {
-        public string Key { get; } = key;
-        public string Root { get; } = root;
-        public string PayloadType { get; } = "AmorRP_Editor_" + key;
-        public BackgroundRefresh<EditorFolders> Refresh { get; } = new(TimeSpan.FromSeconds(15));
-        public EditorFolders? Data;
-        public HashSet<Guid> Expanded { get; } = [];
-        public Guid? SelectedEntry;
-        public string? SelectedEntryName;
-        public EditorFolderEdit? Draft;
-        public string Name = "";
-        public Guid? Destination;
-
-    }
-
     private readonly record struct FolderDrag(Guid SeasonId, int Version, Guid Id, bool Folder);
     private readonly Dictionary<string, FolderList> editorFolders = new(StringComparer.Ordinal);
     private Guid? renameEditorEntry;
@@ -43,7 +27,7 @@ public sealed partial class SeasonsPanel
     {
         if (!editorFolders.TryGetValue(list, out var state)) editorFolders.Add(list, state = new(list, root));
         var now = DateTimeOffset.UtcNow;
-        if (state.Refresh.TryCollect(now, dataGeneration, out var result)) SetFolderData(state, result);
+        if (state.Refresh.TryCollect(now, dataGeneration, out var result)) state.Apply(result);
         if (community != null && session is { } actor && origin is { } uri)
         {
             var path = FolderPath(list);
@@ -244,23 +228,14 @@ public sealed partial class SeasonsPanel
         var active = ImGui.GetDragDropPayload();
         if (active.IsNull || !active.IsDataType(state.PayloadType) || active.DataSize != sizeof(FolderDrag)) return;
         var drag = *(FolderDrag*)active.Data;
-        if (drag.SeasonId != community?.Id || drag.Version != data.Version || !CanMoveFolderEntry(data, drag.Id, drag.Folder, destination)
+        if (drag.SeasonId != community?.Id || drag.Version != data.Version ||
+            FolderMove.Create(data, drag.Id, drag.Folder, destination) is not { } edit
             || !ImGui.BeginDragDropTarget()) return;
         var payload = ImGui.AcceptDragDropPayload(state.PayloadType);
         if (!payload.IsNull && payload.IsDelivery())
-            ChangeFolder(state, FolderMove(data, drag.Id, drag.Folder, destination));
+            ChangeFolder(state, edit);
         ImGui.EndDragDropTarget();
     }
-
-    private static bool CanMoveFolderEntry(EditorFolders data, Guid item, bool folder, Guid? parent)
-    {
-        if (!folder) return data.Placements.GetValueOrDefault(item) != (parent ?? Guid.Empty);
-        var source = Array.Find(data.Folders, entry => entry.Id == item);
-        return source != null && source.ParentId != parent && data.CanNest(item, parent);
-    }
-
-    private static EditorFolderEdit FolderMove(EditorFolders data, Guid item, bool folder, Guid? parent) =>
-        folder ? new(data.Version, "move-folder", item, ParentId: parent) : new(data.Version, "move", parent, ItemId: item);
 
     private static void BeginFolderNameEdit(FolderList state, EditorFolders data, EditorFolder? folder, Guid? parent)
     {
@@ -274,7 +249,7 @@ public sealed partial class SeasonsPanel
     {
         var parent = folder ? Array.Find(data.Folders, entry => entry.Id == item)?.ParentId
             : data.Placements.TryGetValue(item, out var assigned) ? assigned : (Guid?)null;
-        state.Draft = FolderMove(data, item, folder, parent);
+        state.Draft = FolderMove.Draft(data, item, folder, parent);
         state.Destination = parent;
     }
 
@@ -302,8 +277,9 @@ public sealed partial class SeasonsPanel
                 }
                 ImGui.EndCombo();
             }
-            valid = CanMoveFolderEntry(data, item, folder, state.Destination);
-            edit = FolderMove(data, item, folder, state.Destination);
+            var move = FolderMove.Create(data, item, folder, state.Destination);
+            valid = move != null;
+            edit = move ?? edit;
             action = "Move";
         }
         else
@@ -334,7 +310,8 @@ public sealed partial class SeasonsPanel
         var list = request.Path[(request.Path.LastIndexOf('/') + 1)..];
         if (!editorFolders.TryGetValue(list, out var state)) return;
         var result = ReadCommand<EditorFolders>(response.Json);
-        SetFolderData(state, result);
+        state.Refresh.Invalidate();
+        if (!state.Apply(result)) return;
         var edit = System.Text.Json.JsonSerializer.Deserialize<EditorFolderEdit>(request.Json!, FoundationClient.Json);
         var folder = edit?.Action is "create" or "move-folder" ? edit.ParentId : edit?.Action == "move" ? edit.FolderId : null;
         for (var index = 0; index < result.Folders.Length && folder is { } id; index++)
@@ -342,15 +319,6 @@ public sealed partial class SeasonsPanel
             state.Expanded.Add(id);
             folder = Array.Find(result.Folders, row => row.Id == id)?.ParentId;
         }
-        state.Refresh.Invalidate();
-    }
-
-    private static void SetFolderData(FolderList state, EditorFolders result)
-    {
-        if (state.Data?.Version > result.Version) return;
-        if (state.Data == null)
-            state.Expanded.UnionWith(result.Folders.Where(folder => folder.ParentId == null).Select(folder => folder.Id));
-        state.Data = result;
     }
 
     private static Guid? ParentOfSelectedEntry(FolderList state) =>

@@ -54,7 +54,7 @@ rules; Contracts owns transport and protocol constants. Shared media storage doe
 not own feature authorization. Avoid generic engines or new layers without a real
 repeated use. Remove an obsolete adapter rather than stacking another translation.
 
-Directory.Build.props owns the release version. ApiProtocol owns the independently
+Directory.Build.props owns independent PluginVersion and ServerVersion values. ApiProtocol owns the independently
 versioned wire-support floor. Never edit dependency locks by hand. Change a pin,
 restore affected projects, then verify locked-mode restore. Schema changes need an
 explicit migration and model parity; source-only cleanup does not need one.

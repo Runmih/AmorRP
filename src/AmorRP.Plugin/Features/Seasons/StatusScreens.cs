@@ -2,6 +2,7 @@ using AmorRP.Contracts.Common;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Contracts.History;
 using AmorRP.Plugin.Services.Identity;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -13,7 +14,11 @@ public sealed partial class SeasonsPanel
         Wrapped(loginFeedback);
         if (loginDiagnostic.Length == 0) return;
         if (ImGui.SmallButton("Login details")) ImGui.OpenPopup("LoginDetails");
-        if (ImGui.BeginPopup("LoginDetails")) { Wrapped(loginDiagnostic); ImGui.EndPopup(); }
+        if (UiPanels.BeginDismissiblePopup("LoginDetails", 25, 22))
+        {
+            Wrapped(loginDiagnostic);
+            ImGui.EndPopup();
+        }
     }
     private string connectionError = "", connectionDiagnostic = "";
     private void DrawSeasonManagementSelection()

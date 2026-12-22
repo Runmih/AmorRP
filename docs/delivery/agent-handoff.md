@@ -10,7 +10,7 @@ active, other economies stay separate and read-only. `seasons.create` is global 
 is automatic only for the privately configured Lodestone administrator. Hide
 unauthorized controls and enforce server-side authorization.
 
-Current source version is inherited from Directory.Build.props. ApiProtocol holds
+Plugin and server release versions are defined separately in Directory.Build.props. ApiProtocol holds
 the protocol/minimum version boundary. repo.json and packages/*.json record the
 published exact Windows package and source commit. Do not infer deployed home-server
 version from source or change the private host while doing local maintenance.

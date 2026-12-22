@@ -4,6 +4,7 @@ using AmorRP.Contracts.Seasons;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 using GroupProfile = AmorRP.Contracts.Groups.Group;
 
@@ -210,9 +211,9 @@ public sealed partial class SeasonsPanel
         if (refresh.Error != null)
         {
             Wrapped(label + " could not refresh. " + (refresh.HasLoaded ? "Showing the last update." : "Retrying shortly."));
-            if (ImGui.SmallButton("Details##" + label)) ImGui.OpenPopup("RefreshDetails##" + label);
-            ImGui.SetNextWindowSize(new(ImGui.GetFontSize() * 25, 0), ImGuiCond.Appearing);
-            if (ImGui.BeginPopup("RefreshDetails##" + label))
+            var popupId = "RefreshDetails##" + label;
+            if (ImGui.SmallButton("Details##" + label)) ImGui.OpenPopup(popupId);
+            if (UiPanels.BeginDismissiblePopup(popupId, 25, 22))
             {
                 Wrapped(UserFeedback.Details(refresh.Error));
                 ImGui.EndPopup();

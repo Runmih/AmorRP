@@ -1,9 +1,10 @@
 # Versions and release boundaries
 
-Source package/assembly version lives once in
-[Directory.Build.props](../../Directory.Build.props) and is inherited by all projects.
-The package validator and home updater read that same value. Do not hardcode a
-second server version in capabilities or an obsolete milestone label in build tools.
+[Directory.Build.props](../../Directory.Build.props) defines independent release numbers.
+Bump `PluginVersion` for a new Dalamud package and `ServerVersion` for a server release.
+The package validator reads the plugin number. Home image tools read the server
+number. The default `Version` applies to shared libraries and tests and can stay
+unchanged for maintenance releases. Capabilities report the server assembly version.
 
 ApiProtocol defines application API v2 and the minimum supported server and plugin
 versions. The group dashboard requires a server with member removal and the

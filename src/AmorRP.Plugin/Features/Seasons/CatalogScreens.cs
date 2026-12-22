@@ -241,7 +241,7 @@ public sealed partial class SeasonsPanel
         ReadSkillLibrary();
         FieldLabel("Teaches");
         if (!ImGui.BeginCombo("##TomeLesson", recipeLesson?.Name.Replace("##", "# #") ?? "Choose a lesson")) return;
-        foreach (var skill in skillLibrary?.Skills ?? [])
+        foreach (var skill in skillEditor.Saved?.Skills ?? [])
             if (ImGui.Selectable(SkillLabel(skill) + "###TomeLesson" + skill.Id, recipeLesson?.SkillId == skill.Id))
                 recipeLesson = new(skill.Id, skill.Name);
         foreach (var entry in (classState?.Policy.Classes ?? []).Where(entry => entry.Visibility == "private"))

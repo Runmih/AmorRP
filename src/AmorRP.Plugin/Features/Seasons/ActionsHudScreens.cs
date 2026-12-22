@@ -164,7 +164,7 @@ public sealed partial class SeasonsPanel
         var target = allowed && needsTarget ? ResolveActionsTarget(ReadActionsTarget()) : null;
         ImGui.BeginDisabled(!allowed || (needsTarget && target == null));
         var hint = !sufficientAp ? "\nNot enough AP." : needsTarget && target == null && allowed ? "\nSelect an active season player." : "";
-        if (CombatIcon(SkillIcon(skill.Icon), skill.Name + $" · {skill.ApCost} AP" + hint, skill.Id.ToString("N"), size))
+        if (CombatIcon(SkillIcons.Resolve(skill.Icon), skill.Name + $" · {skill.ApCost} AP" + hint, skill.Id.ToString("N"), size))
             Mutate("POST", CombatPath + "/skill-uses", new SkillUse(skill.Id, sheet.SkillLibraryVersion, target?.Character.Id, CombatDestination()),
                 activity: $"Use {skill.Name} on {target?.Character.DisplayName ?? session?.Character.DisplayName ?? "yourself"}");
         ImGui.EndDisabled();

@@ -18,7 +18,7 @@
 
 # Maintenance boundaries
 
-- Directory.Build.props owns the release version; ApiProtocol owns the wire-support floor.
+- Directory.Build.props owns independent PluginVersion and ServerVersion values; ApiProtocol owns the wire-support floor.
 - Keep one current documentation set and milestone plan. Condense superseded detail
   into history instead of appending conflicting instructions to current guides.
 - Preserve saved JSON keys, DPAPI purposes, ImGui IDs and applied migrations during

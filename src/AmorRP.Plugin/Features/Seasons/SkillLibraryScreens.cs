@@ -10,37 +10,20 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<SkillLibrary> skillLibraryRefresh = new(TimeSpan.FromSeconds(20));
-    private SkillLibrary? skillLibrary;
-    private CombatSkill[]? skillDraft;
-    private Guid? editingSkill;
+    private readonly SkillLibraryDraft skillEditor = new();
     private static readonly string[] SkillAbilities = CombatRules.Abilities.ToArray();
-    private static readonly string[] SkillIcons = ["strike", "magic", "heal", "shield", "spark"];
-    private static readonly string[] SkillIconNames = ["Strike", "Magic", "Healing", "Shield", "Spark"];
     private static readonly string[] EffectAbilities = ["None", .. SkillAbilities];
-    private static FontAwesomeIcon SkillIcon(string icon) => icon switch
-    {
-        "strike" => FontAwesomeIcon.Khanda,
-        "magic" => FontAwesomeIcon.WandSparkles,
-        "heal" => FontAwesomeIcon.Heartbeat,
-        "shield" => FontAwesomeIcon.ShieldAlt,
-        _ => FontAwesomeIcon.Star
-    };
-
     private string SkillLibraryPath => CombatPath + "/skills";
 
     private void ResetSkillLibrary()
     {
         skillLibraryRefresh.Reset();
-        skillLibrary = null;
-        skillDraft = null;
-        editingSkill = null;
+        skillEditor.Adopt(null);
     }
 
     private void AcceptSkillLibrary(SkillLibrary updated)
     {
-        skillLibrary = updated;
-        skillDraft = updated.Skills;
-        if (!updated.Skills.Any(skill => skill.Id == editingSkill)) editingSkill = null;
+        skillEditor.Adopt(updated);
         skillLibraryRefresh.Invalidate();
         combatRefresh.Invalidate();
         playSessionRefresh.Invalidate();
@@ -50,12 +33,8 @@ public sealed partial class SeasonsPanel
     private void ReadSkillLibrary()
     {
         var now = DateTimeOffset.UtcNow;
-        if (skillLibraryRefresh.TryCollect(now, dataGeneration, out var result) && result.Version != skillLibrary?.Version)
-        {
-            skillLibrary = result;
-            skillDraft = result.Skills;
-            if (!result.Skills.Any(skill => skill.Id == editingSkill)) editingSkill = null;
-        }
+        if (skillLibraryRefresh.TryCollect(now, dataGeneration, out var result))
+            skillEditor.Refresh(result);
 
         if (origin is not { } uri || session is not { } actor) return;
         var path = SkillLibraryPath;
@@ -67,23 +46,17 @@ public sealed partial class SeasonsPanel
     {
         ReadSkillLibrary();
         DrawRefreshState(skillLibraryRefresh, "Skills & Spells");
-        if (skillLibrary is not { } saved || skillDraft is not { } draft) return;
+        if (skillEditor.Saved is not { } saved) return;
 
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        ImGui.BeginDisabled(draft.Length >= 64);
-        if (ImGui.Button("Add ability"))
-        {
-            var skill = new CombatSkill(Guid.NewGuid(), "New ability", "", "skill", "strike", "selected",
-                "attack", "STR", 12, [new("damage", 1, 6, "STR")]);
-            draft = [.. draft, skill];
-            editingSkill = skill.Id;
-        }
+        ImGui.BeginDisabled(skillEditor.Skills.Count >= SkillLibraryRules.MaximumSkills);
+        if (ImGui.Button("Add ability")) skillEditor.Add();
         ImGui.EndDisabled();
         ImGui.SameLine();
-        ImGui.BeginDisabled(draft.SequenceEqual(saved.Skills) || draft.Any(skill =>
-            PlainText.Error(skill.Name, 80) != null || PlainText.Error(skill.Description, 300, multiline: true, required: false) != null ||
+        ImGui.BeginDisabled(!skillEditor.IsDirty || skillEditor.Skills.Any(skill =>
+            PlainText.Error(skill.Name, SkillLibraryRules.MaximumNameLength) != null || PlainText.Error(skill.Description, SkillLibraryRules.MaximumDescriptionLength, multiline: true, required: false) != null ||
             skill.Effects.Length == 0 || skill.Effects.Any(effect => (skill.AlwaysActive || effect.Kind == "status") && effect.Status == null)));
-        if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, new SkillLibrary(saved.Version, draft));
+        if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, skillEditor.ForSave());
         ImGui.EndDisabled();
 
         ImGui.EndDisabled();
@@ -96,12 +69,12 @@ public sealed partial class SeasonsPanel
                 ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
                 ListActionsColumn();
                 ImGui.TableHeadersRow();
-                DrawEditorFolderRows(folders, draft.OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
+                DrawEditorFolderRows(folders, skillEditor.Skills.OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
                 {
                     ImGui.PushID(skill.Id.ToString());
                     if (SelectEditorTreeEntry(folders, branch, skill.Id, SkillLabel(skill) + "###Skill_" + skill.Id,
-                        editingSkill == skill.Id, saved: saved.Skills.Any(row => row.Id == skill.Id)))
-                        editingSkill = skill.Id;
+                        skillEditor.SelectedId == skill.Id, saved: saved.Skills.Any(row => row.Id == skill.Id)))
+                        skillEditor.Select(skill.Id);
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted(skill.AlwaysActive ? "Passive spell" : skill.Kind == "spell" ? "Spell" : "Skill");
@@ -110,10 +83,7 @@ public sealed partial class SeasonsPanel
                     ImGui.BeginDisabled(inUse);
                     if (RowAction(FontAwesomeIcon.Trash, "Delete ability", destructive: true,
                         tooltip: inUse ? "Remove this ability from its classes first" : null))
-                    {
-                        draft = draft.Where(row => row.Id != skill.Id).ToArray();
-                        if (editingSkill == skill.Id) editingSkill = null;
-                    }
+                        skillEditor.Delete(skill.Id);
                     ImGui.EndDisabled();
                     ImGui.PopID();
                 });
@@ -122,20 +92,11 @@ public sealed partial class SeasonsPanel
             EndEditorFolderTree(folders);
             NextModeratorEditorColumn();
             ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-            var index = Array.FindIndex(draft, skill => skill.Id == editingSkill);
-            if (index >= 0)
-            {
-                var edited = DrawSkillFields(draft[index]);
-                if (edited != draft[index])
-                {
-                    draft = draft.ToArray();
-                    draft[index] = edited;
-                }
-            }
+            if (skillEditor.Selected is { } selected)
+                skillEditor.EditSelected(DrawSkillFields(selected));
             ImGui.EndDisabled();
             EndModeratorEditor();
         }
-        skillDraft = draft;
     }
 
     private static string SkillLabel(CombatSkill skill) => skill.Name.Replace("##", "# #");
@@ -158,9 +119,9 @@ public sealed partial class SeasonsPanel
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-1);
         FocusTreeEntryName(skill.Id);
-        ImGui.InputTextWithHint("##AbilityName", "Name", ref name, 321);
+        ImGui.InputTextWithHint("##AbilityName", "Name", ref name, SkillLibraryRules.MaximumNameLength * 4 + 1);
         FieldLabel("Description");
-        ImGui.InputTextMultiline("##AbilityDescription", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
+        ImGui.InputTextMultiline("##AbilityDescription", ref description, SkillLibraryRules.MaximumDescriptionLength * 4 + 1, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
         ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
         if (kind == 1) ImGui.Checkbox("Always active", ref alwaysActive);
         else alwaysActive = false;
@@ -256,15 +217,15 @@ public sealed partial class SeasonsPanel
 
     private string DrawSkillIconPicker(string selected)
     {
-        if (RowAction(SkillIcon(selected), "Ability icon", active: true, tooltip: "Choose an ability icon"))
+        if (RowAction(SkillIcons.Resolve(selected), "Ability icon", active: true, tooltip: "Choose an ability icon"))
             ImGui.OpenPopup("AbilityIcons");
         if (!ImGui.BeginPopup("AbilityIcons")) return selected;
-        for (var i = 0; i < SkillIcons.Length; i++)
+        for (var i = 0; i < SkillIconChoices.All.Length; i++)
         {
             if (i > 0) ImGui.SameLine();
-            var icon = SkillIcons[i];
-            if (!RowAction(SkillIcon(icon), SkillIconNames[i], active: selected == icon)) continue;
-            selected = icon;
+            var choice = SkillIconChoices.All[i];
+            if (!RowAction(SkillIcons.Resolve(choice.Id), choice.Label, active: selected == choice.Id)) continue;
+            selected = choice.Id;
             ImGui.CloseCurrentPopup();
         }
         ImGui.EndPopup();
