@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Contracts.Inventory;
+using AmorRP.Core.Items;
 using AmorRP.Server.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,29 @@ namespace AmorRP.Server.IntegrationTests;
 // Reuses the real PostgreSQL + DI-only provider fixture and stable character login.
 public sealed partial class FoundationTests
 {
+    [Fact]
+    public async Task Fresh_season_assigns_each_default_item_type_to_exactly_one_active_category()
+    {
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "320");
+        var season = await Create(owner);
+        var page = await owner.GetFromJsonAsync<CategoryPage>(
+            $"/api/v2/seasons/{season.Id}/categories", TestContext.Current.CancellationToken);
+        Assert.NotNull(page);
+        var active = page.Items.Where(category => !category.Retired).ToArray();
+
+        // Legacy gathering supplies get their categories on demand.
+        var expected = CraftingTypes.All.Where(type =>
+            type is not (CraftingTypes.AlchemySupplies or CraftingTypes.CookingSupplies));
+        var actual = active.SelectMany(category => category.AllowedTypeIds);
+        Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+
+        var tempArmor = Assert.Single(active, category => category.AllowedTypeIds.Contains(CraftingTypes.TempArmor));
+        Assert.DoesNotContain("armor", tempArmor.AllowedTypeIds);
+    }
+
     private async Task<Definition> Recipe(HttpClient c, Season g, int cost = 3, string message = "drinks a healing potion.")
     {
         var cats = (await c.GetFromJsonAsync<CategoryPage>($"/api/v2/seasons/{g.Id}/categories", TestContext.Current.CancellationToken))!.Items;

@@ -16,6 +16,35 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Skill_library_accepts_64_abilities_and_rejects_overflow_and_unknown_icons()
+    {
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "21920");
+        var season = await Create(owner);
+        var path = $"/api/v2/seasons/{season.Id}/combat/skills";
+        string[] icons = ["strike", "magic", "heal", "shield", "spark"];
+        CombatSkill Ability(int i) => new(Guid.NewGuid(), $"Ability {i}".PadRight(80, 'x'), new string('a', 300),
+            "skill", icons[i % icons.Length], "selected", "attack", "STR", 12, [new("damage", 1, 6, "STR")]);
+        var skills = Enumerable.Range(0, 64).Select(Ability).ToArray();
+        var saved = await Command<SkillLibrary>(owner, HttpMethod.Put, path, new SkillLibrary(1, skills));
+        Assert.Equal(64, saved.Skills.Length);
+
+        async Task Reject(CombatSkill[] invalid)
+        {
+            using var request = Request(HttpMethod.Put, path, new SkillLibrary(saved.Version, invalid));
+            using var response = await owner.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        }
+
+        await Reject([.. skills, Ability(64)]);
+        await Reject([skills[0] with { Icon = "unknown" }]);
+        await Reject([skills[0] with { Name = new string('x', 81) }]);
+        await Reject([skills[0] with { Description = new string('x', 301) }]);
+    }
+
+    [Fact]
     public async Task Status_skills_apply_on_success_and_only_the_strongest_bonus_and_penalty_count()
     {
         var ct = TestContext.Current.CancellationToken;

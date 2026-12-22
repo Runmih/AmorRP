@@ -40,7 +40,7 @@ public sealed partial class CombatService
             SeasonAccess.Owner(season, member.CharacterId);
             ApiFault.Require(body.Version == season.SkillLibraryVersion, 409, "skill_library_changed", "Reload the skill library.");
             var ids = new HashSet<Guid>();
-            ApiFault.Require(body.Skills is { Length: <= 64 } && body.Skills.All(skill =>
+            ApiFault.Require(body.Skills is { Length: <= SkillLibraryRules.MaximumSkills } && body.Skills.All(skill =>
                 ValidSkill(skill) && ids.Add(skill.Id)), 422, "invalid_skill", "Choose valid names, targets, rolls, and dice for each ability.");
             ApiFault.Require(SeasonClassService.Classes(season).SelectMany(c => c.SkillIds ?? []).All(ids.Contains),
                 409, "skill_in_use", "Remove the ability from its classes before deleting it.");
@@ -74,9 +74,9 @@ public sealed partial class CombatService
         }, ct);
 
     private static bool ValidSkill(CombatSkill? skill) => skill != null && skill.Id != Guid.Empty
-        && PlainText.Error(skill.Name, 80) == null && PlainText.Error(skill.Description, 300, multiline: true, required: false) == null
+        && PlainText.Error(skill.Name, SkillLibraryRules.MaximumNameLength) == null && PlainText.Error(skill.Description, SkillLibraryRules.MaximumDescriptionLength, multiline: true, required: false) == null
         && skill.Kind is "skill" or "spell"
-        && skill.Icon is "strike" or "magic" or "heal" or "shield" or "spark"
+        && SkillIconIds.All.Contains(skill.Icon)
         && skill.Target is "self" or "selected"
         && skill.Resolution is "automatic" or "attack" or "save"
         && CombatRules.Abilities.Contains(skill.RollAbility)
