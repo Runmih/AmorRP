@@ -23,7 +23,7 @@ internal sealed class HubWindow : Window
     private readonly Func<bool> loaded, canCreateRecipes;
 
     public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
-        : base("###AmorRPSeasonWorkspace", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+        : base("Amor RP - Main###AmorRPSeasonWorkspace", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.configuration = configuration;
         this.draw = draw;

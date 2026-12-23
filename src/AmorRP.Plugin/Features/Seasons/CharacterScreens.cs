@@ -36,9 +36,11 @@ public sealed partial class SeasonsPanel
         if (ImGui.BeginTable("ProfileAndConnections", pair ? 2 : 1))
         {
             ImGui.TableNextColumn();
-            DrawCharacterDescription();
+            var minimum = ImGui.GetFrameHeightWithSpacing() * 5;
+            var rowHeight = pair ? Math.Max(minimum, Math.Max(profileHeight, connectionsHeight)) : minimum;
+            UiPanels.MeasuredSurface("Profile", ref profileHeight, rowHeight, DrawCharacterDescription);
             ImGui.TableNextColumn();
-            DrawDiscordPlayer();
+            UiPanels.MeasuredSurface("Connections", ref connectionsHeight, rowHeight, DrawDiscordPlayer);
             ImGui.EndTable();
         }
     }
@@ -129,8 +131,7 @@ public sealed partial class SeasonsPanel
         DrawCharacterEquipment();
         EndCharacterPanel();
         ImGui.TableNextColumn();
-        DrawCharacterResources();
-        DrawCharacterClasses();
+        UiPanels.MeasuredSurface("ResourcesAndClasses", ref resourcesHeight, statsHeight, DrawResourcesAndClasses);
         ImGui.EndTable();
     }
 
@@ -147,6 +148,15 @@ public sealed partial class SeasonsPanel
         UiIcons.Draw(FontAwesomeIcon.Coins);
         ImGui.SameLine();
         ImGui.TextColored(InventoryGold, balance[0]);
+    }
+
+    private float profileHeight, connectionsHeight, resourcesHeight;
+
+    private void DrawResourcesAndClasses()
+    {
+        DrawCharacterResources();
+        ImGui.Spacing();
+        DrawCharacterClasses();
     }
 
     private void DrawCharacterResources()
@@ -180,18 +190,19 @@ public sealed partial class SeasonsPanel
         ImGui.TextDisabled(resetLabel);
         if (ImGui.IsItemHovered()) UiTooltip.Show($"Next reset · {reset:g} (local time)");
         ImGui.Separator();
-        var columns = Math.Clamp((int)(ImGui.GetContentRegionAvail().X / (ImGui.GetFontSize() * 8.2f)), 1, Math.Min(5, resources.Length));
-        var height = ImGui.GetFrameHeightWithSpacing() * 2.9f;
+        var meterWidth = resources.Max(r => Math.Max(ImGui.CalcTextSize(r.Label).X,
+            ImGui.CalcTextSize($"{r.Quota.Remaining:N0} / {r.Quota.Limit:N0}").X + 2 * ImGui.GetStyle().FramePadding.X));
+        var columns = Math.Clamp((int)(ImGui.GetContentRegionAvail().X / (meterWidth + 2 * ImGui.GetStyle().CellPadding.X + 2)), 1, Math.Min(5, resources.Length));
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
         if (ImGui.BeginTable("CharacterResources", columns, ImGuiTableFlags.SizingStretchSame))
         {
             foreach (var resource in resources)
             {
                 ImGui.TableNextColumn();
-                BeginCharacterPanel(resource.Quota.Kind, height);
+                ImGui.PushID(resource.Quota.Kind);
                 ImGui.TextUnformatted(resource.Label);
                 DrawPointMeter(resource.Quota, -1, 0, $"{resource.Quota.Remaining:N0} / {resource.Quota.Limit:N0}");
-                EndCharacterPanel();
+                ImGui.PopID();
             }
             ImGui.EndTable();
         }

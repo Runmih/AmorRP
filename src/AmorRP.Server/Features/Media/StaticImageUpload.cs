@@ -33,7 +33,7 @@ internal static class StaticImageUpload
         }
         return false;
     }
-    public static async Task<Image> ReadAsync(HttpContext h, int byteLimit, int sourceDimension, int outputDimension, int outputBytes, CancellationToken ct)
+    public static async Task<Image> ReadAsync(HttpContext h, int byteLimit, int sourceDimension, int outputDimension, int outputBytes, CancellationToken ct, bool webp = false)
     {
         var feature = h.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (feature is { IsReadOnly: false }) feature.MaxRequestBodySize = byteLimit + 8192;
@@ -44,10 +44,10 @@ internal static class StaticImageUpload
         ApiFault.Require(form.Files.Count == 1 && form.Files[0].Name == "file" && form.Count == 0, 422, "invalid_image", "Upload one image file.");
         var file = form.Files[0]; ApiFault.Require(file.Length > 0 && file.Length <= byteLimit, 413, "image_too_large", "Image exceeds the encoded-file limit.");
         using var memory = new MemoryStream(); await file.CopyToAsync(memory, ct); var input = memory.ToArray();
-        return Normalize(input, sourceDimension, outputDimension, outputBytes);
+        return Normalize(input, sourceDimension, outputDimension, outputBytes, webp);
     }
 
-    internal static Image Normalize(byte[] input, int sourceDimension, int outputDimension, int outputBytes)
+    internal static Image Normalize(byte[] input, int sourceDimension, int outputDimension, int outputBytes, bool webp = false)
     {
         using var data = SKData.CreateCopy(input); using var codec = SKCodec.Create(data);
         ApiFault.Require(codec != null && codec.EncodedFormat is SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp, 415, "unsupported_media_type", "Use a static PNG, JPG or WebP image.");
@@ -61,7 +61,7 @@ internal static class StaticImageUpload
         using var resized = new SKBitmap(new SKImageInfo(outWidth, outHeight, SKColorType.Rgba8888, SKAlphaType.Premul));
         using (var canvas = new SKCanvas(resized))
         { canvas.Clear(SKColors.Transparent); canvas.DrawBitmap(bitmap, new SKRect(0, 0, outWidth, outHeight), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None)); }
-        using var normalized = resized.Encode(SKEncodedImageFormat.Png, 100); var png = normalized.ToArray();
+        using var normalized = webp ? resized.Encode(SKEncodedImageFormat.Webp, 88) : resized.Encode(SKEncodedImageFormat.Png, 100); var png = normalized.ToArray();
         ApiFault.Require(png.Length <= outputBytes, 422, "invalid_image", "Normalized image exceeds storage bounds.");
         return new(input, png, outWidth, outHeight);
     }

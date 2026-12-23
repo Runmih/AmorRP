@@ -17,7 +17,7 @@ public sealed class MainWindow : Window, IDisposable
     private readonly AmorRP.Plugin.Features.Seasons.SeasonsPanel communities;
 
     public MainWindow(IPlayerState playerState, IPartyList party, Configuration configuration, Action save, ITextureProvider textures, IFontAtlas atlas, ITargetManager targets)
-        : base("###AmorRPMain")
+        : base("Amor RP - Settings###AmorRPMain")
     {
         communities = new(playerState, configuration, save, party, textures, atlas, targets);
         Size = new Vector2(660, 500);

@@ -1,6 +1,7 @@
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -33,7 +34,15 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterDescription()
     {
-        DrawSectionHeading("Character profile");
+        if (!editingProfile && !SeasonGameplayUnavailable && characterDescriptionProfile is { } profile)
+        {
+            if (UiPanels.HeadingButton("Character profile", "Edit profile", "EditProfile"))
+            {
+                ResetMemberDescription(profile);
+                editingProfile = true;
+            }
+        }
+        else DrawSectionHeading("Character profile");
         if (session is not { } actor || community is not { } season || origin is not { } uri) return;
 
         var now = DateTimeOffset.UtcNow;
@@ -45,15 +54,10 @@ public sealed partial class SeasonsPanel
 
         DrawRefreshState(characterDescriptionRefresh, "Character description");
         if (characterDescriptionProfile is not { } member) return;
-        if (SeasonGameplayUnavailable)
+        if (SeasonGameplayUnavailable || !editingProfile)
         {
             if (member.Description.Length > 0) Wrapped(member.Description);
-            return;
-        }
-        if (!editingProfile)
-        {
-            if (member.Description.Length > 0) Wrapped(member.Description);
-            if (ImGui.Button("Edit profile")) { ResetMemberDescription(member); editingProfile = true; }
+            else ImGui.TextDisabled("No description yet.");
             return;
         }
         // Background refreshes may update an untouched description, but must

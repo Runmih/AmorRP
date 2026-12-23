@@ -82,6 +82,8 @@ public static class UserFeedback
         CommandKind.AdjustCurrency => "Currency balance updated.",
         CommandKind.SetSeasonLogo => "Season logo updated.",
         CommandKind.EditSeasonWorld => "World guide saved.",
+        CommandKind.SetClassImage => "Class image updated.",
+        CommandKind.RemoveClassImage => "Class image removed.",
         CommandKind.SetSeasonWorldImage => "Season artwork updated.",
         CommandKind.RemoveSeasonWorldImage => "Season artwork removed.",
         CommandKind.RemoveSeasonLogo => "Season logo removed.",

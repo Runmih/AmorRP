@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AmorRP.Server.Features.Seasons;
 
-public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands)
+public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands)
 {
     internal static SeasonClass[] Classes(CommunityRow season) =>
         JsonSerializer.Deserialize<SeasonClass[]>(season.ClassCatalog) ?? [];
@@ -119,6 +119,11 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
                     && ValidBonus(bonus.Gathering, c, 2) && ValidBonus(bonus.Blacksmithing, c, 3))),
                 422, "invalid_class", "Choose valid class grants, crafting allowances, potion slots, movement modifiers, weapon proficiencies and up to five abilities.");
 
+        // Only the validated image endpoint may change artwork references.
+        policy = policy with { Classes = policy.Classes.Select(c => c with
+            { ArtworkId = previousClasses.FirstOrDefault(old => old.Id == c.Id)?.ArtworkId }).ToArray() };
+        foreach (var removed in previousClasses.Where(old => !seen.Contains(old.Id)))
+            await Media.MediaAssets.RemoveAsync(db, id, removed.ArtworkId, ArtworkPurpose, ct);
         season.ClassSlots = policy.Slots;
         season.GroupRecipeLimit = policy.GroupRecipeLimit;
         season.ClassCatalog = JsonSerializer.Serialize(policy.Classes);

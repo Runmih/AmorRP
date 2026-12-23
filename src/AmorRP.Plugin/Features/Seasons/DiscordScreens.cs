@@ -65,8 +65,18 @@ public sealed partial class SeasonsPanel
     {
         TickDiscordSettings();
         var invite = community?.DiscordInviteUrl ?? "";
-        if (invite.Length == 0 && discordPlayer is not { Linked: true } && discordPlayer is not { Available: true }) return;
-        DrawSectionHeading("Discord");
+        DrawSectionHeading("Connections");
+        var canLink = discordPlayer is { Available: true, Linked: false }
+            && (discordPlayerCode == null || discordPlayerCode.ExpiresAt <= DateTimeOffset.UtcNow);
+        var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Discord writing rewards");
+        if (canLink)
+        {
+            var width = ImGui.CalcTextSize("Link Discord").X + 2 * ImGui.GetStyle().FramePadding.X;
+            if (UiPanels.FitsOnLine(width)) ImGui.SameLine(right - width);
+            if (ActionButton("Link Discord")) Mutate("POST", DiscordPath + "/link", null);
+        }
         if (discordPlayer is { Linked: true } linked)
         {
             ImGui.TextColored(InventoryGold, "Discord linked");
@@ -76,14 +86,10 @@ public sealed partial class SeasonsPanel
             return;
         }
         if (discordPlayer?.Available == true) Wrapped("Earn " + community?.Currency.Name + " for eligible posts in connected Discord channels.");
+        else if (discordPlayer != null) ImGui.TextDisabled("Rewards are unavailable this season.");
+        else ImGui.TextDisabled("Checking availability…");
         if (invite.Length > 0) DrawJoinDiscordButton(invite);
-        if (discordPlayer?.Available != true) return;
-        if (invite.Length > 0) UiPanels.ContinueLine(ImGui.GetFontSize() * 9);
-        if (discordPlayerCode is not { } code || code.ExpiresAt <= DateTimeOffset.UtcNow)
-        {
-            if (ActionButton("Link Discord")) Mutate("POST", DiscordPath + "/link", null);
-            return;
-        }
+        if (discordPlayer?.Available != true || canLink || discordPlayerCode is not { } code) return;
         if (DiscordBrowserLink(code) is { } url)
         {
             if (ImGui.Button("Open Discord authorization")) BrowserLinks.TryOpen(url);

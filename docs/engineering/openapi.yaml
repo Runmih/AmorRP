@@ -9540,6 +9540,169 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Season member
       x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/classes/{classId}/image:
+    get:
+      operationId: readClassArtwork
+      tags:
+      - Seasons
+      summary: Read class artwork
+      security:
+      - Session: []
+      x-authorization-policy: Season owner or member with class access
+      x-implementation-status: implemented
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: asset
+        in: query
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Read class artwork
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: replaceClassArtwork
+      tags:
+      - Seasons
+      summary: Upload or replace class artwork
+      security:
+      - Session: []
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+        description: 'Current class ETag "class-image:{classId:N}:{policyVersion}".'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Static PNG, JPEG or WebP, up to 8 MiB and 4096 pixels per side.
+      responses:
+        '200':
+          description: Upload or replace class artwork
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassSelectionCommand'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '415':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: removeClassArtwork
+      tags:
+      - Seasons
+      summary: Remove class artwork
+      security:
+      - Session: []
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+        description: 'Current class ETag "class-image:{classId:N}:{policyVersion}".'
+      responses:
+        '200':
+          description: Remove class artwork
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassSelectionCommand'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '415':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
   /api/v2/seasons/{seasonId}/classes/policy:
     put:
       operationId: editSeasonClasses
@@ -14433,6 +14596,7 @@ components:
     SeasonClass:
       type: object
       properties:
+        artworkId: {type: string, format: uuid, readOnly: true}
         iconId: {type: integer, minimum: 0, maximum: 999999}
         visibility:
           type: string

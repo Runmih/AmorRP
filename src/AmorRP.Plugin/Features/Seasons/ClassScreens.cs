@@ -24,6 +24,7 @@ public sealed partial class SeasonsPanel
 
     private void ResetClasses()
     {
+        ClearClassImages();
         classRefresh.Reset();
         classState = null;
         classDraft = null;
@@ -47,7 +48,9 @@ public sealed partial class SeasonsPanel
         var now = DateTimeOffset.UtcNow;
         if (classRefresh.TryCollect(now, dataGeneration, out var result))
         {
-            if (classState?.PolicyVersion != result.PolicyVersion)
+            ClearClassImages(result.Policy);
+            // A refresh recreates the policy arrays even when the version is unchanged.
+            if (classState?.PolicyVersion != result.PolicyVersion || classDraft == classState.Policy)
             {
                 classDraft = result.Policy;
                 if (!result.Policy.Classes.Any(row => row.Id == editingClass)) editingClass = null;
@@ -94,6 +97,7 @@ public sealed partial class SeasonsPanel
     private void DrawClassImage(SeasonClass entry)
     {
         var size = ImGui.GetFrameHeight() * 2;
+        if (entry.ArtworkId is { } asset && DrawUploadedClassImage(entry.Id, asset, size)) return;
         if (entry.IconId > 0 && textures.TryGetFromGameIcon(new GameIconLookup((uint)entry.IconId), out var texture)
             && texture != null && texture.TryGetWrap(out var wrap, out _))
             ImGui.Image(wrap.Handle, new(size, size));
@@ -123,17 +127,26 @@ public sealed partial class SeasonsPanel
             {
                 ImGui.TableSetupColumn("Image", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight() * 2);
                 ImGui.TableSetupColumn("Summary", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Details").X + ImGui.GetFrameHeight());
+                var font = ImGui.GetFontSize();
+                var buttonSize = new System.Numerics.Vector2(ImGui.CalcTextSize("Details").X + font * 1.3f, font * 1.75f);
+                ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthFixed, buttonSize.X);
                 ImGui.TableNextColumn();
                 DrawClassImage(entry);
                 ImGui.TableNextColumn();
+                ImGui.BeginGroup();
                 ImGui.TextColored(InventoryGold, entry.Name);
-                foreach (var grant in entry.Grants) Wrapped(ClassResource(entry, grant));
+                if (entry.Grants.Length > 0) Wrapped(string.Join(" · ", entry.Grants.Select(grant => ClassResource(entry, grant))));
                 if (entry.PotionSlots > 0) ImGui.TextDisabled($"Potion slots · {entry.PotionSlots}");
                 var skills = (classState?.Abilities ?? []).Where(a => entry.SkillIds?.Contains(a.Id) == true).Select(a => a.Name);
                 if (skills.Any()) Wrapped(string.Join(" · ", skills));
+                ImGui.EndGroup();
+                var height = Math.Max(ImGui.GetItemRectSize().Y, ImGui.GetFrameHeight() * 2);
                 ImGui.TableNextColumn();
-                if (ImGui.Button(expandedClass == entry.Id ? "Close" : "Details"))
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (height - buttonSize.Y) / 2);
+                ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, font * .28f);
+                var clicked = UiPanels.TintedButton(expandedClass == entry.Id ? "Close" : "Details", buttonSize, new(.21f, .22f, .245f, 1));
+                ImGui.PopStyleVar();
+                if (clicked)
                     expandedClass = expandedClass == entry.Id ? null : entry.Id;
                 ImGui.EndTable();
             }
@@ -437,10 +450,7 @@ public sealed partial class SeasonsPanel
                     c = c with { Description = description };
                 DrawClassImage(c);
                 ImGui.SameLine();
-                var image = c.IconId;
-                if (ImGui.InputInt("Class image (game icon ID)", ref image))
-                    c = c with { IconId = Math.Clamp(image, 0, 999999) };
-                if (ImGui.IsItemHovered()) UiTooltip.Show("Enter an FFXIV icon ID. Use 0 for the default emblem.");
+                DrawClassUpload(c, state.PolicyVersion, draft == state.Policy && draft.Classes[index] == c);
                 c = DrawClassAccess(c);
                 ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
                 var potionSlots = c.PotionSlots;

@@ -140,6 +140,26 @@ public sealed partial class FoundationTests
         var group = await Command<Group>(owner, HttpMethod.Post, root + "/groups", new GroupWrite("Guild", "Live description"));
         var guildClass = new SeasonClass(Guid.NewGuid(), "Guild crafter", "", [], Visibility: "group", GroupId: group.Id);
         await Command<ClassSelection>(owner, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 100, [guildClass])));
+        var imagePath = $"/classes/{guildClass.Id}/image";
+        var imageTag = $"\"class-image:{guildClass.Id:N}:2\"";
+        using (var denied = await UploadCommunityImage(staff, root + imagePath, LogoBytes(12, 12), imageTag))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var upload = await UploadCommunityImage(owner, root + imagePath, LogoBytes(1800, 900), imageTag);
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        var updated = (await upload.Content.ReadFromJsonAsync<CommandResult<ClassSelection>>(ct))!.Result;
+        var artwork = Assert.Single(updated.Policy.Classes).ArtworkId;
+        Assert.NotNull(artwork);
+        await using (var imageScope = factory.Services.CreateAsyncScope())
+        {
+            var db = imageScope.ServiceProvider.GetRequiredService<AmorDbContext>();
+            var row = await db.MediaAssets.SingleAsync(x => x.CommunityId == source.Id && x.Id == artwork, ct);
+            Assert.Equal((1080, 540), (row.Width, row.Height));
+            Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(row.Png, 8, 4));
+        }
+        imagePath += $"?asset={artwork}";
+        var preview = await owner.GetByteArrayAsync(root + imagePath, ct);
+        using (var bitmap = SkiaSharp.SKBitmap.Decode(preview)) Assert.Equal((256, 128), (bitmap.Width, bitmap.Height));
+        using (var hidden = await staff.GetAsync(root + imagePath, ct)) Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         var effect = new StatusEffect(Guid.NewGuid(), 0, "Inspired", 90, "stat", 2, "STR", null);
         var savedEffect = await Command<StatusEffect>(owner, HttpMethod.Put, root + $"/status-effects/{effect.Id}", effect);
         var world = new SeasonWorldEdit(0, "The opening setting", [new(Guid.NewGuid(), "Market", "", "")], []);
@@ -161,6 +181,7 @@ public sealed partial class FoundationTests
         Assert.Equal(await owner.GetByteArrayAsync(root + "/world/image", ct), await owner.GetByteArrayAsync(path + "/world/image", ct));
         var classes = (await owner.GetFromJsonAsync<ClassSelection>(path + "/classes", ct))!;
         Assert.Equal(group.Id, Assert.Single(classes.Policy.Classes).GroupId);
+        Assert.Equal(preview, await owner.GetByteArrayAsync(path + imagePath, ct));
         Assert.Empty(classes.Selected);
         Assert.Equal(group.Name, (await owner.GetFromJsonAsync<Group>(path + $"/groups/{group.Id}", ct))!.Name);
         Assert.Contains(savedEffect, (await owner.GetFromJsonAsync<StatusEffect[]>(path + "/status-effects", ct))!);

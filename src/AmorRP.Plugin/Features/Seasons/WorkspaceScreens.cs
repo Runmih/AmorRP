@@ -33,7 +33,8 @@ public sealed partial class SeasonsPanel
             DrawPlaySession();
             return;
         }
-        ImGui.TextColored(InventoryGold, WorkspaceWindow.Title(kind).ToUpperInvariant());
+        if (kind != WorkspaceKind.CommunityManagement)
+            ImGui.TextColored(InventoryGold, WorkspaceWindow.Title(kind).ToUpperInvariant());
         if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || CanSelectSeason)) DrawSeasonManagementSelection();
         DrawSeasonState();
         if (community == null && kind != WorkspaceKind.Season)

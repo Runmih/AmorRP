@@ -86,6 +86,19 @@ internal static class UiPanels
         return ImGui.BeginChild(id, size, true, flags);
     }
 
+    // Child windows need a height before drawing. Keep the last measured content
+    // height so wrapped text and expanded controls can grow or shrink the card.
+    public static void MeasuredSurface(string id, ref float contentHeight, float minimum, Action draw)
+    {
+        var visible = BeginSurface(id, new(0, Math.Max(contentHeight, minimum)), NoScroll);
+        if (visible)
+        {
+            draw();
+            contentHeight = MathF.Ceiling(ImGui.GetCursorPosY() + ImGui.GetStyle().WindowPadding.Y);
+        }
+        EndSurface();
+    }
+
     public static void EndSurface()
     {
         ImGui.EndChild();

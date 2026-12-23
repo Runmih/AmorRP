@@ -225,6 +225,9 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/gathering` | Save supply package costs and effects | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/gathering/packages` | Produce supply packages | Gathering and Hunting permission |
 | GET | `/api/v2/seasons/{seasonId}/classes` | Read class policy and own class selection | Season member |
+| GET | `/api/v2/seasons/{seasonId}/classes/{classId}/image` | Read class artwork with the current artwork ID in the asset query parameter | Season owner or member with class access |
+| PUT | `/api/v2/seasons/{seasonId}/classes/{classId}/image` | Upload or replace class artwork | Season owner |
+| DELETE | `/api/v2/seasons/{seasonId}/classes/{classId}/image` | Remove class artwork | Season owner |
 | PUT | `/api/v2/seasons/{seasonId}/classes/policy` | Set class slots, reset potion price, class grants and group recipe limits | Season owner |
 | PUT | `/api/v2/seasons/{seasonId}/classes/selection` | Confirm class choices and pay for a reset potion when required | Season member selecting their own classes |
 | GET | `/api/v2/me/moodle-effects` | Read active optional effects and IDs to clear | Authenticated character |

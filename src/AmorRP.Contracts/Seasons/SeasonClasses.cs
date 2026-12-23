@@ -10,7 +10,8 @@ public sealed record SeasonClass(Guid Id, string Name, string Description, strin
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int MovementModifier = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Visibility = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GroupId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int IconId = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int IconId = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArtworkId = null)
 {
     public const int MaximumSkills = 5;
     public const int MovementModifierLimit = 12;

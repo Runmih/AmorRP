@@ -79,7 +79,6 @@ public sealed partial class SeasonsPanel
 
     private void DrawPlaySession()
     {
-        ImGui.TextColored(InventoryGold, "Session");
         if (!playSessionSeason.HasValue) { Wrapped("An active season is required."); return; }
         DrawRefreshState(playSessionRefresh, "Session");
         if (playSessionError.Length > 0) Wrapped(playSessionError);
