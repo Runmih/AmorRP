@@ -118,9 +118,10 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(),
             ReadFigurines(room).Select(figure => figure with { Effects = null, Design = host ? figure.Design : null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
-            host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
+            ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new(""),
             libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct), Encounter: Turns(room),
-            TerrainLabels: room.TerrainLabels == null ? null : JsonSerializer.Deserialize<string[]>(room.TerrainLabels));
+            TerrainLabels: room.TerrainLabels == null ? null : JsonSerializer.Deserialize<string[]>(room.TerrainLabels),
+            InviteCode: host ? room.InviteCode : null, Palette: Palette(room, season));
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -154,12 +155,33 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "template" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "join_code" or "code" or "close" or "paint" or "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "template" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
         Guid id;
-        if (edit.Action == "start")
+        if (edit.Action == "join_code")
+        {
+            var code = edit.Title?.Trim().ToUpperInvariant();
+            ApiFault.Require(code?.Length == 6, 422, "invalid_code", "Enter a six-character invite code.");
+            var destination = await db.PlaySessions.SingleOrDefaultAsync(r => r.SeasonId == seasonId && r.InviteCode == code, ct);
+            ApiFault.Require(destination != null, 404, "invalid_code", "This invite code is no longer valid.");
+            id = destination!.Id;
+            var roster = await Players(seasonId, id).ToArrayAsync(ct);
+            var seat = roster.SingleOrDefault(p => p.CharacterId == actor);
+            ApiFault.Require(seat != null || roster.Length < PlayerLimit, 409, "session_full", "The session is full.");
+            if (seat?.JoinedAt == null) await RequireRoomForSession(seasonId, actor, ct);
+            await ClearSelection(seasonId, actor, ct);
+            if (seat == null)
+            {
+                seat = new() { SeasonId = seasonId, SessionId = id, CharacterId = actor, AddedAt = now };
+                db.PlaySessionPlayers.Add(seat);
+            }
+            seat.JoinedAt ??= now;
+            seat.SeenAt = now;
+            seat.Selected = true;
+        }
+        else if (edit.Action == "start")
         {
             ApiFault.Require(edit.Title is { Length: <= 80 } && PlainText.Error(edit.Title, 80) == null, 422, "invalid_session_title", "Enter a session title.");
             await RequireRoomForSession(seasonId, actor, ct);
@@ -214,6 +236,13 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         ApiFault.Require(player.JoinedAt.HasValue, 403, "session_invitation_pending", "Accept the invitation first.");
         player.SeenAt = now;
         ElectHost(room, roster, now);
+        if (edit.Action == "host_notes")
+        {
+            var notes = ReadHostNotes(room);
+            notes[player.CharacterId] = ChangeNotes(edit, notes.GetValueOrDefault(player.CharacterId) ?? new(""));
+            room.HostNotes = JsonSerializer.Serialize(notes);
+            return;
+        }
         if (edit.Action == "select")
         {
             if (!player.Selected)
@@ -275,6 +304,22 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var target = roster.FirstOrDefault(row => row.CharacterId == edit.PlayerId);
         switch (edit.Action)
         {
+            case "close":
+                db.PlaySessions.Remove(room);
+                break;
+            case "code":
+                if (room.InviteCode != null) room.InviteCode = null;
+                else
+                {
+                    string code;
+                    do code = System.Security.Cryptography.RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
+                    while (await db.PlaySessions.AnyAsync(r => r.SeasonId == season.Id && r.InviteCode == code, ct));
+                    room.InviteCode = code;
+                }
+                break;
+            case "paint":
+                Paint(room, season, edit);
+                break;
             case "begin_combat":
                 await StartCombat(season, room, roster, ct);
                 break;
@@ -298,9 +343,10 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 ApiFault.Require(target != null && target.CharacterId != player.CharacterId, 422, "invalid_session_player", "Choose another player on the roster.");
                 await RemoveOwnedFigurine(room, target!.CharacterId, ct);
                 db.PlaySessionPlayers.Remove(target!);
+                room.InviteCode = null;
                 break;
             case "cell":
-                ChangeCell(room, edit);
+                ChangeCell(room, edit, Palette(room, season).Length);
                 break;
             case "template":
                 ApplyTemplate(room, edit);
@@ -312,11 +358,6 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 var shared = ChangeNotes(edit, new(room.Notes, room.NotesVersion));
                 room.Notes = shared.Text;
                 room.NotesVersion = shared.Version;
-                break;
-            case "host_notes":
-                var notes = ReadHostNotes(room);
-                notes[player.CharacterId] = ChangeNotes(edit, notes.GetValueOrDefault(player.CharacterId) ?? new(""));
-                room.HostNotes = JsonSerializer.Serialize(notes);
                 break;
             case "enemy_stats":
 
@@ -381,9 +422,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         return new(edit.Notes!.Trim(), previous.Version + 1);
     }
 
-    private static bool ValidCell(PlaySessionCell? cell, int size) =>
+    private static bool ValidCell(PlaySessionCell? cell, int size, int colors) =>
         cell != null && cell.Index >= 0 && cell.Index < size
-        && cell.Color is >= 0 and < PlaySessionEdit.ColorCount && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
+        && cell.Color >= 0 && cell.Color < colors && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
         && PlainText.Error(cell.Text, PlaySessionEdit.MaximumCellText, multiline: true, required: false) == null;
 
     private static void ApplyTemplate(PlaySessionRow room, PlaySessionEdit edit)
@@ -393,18 +434,34 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             && template.Labels.All(label => label != null && PlainText.Error(label, 32, required: false) == null),
             422, "invalid_terrain", "Provide one short label for each terrain color.");
         room.Board = "[]";
-        ChangeLayout(room, edit with { Layout = template!.Layout });
-        ApiFault.Require(template.Cells!.Length <= template.Layout!.CellCount && template.Cells.All(c => ValidCell(c, template.Layout.CellCount))
+        if (template!.Palette != null) ValidateTiles(template.Palette);
+        room.TerrainPalette = template.Palette == null ? null : JsonSerializer.Serialize(template.Palette);
+        if (template.Notes != null)
+        {
+            var notes = ChangeNotes(edit with { Notes = template.Notes }, new(room.Notes, room.NotesVersion));
+            room.Notes = notes.Text;
+            room.NotesVersion = notes.Version;
+        }
+        if (template.Enemies != null)
+        {
+            ApiFault.Require(template.Layout!.Columns is >= 4 and <= 16 && template.Layout.RowCount is >= 4 and <= 16,
+                422, "invalid_session_layout", "Invalid board dimensions.");
+            RestoreEnemies(room, template);
+            room.GridSize = template.Layout.Columns;
+            room.GridRows = template.Layout.RowCount;
+        }
+        ChangeLayout(room, edit with { Layout = template.Layout });
+        ApiFault.Require(template.Cells!.Length <= template.Layout!.CellCount && template.Cells.All(c => ValidCell(c, template.Layout.CellCount, template.Palette?.Length ?? 8))
             && template.Cells.Select(c => c.Index).Distinct().Count() == template.Cells.Length,
             422, "invalid_board_cell", "Invalid or duplicate terrain cell.");
         room.Board = JsonSerializer.Serialize(template.Cells);
         room.TerrainLabels = JsonSerializer.Serialize(template.Labels);
     }
 
-    private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit)
+    private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit, int colors)
     {
         var cell = edit.Cell;
-        ApiFault.Require(ValidCell(cell, room.GridSize * room.GridRows), 422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
+        ApiFault.Require(ValidCell(cell, room.GridSize * room.GridRows, colors), 422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
         ApiFault.Require(room.BoardVersion == edit.BoardVersion, 409, "session_board_changed", "The board changed. Reopen the cell before editing.");
         var cells = (JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? []).Where(item => item.Index != cell!.Index).ToList();
         if (cell!.Color != 0 || !string.IsNullOrWhiteSpace(cell.Text)) cells.Add(cell with { Text = cell.Text.Trim() });

@@ -48,9 +48,16 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
             ApiFault.Require(SeasonAccess.HasAction(season, member, capability)
                 || SeasonAccess.HasAction(season, member, CraftingTypes.CraftPermission(RecipeTypes(list)[0])),
                 403, "capability_required", "This list requires crafting or recipe creation access.");
-        else if (list is not ("tomes" or "enemies")) SeasonAccess.Owner(season, actor);
+        else if (list is not ("tomes" or "enemies" or "classes")) SeasonAccess.Owner(season, actor);
         var folders = ReadList(Lists(season), list);
-        if (list != "enemies" && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
+        if (list == "classes" && actor != season.OwnerCharacterId)
+        {
+            var groups = (await GroupRecipes.Memberships(db, seasonId, actor).ToArrayAsync(ct)).ToHashSet();
+            var allowed = SeasonClassService.Classes(season).Where(c => SeasonClassService.CanSelect(c, member, groups))
+                .Select(c => c.Id).ToHashSet();
+            folders = folders with { Placements = folders.Placements.Where(pair => allowed.Contains(pair.Key)).ToDictionary() };
+        }
+        else if (list != "enemies" && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
         {
             var assigned = folders.Placements.Keys.ToArray();
             var groups = GroupRecipes.Memberships(db, seasonId, actor);

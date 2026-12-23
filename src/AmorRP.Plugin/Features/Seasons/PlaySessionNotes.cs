@@ -22,9 +22,9 @@ public sealed partial class SeasonsPanel
     private void CollectSessionNotes()
     {
         var hosted = playSession.Sessions.Where(room => room.Hosted).Select(room => room.Id).ToHashSet();
-        foreach (var key in sessionNoteDrafts.Keys.Where(key => !hosted.Contains(key.Room)).ToArray()) sessionNoteDrafts.Remove(key);
+        foreach (var key in sessionNoteDrafts.Keys.Where(key => key.Private ? !playSession.Sessions.Any(s => s.Id == key.Room) : !hosted.Contains(key.Room)).ToArray()) sessionNoteDrafts.Remove(key);
         if (playSession.Current is not { PrivateHostNotes: { } privateNotes } room) return;
-        UpdateSessionNote((room.Id, false), new(room.Notes, room.NotesVersion));
+        if (hosted.Contains(room.Id)) UpdateSessionNote((room.Id, false), new(room.Notes, room.NotesVersion));
         UpdateSessionNote((room.Id, true), privateNotes);
     }
 
@@ -66,7 +66,7 @@ public sealed partial class SeasonsPanel
         {
             if (!draft.Dirty || draft.Error != null || draft.SaveAfter > now || !ValidNote(draft.Text)) continue;
             ChangePlaySession(new(key.Private ? "host_notes" : "notes", key.Room, Notes: draft.Text, NotesVersion: draft.Saved.Version),
-                key.Private ? "Save private host notes" : "Save session notes");
+                key.Private ? "Save private notes" : "Save session notes");
             return;
         }
     }

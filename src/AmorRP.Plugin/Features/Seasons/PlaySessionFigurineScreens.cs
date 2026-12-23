@@ -11,8 +11,8 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private const string BoardDragType = "AmorRP_SessionBoard";
-    private enum BoardTool { MovePawn, PlayerPawn, EnemyPawn, Terrain }
-    private readonly record struct BoardDrag(Guid Room, int BoardVersion, BoardTool Tool, Guid Id = default, int Version = 0, int Color = 0);
+    private enum BoardTool { MovePawn, PlayerPawn, EnemyPawn }
+    private readonly record struct BoardDrag(Guid Room, int BoardVersion, BoardTool Tool, Guid Id = default, int Version = 0);
     private PlaySessionFigurine? boardFigurineDraft;
     private string figurineLabel = "";
 
@@ -73,27 +73,6 @@ public sealed partial class SeasonsPanel
         RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
         SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn, designId ?? Guid.Empty), "Enemy pawn");
 
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var size = ImGui.GetFrameHeight();
-        var labelWidth = ImGui.CalcTextSize("Terrain").X;
-        if (UiPanels.FitsOnLine(labelWidth + size + spacing * 2))
-        {
-            ImGui.SameLine();
-            ImGuiP.SeparatorEx(ImGuiSeparatorFlags.Vertical);
-            ImGui.SameLine();
-        }
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(InventoryGold, "Terrain");
-        for (var color = 0; color < BoardColors.Length; color++)
-        {
-            UiPanels.ContinueLine(size);
-            ImGui.PushID(color);
-            UiPanels.TintedButton(color == 0 ? "×###Terrain" : "##Terrain", new(size), BoardColors[color]);
-            var name = color == 0 ? "Clear terrain color" : TerrainName(room, color);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
-            SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.Terrain, Color: color), name);
-            ImGui.PopID();
-        }
         ImGui.EndDisabled();
     }
 
@@ -138,9 +117,6 @@ public sealed partial class SeasonsPanel
                         var enemy = drop.Tool == BoardTool.EnemyPawn;
                         ChangePlaySession(new("place_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(Index: index, Enemy: enemy, DesignId: enemy && drop.Id != Guid.Empty ? drop.Id : null)),
                             enemy ? "Place enemy pawn" : "Place your pawn");
-                        break;
-                    case BoardTool.Terrain when host && drop.Color != (cell?.Color ?? 0):
-                        ChangePlaySession(new("cell", room.Id, Cell: new(index, drop.Color, cell?.Text ?? ""), BoardVersion: room.BoardVersion), "Place terrain");
                         break;
                 }
             }

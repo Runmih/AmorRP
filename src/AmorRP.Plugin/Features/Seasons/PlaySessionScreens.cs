@@ -24,6 +24,7 @@ public sealed partial class SeasonsPanel
     private readonly BackgroundRefresh<PlaySessionState> playSessionRefresh = new(TimeSpan.FromSeconds(5));
     private PlaySessionState playSession = new(null, [], []);
     private Guid? playSessionSeason;
+    private string joinCode = "";
     private string playSessionTitle = "", boardText = "";
     private int boardIndex, boardDraftVersion;
     private Guid? boardDraftRoom;
@@ -41,7 +42,7 @@ public sealed partial class SeasonsPanel
         playSession = new(null, [], []);
         ResetSpawnLibrary();
         playSessionSeason = null;
-        playSessionTitle = boardText = playSessionError = "";
+        joinCode = playSessionTitle = boardText = playSessionError = "";
         boardIndex = boardDraftVersion = 0;
         boardDraftRoom = layoutDraftRoom = null;
         layoutSaved = layoutDraft = boardDraftLayout = null;
@@ -103,6 +104,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawSessionWorkspace(PlaySessionView room, bool host)
     {
+        DrawInitiative(room, host);
         var available = ImGui.GetContentRegionAvail();
         var height = Math.Max(ImGui.GetFrameHeight() * 6, available.Y - ImGui.GetStyle().ItemSpacing.Y);
         if (available.X < ImGui.GetFontSize() * 33)
@@ -133,6 +135,15 @@ public sealed partial class SeasonsPanel
         if (UiPanels.BeginSurface("SessionActionPanel", new(0, actionHeight)))
         {
             ImGui.PushID(room.Id.ToString());
+            var me = room.Players.FirstOrDefault(p => p.Id == session?.Character.Id);
+            if (me?.Vitals is { } vitals)
+            {
+                DrawSectionHeading(me.Name);
+                DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
+                DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
+                DrawArmorBar(vitals.Protection);
+                Wrapped($"AC {me.ArmorClass}   ·   Movement {vitals.Movement}");
+            }
             DrawSessionActions(room);
             ImGui.PopID();
         }
@@ -148,6 +159,7 @@ public sealed partial class SeasonsPanel
         {
             ImGui.PushID(room.Id.ToString());
             DrawPlayBoard(room, host);
+            DrawSessionNotes(room, host);
             ImGui.PopID();
         }
         UiPanels.EndSurface();
@@ -161,7 +173,8 @@ public sealed partial class SeasonsPanel
             ImGui.Spacing();
             DrawSessionEnemies(room, host);
             ImGui.Spacing();
-            DrawSessionNotes(room, host);
+            DrawSectionHeading("Private notes");
+            DrawSessionNoteInput(room.Id, true, "##PrivateSessionNotes");
         }
         UiPanels.EndSurface();
     }
@@ -173,6 +186,20 @@ public sealed partial class SeasonsPanel
         DrawSessionListings("Joined", hosted: false);
         DrawSessionInvites();
         DrawSessionStart(stacked: true);
+        if (playSession.Current is { } active && active.HostId == session?.Character.Id)
+        {
+            if (ImGui.Button("Close session…")) ImGui.OpenPopup("Delete session");
+            if (ImGui.BeginPopup("Delete session"))
+            {
+                ImGui.TextUnformatted("Delete this session for everyone?");
+                if (ActionButton("Delete permanently"))
+                {
+                    ChangePlaySession(new("close", active.Id), "Close session");
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.EndPopup();
+            }
+        }
     }
 
     private void DrawSessionList()
@@ -196,6 +223,12 @@ public sealed partial class SeasonsPanel
             ImGui.TextDisabled("You’re in the maximum of five sessions.");
             return;
         }
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 7);
+        ImGui.InputTextWithHint("##JoinCode", "Invite code", ref joinCode, 7);
+        ImGui.SameLine();
+        ImGui.BeginDisabled(joinCode.Length != 6);
+        if (ActionButton("Join")) ChangePlaySession(new("join_code", Title: joinCode), "Join session");
+        ImGui.EndDisabled();
         ImGui.SetNextItemWidth(stacked ? -1 : Math.Max(ImGui.GetFontSize() * 4,
             Math.Min(ImGui.GetFontSize() * 19, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("Start session").X - ImGui.GetStyle().ItemSpacing.X * 3)));
         ImGui.InputTextWithHint("##PlaySessionTitle", "Session name", ref playSessionTitle, 321);
@@ -251,17 +284,22 @@ public sealed partial class SeasonsPanel
         }
 
         DrawSessionNoteInput(room.Id, false, "##SharedSessionNotes");
-        ImGui.Spacing();
-        DrawSectionHeading("Private Host Notes");
-        DrawSessionNoteInput(room.Id, true, "##PrivateSessionNotes");
     }
 
     private void DrawSessionPlayers(PlaySessionView room, bool host)
     {
         if (host)
         {
-            if (UiPanels.HeadingButton("Players", "Invite from party", "Invite from party")) sessionInvitesOpen = !sessionInvitesOpen;
-            if (sessionInvitesOpen) DrawSessionInvitesFromParty(room);
+            var target = ReadActionsTarget();
+            if (UiPanels.HeadingButton("Players", "Invite target", target?.Name ?? "Select a player in game", disabled: target == null) && target != null)
+                InviteTarget(room.Id, target);
+            if (room.InviteCode is { } code)
+            {
+                if (ImGui.Button("Copy " + code)) ImGui.SetClipboardText(code);
+                ImGui.SameLine();
+            }
+            if (ActionButton(room.InviteCode == null ? "Create invite code" : "Disable code"))
+                ChangePlaySession(new("code", room.Id), "Toggle invite code");
         }
         else DrawSectionHeading("Players");
         foreach (var person in room.Players)
@@ -311,39 +349,17 @@ public sealed partial class SeasonsPanel
         Wrapped(armorClass is { } ac ? $"Movement {vitals.Movement} · AC {ac}" : $"Movement {vitals.Movement}");
     }
 
-    private void DrawSessionInvitesFromParty(PlaySessionView room)
-    {
-        var targets = PartySessionTargets();
-        if (targets.Length == 0) ImGui.TextDisabled("No other characters in your in-game party.");
-        foreach (var target in targets)
-        {
-            var worldId = target.HomeWorldId.ToString(CultureInfo.InvariantCulture);
-            var alreadyAdded = room.Players.Any(row => row.Name == target.Name && row.WorldId == worldId);
-            ImGui.PushID(target.Name + "@" + target.HomeWorldId);
-            ImGui.BeginDisabled(alreadyAdded || Busy);
-            if (ActionButton("Invite " + target.Name.Replace("##", "# #"))) InvitePartyMember(room.Id, target);
-            ImGui.EndDisabled();
-            ImGui.PopID();
-        }
-    }
-
-    private CharacterTarget[] PartySessionTargets() => party
-        .Select(member => new CharacterTarget(member.Name.TextValue, member.World.RowId))
-        .Where(target => target.HomeWorldId != 0 && target.Name.Length > 0
-            && !(target.Name == player.CharacterName && target.HomeWorldId == player.HomeWorld.RowId))
-        .Distinct().ToArray();
-
-    private void InvitePartyMember(Guid room, CharacterTarget target)
+    private void InviteTarget(Guid room, CharacterTarget target)
     {
         if (origin is not { } uri || session is not { } actor || playSessionSeason is not { } season) return;
         var generation = dataGeneration;
         Start(async ct =>
         {
             var match = await FindSeasonCharacterAsync(uri, actor.AccessToken, season, target, ct)
-                ?? throw new InvalidOperationException("This party member needs to sign into Amor RP first.");
+                ?? throw new InvalidOperationException("This character needs to sign into Amor RP first.");
             return () =>
             {
-                if (generation == dataGeneration && playSession.Current?.Id == room && PartySessionTargets().Contains(target))
+                if (generation == dataGeneration && playSession.Current?.Id == room && ReadActionsTarget() == target)
                     ChangePlaySession(new("invite", room, match.Character.Id), "Invite " + target.Name);
             };
         }, "Finding " + target.Name + "…");
@@ -371,10 +387,15 @@ public sealed partial class SeasonsPanel
 
     private void DrawPlayBoard(PlaySessionView room, bool host)
     {
-        DrawInitiative(room, host);
         if (host)
         {
             if (UiPanels.HeadingButton("Board", "Board settings", "Board settings")) boardSettingsSlide.Open = !boardSettingsSlide.Open;
+            for (var mode = 0; mode < 3; mode++)
+            {
+                if (mode > 0) ImGui.SameLine();
+                if (UiPanels.TintedButton(mode switch { 1 => "Terrain", 2 => "Pawns", _ => "Play" }, Vector2.Zero,
+                    boardMode == mode ? PluginTheme.SelectedButton : ImGui.GetStyle().Colors[(int)ImGuiCol.Button])) boardMode = mode;
+            }
             DrawBoardLayout(room);
             if (boardSettingsSlide.Open) DrawBoardTransfer(room);
         }
@@ -405,8 +426,12 @@ public sealed partial class SeasonsPanel
         ImGui.PopStyleVar(2);
         if (openCell) ImGui.OpenPopup("Session cell");
         ImGui.Separator();
-        if (room.Encounter == null || host) DrawBoardTools(room, host);
-        DrawTerrainLegend(room);
+        if (host && boardMode == 1) DrawBrush(room);
+        else
+        {
+            if (host ? boardMode == 2 : room.Encounter == null) DrawBoardTools(room, host);
+            DrawTerrainLegend(room);
+        }
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (layout.Columns != boardDraftLayout?.Columns || layout.RowCount != boardDraftLayout?.RowCount)
         {
@@ -489,6 +514,7 @@ public sealed partial class SeasonsPanel
         Dictionary<int, PlaySessionCell> cells, Dictionary<int, PlaySessionFigurine> figurines)
     {
         var openCell = false;
+        var caster = CasterIndex(room);
         var area = AreaSkill(room);
         for (var index = 0; index < layout.CellCount; index++)
         {
@@ -497,16 +523,30 @@ public sealed partial class SeasonsPanel
             ImGui.PushID(index);
             cells.TryGetValue(index, out var cell);
             figurines.TryGetValue(index, out var figure);
-            var color = BoardColors[cell?.Color ?? 0];
+            var painting = host && boardMode == 1;
+            var tile = painting ? stroke.GetValueOrDefault(index, cell?.Color ?? 0) : cell?.Color ?? 0;
+            var color = TileColor(room, tile);
             var bossAim = host && controlledEnemyId != null && bossPattern is { Length: > 0 };
             if (bossAim && bossCenter is { } anchor && AttackPattern.Covers(bossPattern!, anchor, index, layout.Columns, bossRotation))
                 color = new Vector4(.7f, .24f, .22f, 1);
             else if (area != null && areaCenter is { } center && (area.Pattern != null
-                ? AttackPattern.Covers(area.Pattern, center, index, layout.Columns, areaRotation)
+                ? AttackPattern.Covers(area.Pattern, caster, index, layout.Columns, AttackPattern.Facing(caster, center, layout.Columns))
                 : SessionGrid.Distance(center, index, layout.Columns) <= area.Radius))
                 color = index == center ? new Vector4(.85f, .6f, .2f, 1) : new Vector4(.18f, .54f, .65f, 1);
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = UiPanels.TintedButton(label + "###BoardCell", new Vector2(cellSize), color);
+            if (figure == null && tile > 0 && label.Length == 0 && room.Palette?.ElementAtOrDefault(tile) is { } terrain)
+                DrawTileIcon(terrain.Icon);
+            if (painting)
+            {
+                if (CanEditBoard && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) &&
+                    ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                {
+                    if (stroke.Count == 0) strokeVersion = room.BoardVersion;
+                    stroke[index] = brush;
+                }
+                selected = false;
+            }
             if (selected && bossAim) { bossCenter = index; selected = false; }
             if (selected && area != null) { areaCenter = index; selected = false; }
             if (figure != null)
@@ -525,12 +565,12 @@ public sealed partial class SeasonsPanel
                     ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
                     if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
                 }
-                if (cell?.Color > 0) ImGui.TextUnformatted(TerrainName(room, cell.Color));
+                if (cell?.Color > 0) Wrapped(TerrainName(room, cell.Color) + " · " + room.Palette?.ElementAtOrDefault(cell.Color)?.Description);
                 if (cell?.Text.Length > 0) Wrapped(cell.Text);
                 ImGui.EndTooltip();
             }
-            if (figure != null) DrawFigurineDrag(room, figure, host);
-            AcceptBoardDrop(room, index, cell, figure, host);
+            if (!painting && figure != null) DrawFigurineDrag(room, figure, host);
+            if (!painting) AcceptBoardDrop(room, index, cell, figure, host);
             ImGui.PopID();
             if (!(edit || selected && figure == null && host) || !host && (figure == null || !CanControlFigurine(figure, host))) continue;
             boardIndex = index;

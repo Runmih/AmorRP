@@ -24,6 +24,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
 {
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/v2/seasons/{seasonId}/combat/terrain", (HttpContext h, Guid seasonId, CombatService s, CancellationToken ct) => s.ReadTerrain(h, seasonId, ct));
+        app.MapPut("/api/v2/seasons/{seasonId}/combat/terrain", (HttpContext h, Guid seasonId, TerrainLibrary body, CombatService s, CancellationToken ct) => s.SaveTerrain(h, seasonId, body, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/combat/enemies", (HttpContext h, Guid seasonId, CombatService s, CancellationToken ct) => s.ReadEnemies(h, seasonId, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/combat/enemies", (HttpContext h, Guid seasonId, EnemyLibrary body, CombatService s, CancellationToken ct) => s.SaveEnemies(h, seasonId, body, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/combat/inspect/{characterId}", (HttpContext h, Guid seasonId, Guid characterId, CombatService s, CancellationToken ct) => s.Inspect(h, seasonId, characterId, ct));

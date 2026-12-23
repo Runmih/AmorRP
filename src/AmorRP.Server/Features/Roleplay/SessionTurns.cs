@@ -81,10 +81,6 @@ public sealed partial class PlaySessionService
         ApiFault.Require(edit.Action == "move_figurine" && change?.Id == battle.Current.Pawn &&
             edit.TurnId == battle.TurnId && change?.Index is >= 0 && change.Index < room.GridSize * room.GridRows,
             409, "turn_move", "Move only the current pawn. End combat to change the lineup.");
-        var pawn = ReadFigurines(room).Single(f => f.Id == battle.Current.Pawn);
-        var moved = battle.Moved + SessionGrid.Distance(pawn.Index, change!.Index!.Value, room.GridSize);
-        ApiFault.Require(moved <= battle.Current.Movement, 409, "movement_spent", "Not enough movement left.");
-        Store(room, battle with { Moved = moved });
     }
 
     internal static void UpdateStun(PlaySessionRow room, Guid pawn, StatusEffect effect)

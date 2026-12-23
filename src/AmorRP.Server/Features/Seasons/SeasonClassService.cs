@@ -199,7 +199,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
     private async Task<HashSet<Guid>> ClassGroupsAsync(Guid season, Guid character, CancellationToken ct) =>
         (await GroupRecipes.Memberships(db, season, character).ToArrayAsync(ct)).ToHashSet();
 
-    private static bool CanSelect(SeasonClass entry, MembershipRow member, HashSet<Guid> groups) => entry.Visibility switch
+    internal static bool CanSelect(SeasonClass entry, MembershipRow member, HashSet<Guid> groups) => entry.Visibility switch
     {
         "private" => member.LearnedClassIds.Contains(entry.Id),
         "group" => entry.GroupId is { } group && groups.Contains(group),

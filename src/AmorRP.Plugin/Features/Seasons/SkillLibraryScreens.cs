@@ -18,6 +18,7 @@ public sealed partial class SeasonsPanel
     private void ResetSkillLibrary()
     {
         enemyLibrary = null; enemyDraft = null; enemyRefresh.Reset();
+        terrainDraft = null; terrainRefresh.Reset(); terrainIndex = 1;
         skillLibraryRefresh.Reset();
         skillEditor.Adopt(null);
     }
@@ -139,7 +140,7 @@ public sealed partial class SeasonsPanel
             {
                 DrawSectionHeading("Session board");
                 ImGui.InputInt("Range (0 = unlimited)", ref range);
-                pattern = PaintPattern(pattern);
+                pattern = PaintPattern(pattern, caster: true);
                 if (pattern == null) ImGui.InputInt("Area radius (0 = single)", ref radius);
                 else radius = 0;
                 if (radius > 0 || pattern != null) Wrapped(skill.Effects.Any(effect => effect.Kind is "damage" or "weapon")

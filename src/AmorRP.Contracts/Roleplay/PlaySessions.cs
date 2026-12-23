@@ -16,7 +16,23 @@ public sealed record PlaySessionPresence(Guid? SessionId, PlaySessionDistance[] 
 }
 public sealed record PlaySessionPlayer(Guid Id, string Name, string WorldId, bool Online, bool Invited,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CharacterVitals? Vitals = null, int[]? Scores = null, int? ArmorClass = null);
-public sealed record BoardTemplate(PlaySessionBoardLayout Layout, PlaySessionCell[] Cells, string[] Labels);
+public sealed record BoardTemplate(PlaySessionBoardLayout Layout, PlaySessionCell[] Cells, string[] Labels,
+    TerrainTile[]? Palette = null, MapEnemy[]? Enemies = null, string? Notes = null);
+public sealed record MapEnemy(int Index, string Label, PlaySessionEnemyStats Stats, EnemyDesign? Design);
+public sealed record TerrainTile(string Name, string Icon, string Color, string Description);
+public sealed record TerrainLibrary(int Version, TerrainTile[] Tiles)
+{
+    public static readonly string[] Icons = ["Floor", "Wall", "Water", "Bridge", "Forest", "Fire", "Trap", "Stairs", "Door", "Skull", "Star", "Camp"];
+    public static TerrainLibrary Default => new(0, [
+        new("Floor", "Floor", "30353E", "Open stone floor"),
+        new("Wall", "Wall", "55515A", "Blocks passage"),
+        new("Water", "Water", "225674", "Deep water"),
+        new("Bridge", "Bridge", "81552F", "Wooden crossing"),
+        new("Thicket", "Forest", "315A44", "Dense cover"),
+        new("Lava", "Fire", "AA4724", "Extreme heat"),
+        new("Trap", "Trap", "883B36", "Pressure plate"),
+        new("Stairs", "Stairs", "614C83", "Passage to another floor")]);
+}
 public sealed record PlaySessionCell(int Index, int Color, string Text);
 public sealed record PlaySessionBoardLayout(int GridSize, int CellSize, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rows = null)
 {
@@ -51,7 +67,7 @@ public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int Bo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SkillLibraryVersion = null,
     CombatSkill[]? Skills = null, CombatAttackProfile? Attack = null, bool CanAct = false, int? Rows = null,
     int AbilityPoints = CharacterVitals.DefaultAbilityPoints,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ProximityEnabled = false, SessionEncounter? Encounter = null, string[]? TerrainLabels = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ProximityEnabled = false, SessionEncounter? Encounter = null, string[]? TerrainLabels = null, string? InviteCode = null, TerrainTile[]? Palette = null)
 {
     [JsonIgnore] public PlaySessionBoardLayout Layout => new(GridSize, CellSize, Rows ?? GridSize);
 }
@@ -64,7 +80,7 @@ public sealed record PlaySessionEdit(string Action, Guid? SessionId = null, Guid
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NotesVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionBoardLayout? Layout = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyAttack? EnemyAttack = null, Guid? TurnId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BoardTemplate? Template = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BoardTemplate? Template = null, PlaySessionCell[]? Paint = null)
 {
     public const int ActiveSessionLimit = 5;
     public const int MaximumNotes = 500;

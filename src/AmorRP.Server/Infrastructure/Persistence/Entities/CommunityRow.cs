@@ -13,6 +13,7 @@ public sealed class CommunityRow
     public long ClassResetPrice { get; set; } = 1000;
     public string ClassCatalog { get; set; } = "[]";
     public string SkillCatalog { get; set; } = "[]";
+    public string? TerrainLibraryJson { get; set; }
     public string? EnemyLibraryJson { get; set; }
     public string? EditorFoldersJson { get; set; }
     public string? WorldGuideJson { get; set; }

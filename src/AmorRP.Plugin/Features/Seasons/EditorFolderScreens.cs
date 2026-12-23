@@ -135,7 +135,7 @@ public sealed partial class SeasonsPanel
             else state.Expanded.Remove(folder.Id);
         }
 
-        if (state == spawnFolders)
+        if (state == spawnFolders || state == classBrowserFolders)
         {
             if (indent > 0) ImGui.Unindent(indent);
             return searching || open;

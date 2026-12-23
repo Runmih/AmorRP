@@ -16,7 +16,6 @@ public sealed partial class SeasonsPanel
     private SessionTarget? sessionTarget;
     private readonly SideDrawer sessionDrawer = new();
     private PanelSlide boardSettingsSlide;
-    private bool sessionInvitesOpen;
     private int enemyStatsVersion;
     private PlaySessionEnemyStats? enemyStats, savedEnemyStats;
     private PlaySessionDice enemyHitDice = new(1, 20, 0), enemyDamageDice = new(1, 6, 0);
@@ -35,10 +34,8 @@ public sealed partial class SeasonsPanel
         bossCenter = areaCenter = null;
         controlledEnemyId = null;
         sessionTarget = null;
-        areaSkill = null;
-        areaCenter = null;
         boardSettingsSlide = default;
-        sessionInvitesOpen = false;
+        boardMode = 0; stroke.Clear(); undoStroke = null;
         enemyStats = savedEnemyStats = null;
     }
 

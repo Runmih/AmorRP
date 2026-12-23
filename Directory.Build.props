@@ -7,8 +7,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Deterministic>true</Deterministic>
-    <PluginVersion>0.30.0.0</PluginVersion>
-    <ServerVersion>0.30.0.0</ServerVersion>
+    <PluginVersion>0.31.0.0</PluginVersion>
+    <ServerVersion>0.31.0.0</ServerVersion>
     <!-- Keep shared libraries stable across independent maintenance releases. -->
     <Version>0.28.0.0</Version>
     <Version Condition="'$(MSBuildProjectName)' == 'AmorRP.Plugin'">$(PluginVersion)</Version>

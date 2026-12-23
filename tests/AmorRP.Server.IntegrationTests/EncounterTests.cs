@@ -24,7 +24,7 @@ public sealed partial class FoundationTests
         var stun = new StatusEffect(Guid.NewGuid(), 0, "Daze", 15, StatusEffect.Stun, 1, null, null);
         stun = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + stun.Id, stun);
         var spell = new CombatSkill(Guid.NewGuid(), "Shock", "", "spell", "magic", "selected", "automatic",
-            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference())], 2, Range: 2, Pattern: [23, 24, 25]);
+            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference())], 2, Range: 2, Pattern: [17, 10]);
         var category = Assert.Single((await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
             c => c.AllowedTypeIds.Contains("weapon"));
         var gear = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions",
@@ -88,7 +88,7 @@ public sealed partial class FoundationTests
         var uses = root + "/combat/skill-uses";
         await Reject(uses, cast with { Center = 7 }, HttpStatusCode.UnprocessableEntity);
         await Reject(uses, cast with { Preview = [targets[0]] });
-        await Reject(uses, cast with { Rotation = 1 });
+        await Reject(uses, cast with { Center = 8 });
         var result = await Command<SkillResult>(host, HttpMethod.Post, uses, cast);
         Assert.Equal(2, result.Amount);
         var after = await View();
@@ -98,7 +98,7 @@ public sealed partial class FoundationTests
         await Reject(uses, cast);
         await Reject(root + "/combat/checks", new CombatCheck("STR"));
         await Edit(new("move_figurine", room, Figurine: new(caster.Id, 8, Version: caster.Version), TurnId: turn.TurnId));
-        Assert.Equal(1, (await View()).Encounter!.Moved);
+        Assert.Equal(0, (await View()).Encounter!.Moved);
         var end = new PlaySessionEdit("end_turn", room, TurnId: turn.TurnId);
         await Edit(end);
         var next = (await View()).Encounter!;

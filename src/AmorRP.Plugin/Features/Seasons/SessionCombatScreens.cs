@@ -10,7 +10,13 @@ public sealed partial class SeasonsPanel
 {
     private Guid? areaSkill, areaTurn;
     private int? areaCenter, bossCenter;
-    private int areaRotation, bossRotation;
+    private int bossRotation;
+    private Guid queueRoom, queueTurn;
+    private float queueOffset, chipWidth, previousWidth;
+    private string currentChip = "", previousChip = "";
+
+    private int CasterIndex(PlaySessionView room) =>
+        room.Figurines?.FirstOrDefault(f => f.OwnerId == session?.Character.Id)?.Index ?? 0;
     private int[]? bossPattern;
 
     private CombatSkill? AreaSkill(PlaySessionView room) =>
@@ -27,6 +33,7 @@ public sealed partial class SeasonsPanel
     {
         if (room.Encounter is not { } battle)
         {
+            queueRoom = Guid.Empty;
             if (host)
             {
                 ImGui.BeginDisabled(!CanEditBoard || room.Figurines is not { Length: > 0 });
@@ -41,16 +48,17 @@ public sealed partial class SeasonsPanel
         {
             var figure = room.Figurines?.FirstOrDefault(f => f.Id == unit.Pawn);
             if (figure == null) return "?";
-            if (figure.Enemy is not { } enemy) return $"Player {figure.Label}";
+            if (figure.Enemy is not { } enemy)
+            {
+                var name = room.Players.FirstOrDefault(p => p.Id == unit.Player)?.Name;
+                return $"{figure.Label} · {name}";
+            }
             return enemy.Name == figure.Label ? $"Enemy {figure.Label}" : $"Enemy {figure.Label} ({enemy.Name})";
         }
         var current = battle.Current;
         var mine = current.Player == session?.Character.Id || current.Player == null && host;
-        BeginContentCard("TurnOrder", $"Round {battle.Round}   ·   {Label(current)} to act");
-        Wrapped(string.Join("   |   ", battle.Order.Select(u =>
-            $"{(u == current ? "Now: " : "")}{Label(u)} ({u.Initiative})" + (u.Stun > 0 ? $" · stun {u.Stun}" : ""))));
-        if (battle.Skipped.Length > 0) ImGui.TextDisabled("Skipped due to stun: " + battle.Skipped);
-        ImGui.TextColored(InventoryGold, $"Movement {Math.Max(0, current.Movement - battle.Moved)}/{current.Movement}   ·   {(battle.Acted ? "Action used" : "1 action")}");
+        ImGui.TextColored(InventoryGold, $"Round {battle.Round}   ·   {Label(current)}   ·   {(battle.Acted ? "Action used" : "1 action")}");
+        if (mine || host) ImGui.SameLine();
         ImGui.BeginDisabled(!CanEditBoard);
         if ((mine || host) && ImGui.Button(mine ? "End turn" : "Skip turn"))
             ChangePlaySession(new("end_turn", room.Id, TurnId: battle.TurnId), "End turn");
@@ -60,7 +68,44 @@ public sealed partial class SeasonsPanel
             if (ImGui.Button("End combat")) ChangePlaySession(new("end_combat", room.Id, TurnId: battle.TurnId), "End combat");
         }
         ImGui.EndDisabled();
-        EndContentCard();
+        if (battle.Skipped.Length > 0) ImGui.TextDisabled("Skipped due to stun: " + battle.Skipped);
+        if (queueTurn != battle.TurnId)
+        {
+            previousWidth = chipWidth;
+            previousChip = currentChip;
+            queueOffset = queueRoom == room.Id ? chipWidth : 0;
+            queueTurn = battle.TurnId;
+            queueRoom = room.Id;
+        }
+        queueOffset = Math.Max(0, queueOffset - ImGui.GetIO().DeltaTime * previousWidth * 3);
+        if (ImGui.BeginChild("Initiative", new(0, ImGui.GetFrameHeight() + ImGui.GetStyle().ScrollbarSize + 3),
+            false, ImGuiWindowFlags.HorizontalScrollbar))
+        {
+            if (queueOffset > 0)
+            {
+                ImGui.SetScrollX(0);
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + queueOffset - previousWidth);
+                ImGui.Button(previousChip + "###Previous");
+                ImGui.SameLine();
+                ImGui.SetCursorPosX(queueOffset);
+            }
+            for (var i = 0; i < battle.Order.Length; i++)
+            {
+                var unit = battle.Order[(battle.Index + i) % battle.Order.Length];
+                var text = $"{(i == 0 ? "Now · " : "")}{Label(unit)} · {unit.Initiative}" + (unit.Stun > 0 ? $" · stun {unit.Stun}" : "");
+                if (i > 0) ImGui.SameLine();
+                if (UiPanels.TintedButton(text + "###" + unit.Pawn, Vector2.Zero, i == 0 ? PluginTheme.SelectedButton :
+                    unit.Player.HasValue ? SessionPlayerOutline : SessionEnemyOutline) &&
+                    room.Figurines?.FirstOrDefault(f => f.Id == unit.Pawn) is { } pawn)
+                    sessionTarget = FigurineTarget(pawn);
+                if (i == 0)
+                {
+                    chipWidth = ImGui.GetItemRectSize().X + ImGui.GetStyle().ItemSpacing.X;
+                    currentChip = text;
+                }
+            }
+        }
+        ImGui.EndChild();
     }
 
     private void DrawSessionActions(PlaySessionView room)
@@ -109,7 +154,6 @@ public sealed partial class SeasonsPanel
                 if (ImGui.Button(text + "###SessionSkill" + skill.Id))
                 {
                     areaCenter = null;
-                    areaRotation = 0;
                     controlledEnemyId = null;
                     areaTurn = battle?.TurnId;
                     areaSkill = area ? skill.Id : null;
@@ -126,11 +170,11 @@ public sealed partial class SeasonsPanel
         if (AreaSkill(room) is { } chosen)
         {
             ImGui.Separator();
-            Wrapped($"{chosen.Name} · Choose a center on the board. Highlighted squares show the area.");
-            if (chosen.Pattern != null && ImGui.Button("Rotate 90 degrees")) areaRotation = (areaRotation + 1) % 4;
+            Wrapped(chosen.Pattern == null ? "Choose an area center." : "Aim from your pawn. Select a square in the direction of the attack.");
             if (areaCenter is { } center && center < room.Layout.CellCount)
             {
-                var targets = SessionGrid.Targets(room.Figurines ?? [], room.GridSize, center, chosen, areaRotation);
+                var origin = chosen.Pattern == null ? center : CasterIndex(room);
+                var targets = SessionGrid.Targets(room.Figurines ?? [], room.GridSize, origin, chosen, AttackPattern.Facing(origin, center, room.GridSize));
                 var reachable = InRange(room, center, chosen.Range);
                 Wrapped(!reachable ? "Out of range." : targets.Length == 0 ? "No targets." :
                     "Targets: " + string.Join(", ", targets.Select(f => SessionTargetName(room, FigurineTarget(f)))));
@@ -138,7 +182,7 @@ public sealed partial class SeasonsPanel
                 if (ImGui.Button($"Confirm · {chosen.ApCost} AP"))
                 {
                     Mutate("POST", path + "/skill-uses", new SkillUse(chosen.Id, room.SkillLibraryVersion!.Value,
-                        null, CombatDestination(), room.Id, TurnId: battle?.TurnId, Center: center, Preview: targets.Select(f => f.Id).ToArray(), Rotation: areaRotation),
+                        null, CombatDestination(), room.Id, TurnId: battle?.TurnId, Center: center, Preview: targets.Select(f => f.Id).ToArray()),
                         activity: $"Use {chosen.Name} on {targets.Length} targets");
                     areaSkill = null;
                 }

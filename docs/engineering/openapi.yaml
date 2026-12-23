@@ -11216,6 +11216,73 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Season owner
       x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/combat/terrain:
+    get:
+      operationId: readTerrainLibrary
+      summary: Read the terrain library
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerrainLibrary'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season member
+      x-implementation-status: implemented
+    put:
+      operationId: saveTerrainLibrary
+      summary: Save the terrain library
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerrainLibrary'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerrainLibraryResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/inspect/{characterId}:
     get:
       operationId: inspectCharacter
@@ -12559,7 +12626,7 @@ components:
         color:
           type: integer
           minimum: 0
-          maximum: 7
+          maximum: 31
         text:
           type: string
           maxLength: 100
@@ -12571,12 +12638,17 @@ components:
       type: object
       properties:
         enemyAttack: {$ref: '#/components/schemas/EnemyAttack'}
+        paint: {type: array, items: {$ref: '#/components/schemas/PlaySessionCell'}}
         template: {$ref: '#/components/schemas/BoardTemplate'}
         turnId: {type: string, format: uuid, nullable: true}
         action:
           type: string
           enum:
           - start
+          - code
+          - join_code
+          - close
+          - paint
           - invite
           - accept
           - decline
@@ -12642,6 +12714,17 @@ components:
         layout: {$ref: '#/components/schemas/PlaySessionBoardLayout'}
         cells: {type: array, maxItems: 256, items: {$ref: '#/components/schemas/PlaySessionCell'}}
         labels: {type: array, minItems: 8, maxItems: 8, items: {type: string, maxLength: 32}}
+        palette: {type: array, items: {$ref: '#/components/schemas/TerrainTile'}}
+        notes: {type: string, nullable: true}
+        enemies:
+          type: array
+          items:
+            type: object
+            properties:
+              index: {type: integer}
+              label: {type: string}
+              stats: {type: object}
+              design: {$ref: '#/components/schemas/EnemyDesign'}
     PlaySessionBoardLayout:
       type: object
       properties:
@@ -12800,6 +12883,8 @@ components:
     PlaySessionView:
       type: object
       properties:
+        inviteCode: {type: string, nullable: true, maxLength: 6}
+        palette: {type: array, items: {$ref: '#/components/schemas/TerrainTile'}}
         terrainLabels: {type: array, nullable: true, items: {type: string}}
         encounter: {$ref: '#/components/schemas/SessionEncounter'}
         id:
@@ -13346,6 +13431,23 @@ components:
         hit: {$ref: '#/components/schemas/EnemyDice'}
         damage: {$ref: '#/components/schemas/EnemyDice'}
         pattern: {$ref: '#/components/schemas/AttackPattern'}
+    TerrainTile:
+      type: object
+      properties:
+        name: {type: string, maxLength: 32}
+        icon: {type: string}
+        color: {type: string, pattern: '^[0-9a-fA-F]{6}$'}
+        description: {type: string, maxLength: 160}
+    TerrainLibrary:
+      type: object
+      properties:
+        version: {type: integer}
+        tiles: {type: array, minItems: 8, maxItems: 32, items: {$ref: '#/components/schemas/TerrainTile'}}
+    TerrainLibraryResult:
+      type: object
+      properties:
+        operationId: {type: string, format: uuid}
+        result: {$ref: '#/components/schemas/TerrainLibrary'}
     EnemyLibrary:
       type: object
       properties:

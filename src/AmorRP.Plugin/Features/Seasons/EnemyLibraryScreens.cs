@@ -139,15 +139,16 @@ public sealed partial class SeasonsPanel
         return selected?.Id;
     }
 
-    private static int[]? PaintPattern(int[]? cells)
+    private static int[]? PaintPattern(int[]? cells, bool caster = false)
     {
         var enabled = cells != null;
-        if (ImGui.Checkbox("Custom area", ref enabled)) cells = enabled ? [23, 24, 25] : null;
+        if (ImGui.Checkbox("Custom area", ref enabled)) cells = enabled ? (caster ? [16, 17, 18] : [23, 24, 25]) : null;
         if (cells == null) return null;
-        Wrapped("Paint affected cells. The + marks the anchor you place on the board.");
-        if (ImGui.Button("Slash")) cells = [23, 24, 25];
+        Wrapped(caster ? "The + is your pawn. Paint facing up. The pattern turns toward your aim." : "Paint affected cells. The + marks the anchor you place on the board.");
+        if (ImGui.Button("Slash")) cells = (caster ? [16, 17, 18] : [23, 24, 25]);
         ImGui.SameLine();
-        if (ImGui.Button("Cone")) cells = [8, 9, 10, 11, 12, 16, 17, 18, 24];
+        if (ImGui.Button("Cone")) cells = caster ? [17, 9, 10, 11, 1, 2, 3, 4, 5] : [8, 9, 10, 11, 12, 16, 17, 18, 24];
+        if (caster) { ImGui.SameLine(); if (ImGui.Button("Line")) cells = [17, 10, 3]; }
         var size = Math.Max(10, Math.Min(ImGui.GetFrameHeight(), (ImGui.GetContentRegionAvail().X - 6 * ImGui.GetStyle().ItemSpacing.X) / 7));
         for (var i = 0; i < 49; i++)
         {

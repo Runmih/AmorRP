@@ -138,7 +138,10 @@ public sealed partial class CombatService
                 ApiFault.Require(source != null && body.Center is >= 0 && body.Center < room.GridSize * room.GridRows
                     && (skill.Range == 0 || SessionGrid.Distance(source.Index, body.Center.Value, room.GridSize) <= skill.Range),
                     422, "out_of_range", "Select a cell within range.");
-                var targets = SessionGrid.Targets(figures, room.GridSize, body.Center!.Value, skill, body.Rotation);
+                var aim = body.Center!.Value;
+                var origin = skill.Pattern == null ? aim : source!.Index;
+                var facing = AttackPattern.Facing(origin, aim, room.GridSize);
+                var targets = SessionGrid.Targets(figures, room.GridSize, origin, skill, facing);
                 ApiFault.Require(targets.Length > 0 && body.Preview != null && targets.Select(p => p.Id).SequenceEqual(body.Preview),
                     409, "preview_changed", "Targets changed. Review the highlighted area again.");
                 var results = new List<SkillResult>();

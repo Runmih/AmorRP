@@ -552,8 +552,8 @@ public sealed partial class FoundationTests
         await Edit(guest, new("accept", room));
         await Edit(host, new("notes", room, Notes: "The party enters.", NotesVersion: 1));
         await Edit(host, new("host_notes", room, Notes: "Secret passage", NotesVersion: 1));
-        await Reject(guest, endpoint, new PlaySessionEdit("host_notes", room, Notes: "Overwrite", NotesVersion: 2), HttpStatusCode.Forbidden);
-        Assert.Null((await View(guest)).PrivateHostNotes);
+        await Edit(guest, new("host_notes", room, Notes: "My notes", NotesVersion: 1));
+        Assert.Equal(new PlaySessionNotes("My notes", 2), (await View(guest)).PrivateHostNotes);
         Assert.Equal("The party enters.", (await View(guest)).Notes);
 
         await Edit(host, new("place_figurine", room, Figurine: new(Index: 1, Label: "E1", Enemy: true)));
@@ -592,10 +592,63 @@ public sealed partial class FoundationTests
         Assert.Equal(7 - result.Damage - cast.Amount, Assert.Single((await View(host)).Figurines!, figure => figure.Id == target.Id).Enemy!.HitPoints);
 
         await Edit(host, new("host", room, guestId));
-        Assert.Null((await View(host)).PrivateHostNotes);
-        Assert.Equal(new PlaySessionNotes(""), (await View(guest)).PrivateHostNotes);
+        Assert.Equal(new PlaySessionNotes("Secret passage", 2), (await View(host)).PrivateHostNotes);
+        Assert.Equal(new PlaySessionNotes("My notes", 2), (await View(guest)).PrivateHostNotes);
         await Edit(guest, new("host", room, hostId));
         Assert.Equal(new PlaySessionNotes("Secret passage", 2), (await View(host)).PrivateHostNotes);
+    }
+
+    [Fact]
+    public async Task Session_code_brush_map_restore_and_close_are_host_controlled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        await Login(host, "65531");
+        using var guest = factory.CreateClient();
+        await Login(guest, "65532");
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var endpoint = root + "/play-session/commands";
+        Task<Guid> Edit(HttpClient client, PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, endpoint, edit);
+        async Task<PlaySessionView> View(HttpClient client)
+        {
+            using var response = await client.PostAsync(root + "/play-session/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        async Task Reject(HttpClient client, string path, object body, HttpStatusCode expected)
+        {
+            using var request = Request(HttpMethod.Post, path, body);
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        var tiles = TerrainLibrary.Default;
+        var palette = await Command<TerrainLibrary>(host, HttpMethod.Put, root + "/combat/terrain",
+            tiles with { Tiles = [.. tiles.Tiles, new("Gate", "Door", "442200", "Locked")] });
+        var room = await Edit(host, new("start", Title: "Ruins"));
+        await Edit(host, new("code", room));
+        var view = await View(host);
+        var code = Assert.IsType<string>(view.InviteCode);
+        Assert.Equal(6, code.Length);
+        await Edit(guest, new("join_code", Title: code.ToLowerInvariant()));
+        Assert.Null((await View(guest)).InviteCode);
+        await Reject(guest, endpoint, new PlaySessionEdit("close", room), HttpStatusCode.Forbidden);
+        await Edit(host, new("paint", room, BoardVersion: view.BoardVersion, Paint: [new(0, 8, ""), new(1, 2, "")]));
+        view = await View(host);
+        Assert.Equal(2, view.Cells.Length);
+        var map = new BoardTemplate(view.Layout, view.Cells, Enumerable.Repeat("", 8).ToArray(), palette.Tiles,
+            [new(4, "E1", new("Guard", 2, 12), null)], "Find the gate");
+        await Edit(host, new("template", room, BoardVersion: view.BoardVersion, NotesVersion: view.NotesVersion, Template: map));
+        view = await View(guest);
+        Assert.Equal("Find the gate", view.Notes);
+        Assert.Equal(12, Assert.Single(view.Figurines!).Enemy!.HitPoints);
+        Assert.Equal("Gate", view.Palette![8].Name);
+        await Edit(host, new("close", room));
+        await Reject(guest, endpoint, new PlaySessionEdit("join_code", Title: code), HttpStatusCode.NotFound);
+        await Reject(host, endpoint, new PlaySessionEdit("select", room), HttpStatusCode.NotFound);
     }
 
     [Fact]

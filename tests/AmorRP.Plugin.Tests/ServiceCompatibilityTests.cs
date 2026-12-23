@@ -20,12 +20,13 @@ public sealed class ServiceCompatibilityTests
     [InlineData("2", "0.27.0.0", "0.24.0.0", false)]
     [InlineData("2", "0.28.0.0", "0.24.0.0", false)]
     [InlineData("2", "0.29.0.0", "0.24.0.0", false)]
-    [InlineData("2", "0.30.0.0", "0.24.0.0", true)]
-    [InlineData("1", "0.30.0.0", "0.24.0.0", false)]
-    [InlineData("3", "0.30.0.0", "0.24.0.0", false)]
+    [InlineData("2", "0.30.0.0", "0.24.0.0", false)]
+    [InlineData("2", "0.31.0.0", "0.24.0.0", true)]
+    [InlineData("1", "0.31.0.0", "0.24.0.0", false)]
+    [InlineData("3", "0.31.0.0", "0.24.0.0", false)]
     [InlineData("2", "invalid", "0.24.0.0", false)]
-    [InlineData("2", "0.30.0.0", "invalid", false)]
-    [InlineData("2", "0.30.0.0", "0.24.0.1", false)]
+    [InlineData("2", "0.31.0.0", "invalid", false)]
+    [InlineData("2", "0.31.0.0", "0.24.0.1", false)]
     public void Maintenance_versions_share_one_protocol_floor_and_incompatible_services_fail_closed(string api, string server, string minimumClient, bool accepted)
     {
         var capabilities = new CapabilitiesResponse(api, server, minimumClient, false, "", [], [], [], null!);

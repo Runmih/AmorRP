@@ -6,7 +6,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private enum CommunityBrowserPage { Overview, Character, Classes, Members, Groups, Noticeboard, Events, Badges, Gathering }
+    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events, Badges, Gathering }
     private CommunityBrowserPage? requestedCommunityPage;
     private bool requestedManagementMembers;
     public Action<WorkspaceKind>? OpenWorkspaceWindow { get; set; }
@@ -67,17 +67,19 @@ public sealed partial class SeasonsPanel
             if (requestedCommunityPage == page)
             {
                 requestedCommunityPage = null;
-                if (page is CommunityBrowserPage.Events or CommunityBrowserPage.Character or CommunityBrowserPage.Classes) ImGui.SetScrollY(0);
+                if (page is CommunityBrowserPage.Events or CommunityBrowserPage.Character) ImGui.SetScrollY(0);
             }
             if (page == CommunityBrowserPage.Events) DrawSeasonEvents();
             else if (community == null) DrawNoSeason();
             else
             {
+                if (page != CommunityBrowserPage.Character) choosingClasses = false;
                 switch (page)
                 {
                     case CommunityBrowserPage.Overview:
                         DrawHomeOverview(); DrawOwnPermitNotice(); DrawOwnershipOffer(); break;
-                    case CommunityBrowserPage.Classes:
+                    case CommunityBrowserPage.Character when choosingClasses:
+                        if (ImGui.Button("Back to character")) choosingClasses = false;
                         if (classState == null) DrawRefreshState(classRefresh, "Classes");
                         else if (SeasonGameplayUnavailable) DrawSelectedClassCards(classState.Policy.Classes.Where(c => classState.Selected.Contains(c.Id)).ToArray());
                         else DrawClassSelection(classState);
@@ -140,9 +142,14 @@ public sealed partial class SeasonsPanel
             DrawHuntingManagement();
             ImGui.EndTabItem();
         }
-        if (Owner && ImGui.BeginTabItem("Enemy library"))
+        if (Owner && ImGui.BeginTabItem("Session"))
         {
-            DrawEnemyLibrary();
+            if (ImGui.BeginTabBar("SessionLibrary"))
+            {
+                if (ImGui.BeginTabItem("Enemies")) { DrawEnemyLibrary(); ImGui.EndTabItem(); }
+                if (ImGui.BeginTabItem("Terrain")) { DrawTerrainLibrary(); ImGui.EndTabItem(); }
+                ImGui.EndTabBar();
+            }
             ImGui.EndTabItem();
         }
         if (Owner && ImGui.BeginTabItem("Classes"))

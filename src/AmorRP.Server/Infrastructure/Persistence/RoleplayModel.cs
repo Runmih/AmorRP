@@ -40,6 +40,8 @@ public sealed class PlaySessionRow
     public string Figurines { get; set; } = "[]";
     public string Notes { get; set; } = "";
     public int NotesVersion { get; set; } = 1;
+    public string? InviteCode { get; set; }
+    public string? TerrainPalette { get; set; }
     public string? TerrainLabels { get; set; }
     public string? Encounter { get; set; }
     public string HostNotes { get; set; } = "{}";
@@ -102,6 +104,7 @@ public sealed partial class AmorDbContext
             e.ToTable("play_sessions"); e.HasKey(x => new { x.SeasonId, x.Id });
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Figurines).HasDefaultValue("[]");
+            e.HasIndex(x => new { x.SeasonId, x.InviteCode }).IsUnique();
             e.Property(x => x.GridSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize);
             e.Property(x => x.GridRows).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultGridSize);
             e.Property(x => x.CellSize).HasDefaultValue(AmorRP.Contracts.Roleplay.PlaySessionEdit.DefaultCellSize);

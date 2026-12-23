@@ -650,6 +650,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(27);
 
+                    b.Property<string>("TerrainLibraryJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer");
 
@@ -2049,6 +2052,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasDefaultValue("{}");
 
+                    b.Property<string>("InviteCode")
+                        .HasColumnType("text");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2064,6 +2070,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("TerrainLabels")
                         .HasColumnType("text");
 
+                    b.Property<string>("TerrainPalette")
+                        .HasColumnType("text");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -2072,6 +2081,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasKey("SeasonId", "Id");
 
                     b.HasIndex("HostId");
+
+                    b.HasIndex("SeasonId", "InviteCode")
+                        .IsUnique();
 
                     b.ToTable("play_sessions", (string)null);
                 });
