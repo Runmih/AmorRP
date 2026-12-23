@@ -22,6 +22,7 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Proximity = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusEffectReference[]? OnKill = null)
 {
+    public const string Stun = "stun";
     public const string ArmorHp = "armor-hp";
     public const string KillTrigger = "on-kill";
     public const int MaximumKillEffects = 16;

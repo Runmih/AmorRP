@@ -11,16 +11,25 @@ public sealed partial class PlaySessionService
     private static bool IsFigurineAction(string action) =>
         action is "place_figurine" or "move_figurine" or "label_figurine" or "remove_figurine";
 
-    private static PlaySessionFigurine[] ReadFigurines(PlaySessionRow room) =>
+    internal static PlaySessionFigurine[] ReadFigurines(PlaySessionRow room) =>
         (JsonSerializer.Deserialize<PlaySessionFigurine[]>(room.Figurines) ?? [])
             .Select(figure => figure.OwnerId == null && figure.Enemy == null
                 ? figure with { Enemy = new(figure.Label) } : figure).ToArray();
 
-    private static void RemoveOwnedFigurine(PlaySessionRow room, Guid owner)
+    private async Task RemoveOwnedFigurine(PlaySessionRow room, Guid owner, CancellationToken ct)
     {
         var figures = ReadFigurines(room);
-        if (figures.Any(figure => figure.OwnerId == owner))
-            room.Figurines = JsonSerializer.Serialize(figures.Where(figure => figure.OwnerId != owner).ToArray());
+        if (!figures.Any(figure => figure.OwnerId == owner)) return;
+        room.Figurines = JsonSerializer.Serialize(figures.Where(figure => figure.OwnerId != owner).ToArray());
+        if (Turns(room) is not { } battle) return;
+        if (battle.Current.Player == owner)
+        {
+            await AdvanceTurn(room, battle, ct);
+            if (Turns(room) is not { } next) return;
+            battle = next;
+        }
+        var remaining = battle.Order.Where(unit => unit.Player != owner).ToArray();
+        Store(room, battle with { Order = remaining, Index = Array.FindIndex(remaining, unit => unit.Pawn == battle.Current.Pawn) });
     }
 
     private static void ChangeFigurine(PlaySessionRow room, Guid actor, PlaySessionEdit edit)

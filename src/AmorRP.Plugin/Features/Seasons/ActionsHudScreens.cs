@@ -151,7 +151,7 @@ public sealed partial class SeasonsPanel
             var button = CombatButtons.First(button => button.Id == id);
             ImGui.BeginDisabled(WriteBlocked || SeasonGameplayUnavailable);
             if (CombatIcon(button.Icon, button.Label + " check", id, size))
-                Mutate("POST", CombatPath + "/checks", new CombatCheck(id, CombatDestination()));
+                Mutate("POST", CombatPath + "/checks", new CombatCheck(id, CombatDestination(), playSession.Current?.Encounter?.TurnId));
             ImGui.EndDisabled();
         }
     }

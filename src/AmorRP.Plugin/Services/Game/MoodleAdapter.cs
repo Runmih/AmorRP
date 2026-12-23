@@ -22,11 +22,13 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
     private string? characterScope, lastAvailability, lastReadError, lastRemoval;
     private DateTimeOffset nextProbe;
     private bool ready;
+    public bool ApplicationVerified { get; private set; }
 
     public bool IsReady(string scope, DateTimeOffset now, Action<string, string, bool> report)
     {
         if (characterScope != scope)
         {
+            ApplicationVerified = false;
             attempts.Clear();
             characterScope = scope;
             lastAvailability = lastReadError = lastRemoval = null;
@@ -101,6 +103,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             MoodleStatus data = (2, grant.Id, effect.IconId, effect.Name, effect.Description, "",
                 (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, 1, 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
             var (outcome, details, verified) = TryApply(player, data, existed);
+            ApplicationVerified = verified;
             if (previous.Grant == null || previous.Outcome != outcome || previous.Grant.Effect != grant.Effect && !verified)
                 report($"{effect.Name} · {outcome}", details, !verified);
             var retry = grant.ExpiresAt == null ? remaining.TotalSeconds / 2 : 5;

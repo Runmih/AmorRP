@@ -1640,6 +1640,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("uuid[]");
 
+                    b.Property<string>("Nickname")
+                        .HasColumnType("text");
+
                     b.Property<long>("Owned")
                         .HasColumnType("bigint");
 
@@ -2014,6 +2017,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(40);
+
+                    b.Property<string>("Encounter")
+                        .HasColumnType("text");
 
                     b.Property<string>("Figurines")
                         .IsRequired()

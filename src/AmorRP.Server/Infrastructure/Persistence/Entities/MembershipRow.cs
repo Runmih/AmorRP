@@ -17,6 +17,7 @@ public sealed class MembershipRow
     public Guid CharacterId { get; set; }
     public string Status { get; set; } = "active";
     public Guid[] ReadAnnouncementIds { get; set; } = [];
+    public string? Nickname { get; set; }
     public string Description { get; set; } = "";
     public string[] Capabilities { get; set; } = [];
     public bool CombatRestricted { get; set; }

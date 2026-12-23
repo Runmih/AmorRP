@@ -21,6 +21,13 @@ public sealed partial class SeasonResourceService
         var replay = await commands.ReplayAsync(http, scope, body, ct);
         if (replay != null) return commands.Replay(replay);
         CommandStore.Match(http, SeasonAccess.MemberETag(member));
+        if (body.Nickname is { } nickname)
+        {
+            nickname = nickname.Trim();
+            ApiFault.Require(PlainText.Error(nickname, MemberDescriptionEdit.MaximumNickname, required: false) == null
+                && !nickname.Contains("##", StringComparison.Ordinal), 422, "invalid_nickname", "Enter a nickname up to 32 characters without ##.");
+            member.Nickname = nickname.Length == 0 ? null : nickname;
+        }
         member.Description = body.Description; member.Version++; community.Version++;
         var op = commands.New(http, scope, body, actor, communityId, "member.description");
         op.SubjectCharacterId = actor; op.Summary = "Character description updated.";

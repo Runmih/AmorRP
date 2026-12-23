@@ -12474,6 +12474,7 @@ components:
     PlaySessionEdit:
       type: object
       properties:
+        turnId: {type: string, format: uuid, nullable: true}
         action:
           type: string
           enum:
@@ -12492,6 +12493,12 @@ components:
           - move_figurine
           - label_figurine
           - remove_figurine
+          - begin_combat
+          - end_combat
+          - end_turn
+          - enemy_attack
+          - enemy_stats
+          - host_notes
         sessionId:
           type: string
           format: uuid
@@ -12614,6 +12621,8 @@ components:
     PlaySessionPlayer:
       type: object
       properties:
+        scores: {type: array, nullable: true, items: {type: integer}}
+        armorClass: {type: integer, nullable: true}
         id:
           type: string
           format: uuid
@@ -12660,9 +12669,30 @@ components:
       - roll
       - detail
       - at
+    SessionUnit:
+      type: object
+      properties:
+        pawn: {type: string, format: uuid}
+        player: {type: string, format: uuid, nullable: true}
+        initiative: {type: integer}
+        movement: {type: integer}
+        stun: {type: integer, description: Number of full turns to skip.}
+        stunSource: {type: string, format: uuid, nullable: true}
+    SessionEncounter:
+      type: object
+      nullable: true
+      properties:
+        turnId: {type: string, format: uuid}
+        order: {type: array, items: {$ref: '#/components/schemas/SessionUnit'}}
+        index: {type: integer}
+        round: {type: integer}
+        moved: {type: integer}
+        acted: {type: boolean}
+        skipped: {type: string}
     PlaySessionView:
       type: object
       properties:
+        encounter: {$ref: '#/components/schemas/SessionEncounter'}
         id:
           type: string
           format: uuid
@@ -12880,6 +12910,7 @@ components:
           - upgrade
           - recover
           - armor-hp
+          - stun
           - on-kill
         amount:
           type: integer
@@ -12990,6 +13021,8 @@ components:
     CombatSkill:
       type: object
       properties:
+        range: {type: integer, minimum: 0, maximum: 16, default: 0, description: Zero means unlimited range.}
+        radius: {type: integer, minimum: 0, maximum: 8, default: 0, description: Square radius around the selected cell.}
         alwaysActive:
           type: boolean
           default: false
@@ -13079,6 +13112,11 @@ components:
     SkillUse:
       type: object
       properties:
+        sessionId: {type: string, format: uuid, nullable: true}
+        enemyId: {type: string, format: uuid, nullable: true}
+        turnId: {type: string, format: uuid, nullable: true}
+        center: {type: integer, nullable: true}
+        preview: {type: array, nullable: true, items: {type: string, format: uuid}}
         skillId:
           type: string
           format: uuid
@@ -13096,6 +13134,7 @@ components:
     SkillResult:
       type: object
       properties:
+        rollDetail: {type: string, nullable: true}
         skill:
           type: string
         actor:
@@ -13480,6 +13519,9 @@ components:
     CombatAttack:
       type: object
       properties:
+        sessionId: {type: string, format: uuid, nullable: true}
+        enemyId: {type: string, format: uuid, nullable: true}
+        turnId: {type: string, format: uuid, nullable: true}
         targetId:
           type: string
           format: uuid
@@ -13491,6 +13533,7 @@ components:
     CombatCheck:
       type: object
       properties:
+        turnId: {type: string, format: uuid, nullable: true}
         ability:
           type: string
           enum:
@@ -13542,6 +13585,7 @@ components:
     CombatHit:
       type: object
       properties:
+        hpLost: {type: integer, nullable: true}
         armor:
           allOf:
           - $ref: '#/components/schemas/ArmorDamage'
@@ -15561,6 +15605,7 @@ components:
     Member:
       type: object
       properties:
+        nickname: {type: string, nullable: true, maxLength: 32}
         craftingLimits:
           nullable: true
           description: Overrides are visible to the character and authorized staff.
@@ -17045,6 +17090,7 @@ components:
     MemberDescriptionEdit:
       type: object
       properties:
+        nickname: {type: string, nullable: true, maxLength: 32}
         description:
           type: string
           description: At most 300 Unicode text elements; ordinary newlines allowed; empty clears the description.

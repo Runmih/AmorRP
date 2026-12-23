@@ -271,7 +271,21 @@ public sealed partial class SeasonsPanel
                 if (RowAction(FontAwesomeIcon.Times, person.Invited ? "Withdraw invitation" : "Remove player", destructive: true))
                     ChangePlaySession(new("kick", room.Id, person.Id), "Remove session player");
             }
-            if (person.Vitals is { } vitals) DrawSessionUnitVitals(vitals);
+            if (person.Vitals is { } vitals)
+            {
+                DrawSessionUnitVitals(vitals);
+                if (person.Scores is { Length: 6 } scores)
+                {
+                    ImGui.TextColored(InventoryGold, $"AC {person.ArmorClass} · Hover for stats");
+                    if (ImGui.IsItemHovered())
+                    {
+                        ImGui.BeginTooltip();
+                        ImGui.TextUnformatted($"STR {scores[0]}    DEX {scores[1]}    CON {scores[2]}");
+                        ImGui.TextUnformatted($"INT {scores[3]}    WIS {scores[4]}    CHA {scores[5]}");
+                        ImGui.EndTooltip();
+                    }
+                }
+            }
             if (!person.Invited && (person.Id != session?.Character.Id || host && controlledEnemyId != null))
                 DrawSessionTargetButton(new(person.Id, null));
             EndContentCard(SessionPlayerOutline);
@@ -334,7 +348,7 @@ public sealed partial class SeasonsPanel
             ImGui.PushID(entry.Id.ToString());
             BeginContentCard("SessionRoll", entry.Roller);
             Wrapped(entry.Action);
-            if (entry.Roll is { } roll)
+            if (entry.Roll is { } roll && entry.Detail.Length == 0)
             {
                 var modifier = roll.Modifier + roll.Proficiency + roll.StatusModifier;
                 ImGui.TextColored(InventoryGold, $"{roll.Die} {Signed(modifier)} = {roll.Total}");
@@ -347,6 +361,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawPlayBoard(PlaySessionView room, bool host)
     {
+        DrawInitiative(room, host);
         if (host)
         {
             if (UiPanels.HeadingButton("Board", "Board settings", "Board settings")) boardSettingsSlide.Open = !boardSettingsSlide.Open;
@@ -380,7 +395,7 @@ public sealed partial class SeasonsPanel
         if (openCell) ImGui.OpenPopup("Session cell");
         DrawSessionActions(room);
         ImGui.Separator();
-        DrawBoardTools(room, host);
+        if (room.Encounter == null) DrawBoardTools(room, host);
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (layout.Columns != boardDraftLayout?.Columns || layout.RowCount != boardDraftLayout?.RowCount)
         {
@@ -463,6 +478,7 @@ public sealed partial class SeasonsPanel
         Dictionary<int, PlaySessionCell> cells, Dictionary<int, PlaySessionFigurine> figurines)
     {
         var openCell = false;
+        var area = AreaSkill(room);
         for (var index = 0; index < layout.CellCount; index++)
         {
             if (index % layout.Columns == 0) ImGui.SetCursorPosX(boardLeft);
@@ -471,8 +487,11 @@ public sealed partial class SeasonsPanel
             cells.TryGetValue(index, out var cell);
             figurines.TryGetValue(index, out var figure);
             var color = BoardColors[cell?.Color ?? 0];
+            if (area != null && areaCenter is { } center && SessionGrid.Distance(center, index, layout.Columns) <= area.Radius)
+                color = index == center ? new Vector4(.85f, .6f, .2f, 1) : new Vector4(.18f, .54f, .65f, 1);
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = UiPanels.TintedButton(label + "###BoardCell", new Vector2(cellSize), color);
+            if (selected && area != null) { areaCenter = index; selected = false; }
             if (figure != null)
             {
                 var target = FigurineTarget(figure);

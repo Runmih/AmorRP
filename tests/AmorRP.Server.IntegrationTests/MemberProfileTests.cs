@@ -22,7 +22,8 @@ public sealed partial class FoundationTests
         using var member = factory.CreateClient(); var identity = await Login(member, "761"); await Enroll(member, community);
         var current = await ReadProfile(member, community, identity.Character.Id); Assert.Equal("", current.Description);
         var saved = await Command<Member>(member, HttpMethod.Patch, $"/api/v2/seasons/{community.Id}/members/{identity.Character.Id}/description",
-            new MemberDescriptionEdit("A wandering healer.\nLikes tea <3"), current.Etag);
+            new MemberDescriptionEdit("A wandering healer.\nLikes tea <3", "Healer"), current.Etag);
+        Assert.Equal("Healer", (await ReadProfile(owner, community, identity.Character.Id)).Nickname);
         Assert.Equal("A wandering healer.\nLikes tea <3", (await ReadProfile(owner, community, identity.Character.Id)).Description);
         Assert.Equal(current.Version + 1, saved.Version);
         foreach (var attempt in new[] { (owner, identity.Character.Id, saved.Etag), (member, ownerIdentity.Character.Id, (await ReadProfile(member, community, ownerIdentity.Character.Id)).Etag) })
@@ -33,6 +34,7 @@ public sealed partial class FoundationTests
         }
         Assert.Equal(saved.Description, (await ReadProfile(member, community, identity.Character.Id)).Description);
         var otherCommunity = await Create(member, "Different RP setting");
+        Assert.Null((await ReadProfile(member, otherCommunity, identity.Character.Id)).Nickname);
         Assert.Equal("", (await ReadProfile(member, otherCommunity, identity.Character.Id)).Description);
         using var stranger = factory.CreateClient(); await Login(stranger, "762");
         using var hidden = await stranger.GetAsync($"/api/v2/seasons/{community.Id}/members/{identity.Character.Id}", TestContext.Current.CancellationToken);

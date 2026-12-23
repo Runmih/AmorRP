@@ -7,6 +7,7 @@ using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
+using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Features.Currency;
 using AmorRP.Server.Features.Moodles;
 using AmorRP.Server.Features.Inventory;
@@ -352,6 +353,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var weapon = await GearAsync(attacker, attacker.WeaponId, "weapon", ct);
             var target = targetMember != null ? await SheetAsync(id, targetMember.CharacterId, false, ct) : null;
             ApiFault.Require((enemy?.Stats.HitPoints ?? target!.HitPoints) > 0, 409, "target_downed", "That unit is already Downed.");
+            var previousHp = enemy?.Stats.HitPoints ?? target!.HitPoints;
             var ac = enemy?.ArmorClass ?? await TargetArmorClassAsync(target!, ct);
             var attack = await AttackProfileAsync(season, member, attacker, weapon, ct);
             var die = RandomNumberGenerator.GetInt32(1, 21);
@@ -375,7 +377,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             if (armor != null) operation.Summary += " " + ArmorSummary(armor) + ".";
             if (onKill != null) operation.Summary += " " + onKill + ".";
             return new CombatHit(names[member.CharacterId], targetName, attack.Weapon, roll, ac, hit, critical,
-                damage, hp, hp == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding, armor, onKill);
+                damage, hp, hp == 0, rolledDamage, diceCount, attack.DamageDiceSides, stayedStanding, armor, onKill, previousHp - hp);
         }, ct);
 
     private Task<IResult> HealthAsync(HttpContext h, Guid id, Guid character, CombatHealthEdit body, CancellationToken ct) =>
@@ -466,9 +468,37 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         if (replay != null) return commands.Replay(replay);
         var op = commands.New(h, scope, body, actor, seasonId, kind);
         op.SubjectCharacterId = actor;
-        var value = await apply(season, member, op);
         var sessionId = body switch { CombatAttack attack => attack.SessionId, SkillUse skill => skill.SessionId, _ => null };
-        await AmorRP.Server.Features.Roleplay.PlaySessionService.RecordRoll(db, op, value, sessionId, ct);
+        if (body is CombatAttack or SkillUse or CombatCheck)
+        {
+            var token = body switch { CombatAttack attack => attack.TurnId, SkillUse skill => skill.TurnId, CombatCheck check => check.TurnId, _ => null };
+            var battleRoom = await PlaySessionService.BattleFor(db, seasonId, actor, ct);
+            if (battleRoom != null)
+            {
+                ApiFault.Require(body is CombatCheck || sessionId == battleRoom.Id, 409, "use_board", "Use the Session board during combat.");
+                sessionId = battleRoom.Id;
+                var battle = PlaySessionService.Turns(battleRoom)!;
+                PlaySessionService.CheckTurn(battle, token, actor);
+                if (body is CombatAttack strike)
+                    RequireRange(battleRoom, actor, strike.TargetId, strike.EnemyId, 1);
+                PlaySessionService.Store(battleRoom, battle with { Acted = true });
+            }
+            else
+            {
+                ApiFault.Require(token == null, 409, "turn_changed", "The encounter changed. Refresh the session.");
+                var recipient = body switch { CombatAttack a => a.TargetId, SkillUse s => s.TargetId, _ => (Guid?)null };
+                if (recipient is { } target && target != Guid.Empty && target != actor)
+                    ApiFault.Require(await PlaySessionService.BattleFor(db, seasonId, target, ct) == null,
+                        409, "already_fighting", "This player is fighting in another session.");
+                if (sessionId is { } sid)
+                    ApiFault.Require((await db.PlaySessions.FindAsync([seasonId, sid], ct))?.Encounter == null,
+                        409, "not_in_lineup", "Only participants in initiative can act.");
+            }
+            ApiFault.Require(!(await effects.ActiveModifiersAsync(seasonId, actor, ct)).Any(e => e.Kind == StatusEffect.Stun),
+                409, "stunned", "You are stunned and cannot act.");
+        }
+        var value = await apply(season, member, op);
+        await PlaySessionService.RecordRoll(db, op, value, sessionId, ct);
         var result = await commands.SaveAsync(h, op, new CommandResult<T>(op.Id, value), ct);
         await transaction.CommitAsync(ct);
         return result;

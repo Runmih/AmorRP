@@ -64,7 +64,8 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
         var visibleMembers = globalRoster ? creationRoster.Items.Select(row => row.Character).ToArray()
             : (appliedMemberSearch.Length > 0 ? memberSearchResults : members)
-                .Where(row => view != MemberView.Directory || row.Status == "active").Select(row => row.Character).ToArray();
+                .Where(row => view != MemberView.Directory || row.Status == "active").Select(row => row.Nickname == null ? row.Character
+                    : row.Character with { DisplayName = $"{row.Nickname} ({row.Character.DisplayName})" }).ToArray();
         if (appliedMemberSearch.Length > 0 && visibleMembers.Length == 0) Wrapped("No members found.");
         Guid? clicked = null;
         if (ImGui.BeginTable("MemberRows", 1, ListRows))

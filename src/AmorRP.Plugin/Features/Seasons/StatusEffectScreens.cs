@@ -14,8 +14,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -134,6 +134,12 @@ public sealed partial class SeasonsPanel
                     }
                     if (usesAbility) ImGui.Combo(type == "check" ? "Ability check" : "Ability score", ref ability, SkillAbilities, SkillAbilities.Length);
                     if (isKill) onKill = DrawKillEffects(draft.Id, draft.OnKill ?? []);
+                    else if (type == StatusEffect.Stun)
+                    {
+                        ImGui.InputInt("Turns to skip in combat", ref amount);
+                        amount = Math.Clamp(amount, 1, 10);
+                        Wrapped("Outside initiative, the duration below blocks attacks and abilities.");
+                    }
                     else if (modifier != 0) ImGui.InputInt(isArmor ? "Armor HP" : type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
                     if (proximity == null)
                     {
@@ -213,9 +219,7 @@ public sealed partial class SeasonsPanel
 
     private StatusProximity DrawProximityRule(Guid effectId, StatusProximity rule)
     {
-        var automatic = !rule.OnUse;
-        ImGui.Checkbox("Automatic in a session", ref automatic);
-        Wrapped("Skills and items can activate the effect in a shared session.");
+        Wrapped("Use a skill or item in a session, or grant an always-active spell for nearby players.");
         var mode = rule.Mode == "aura" ? 1 : 0;
         FieldLabel("Behavior");
         ImGui.Combo("##ProximityBehavior", ref mode, ["Pack", "Aura"], 2);
@@ -241,7 +245,7 @@ public sealed partial class SeasonsPanel
         if (mode == 0) ImGui.SliderInt("Maximum stacks", ref stacks, 1, StatusProximity.StackLimit);
         var self = mode == 1 ? DrawAuraBearerEffect(effectId, rule.SelfEffect) : null;
         return new(mode == 0 ? "pack" : "aura", source == 0 ? selected : null, source == 1 ? selected : null,
-            radius, mode == 0 ? stacks : 1, OnUse: !automatic, SelfEffect: self);
+            radius, mode == 0 ? stacks : 1, OnUse: true, SelfEffect: self);
     }
 
     private StatusEffectReference? DrawAuraBearerEffect(Guid aura, StatusEffectReference? selected)
@@ -283,7 +287,7 @@ public sealed partial class SeasonsPanel
         }
         else allowOverflow = false;
         amount = Math.Clamp(amount, 1, ProgressionRules.MaximumUpgradeAmount);
-        if (upgrade) ImGui.TextDisabled("Consumable only · Once per character per season");
+        if (upgrade) ImGui.TextDisabled("Consumable only · Repeatable");
         return resources[index];
     }
 
@@ -316,6 +320,7 @@ public sealed partial class SeasonsPanel
                 "debuffs" => "Instant · Removes all active debuffs",
                 _ => "Instant · Removes a specific effect"
             };
+        if (effect.Modifier == StatusEffect.Stun) return $"Stun · {effect.Amount} turn(s) / {effect.DurationSeconds}s outside combat";
         if (effect.Modifier == "upgrade") return $"Permanent · +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
         if (effect.Modifier == "recover") return effect.RestoreFull
             ? $"Instant · Restores full {ProgressionRules.ResourceName(effect.Resource)}"
@@ -335,7 +340,7 @@ public sealed partial class SeasonsPanel
         };
         if (effect.Proximity is { } nearby)
             return $"{modifier} · {(nearby.Mode == "pack" ? $"Pack · up to {nearby.MaximumStacks} stacks" : "Aura")} · {nearby.Radius} yalms"
-                + (whileCarried ? " · While carried" : nearby.OnUse ? " · On use" : " · Automatic in session");
+                + (whileCarried ? " · While carried" : " · Requires a source");
         return (whileCarried ? $"{modifier} · While carried" : $"{modifier} · {TimeSpan.FromSeconds(effect.DurationSeconds):g}")
             + (effect.Moodle is { } visual ? $" · {visual.Name} Moodle" : "");
     }

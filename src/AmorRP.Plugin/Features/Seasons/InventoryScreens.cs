@@ -110,7 +110,7 @@ public sealed partial class SeasonsPanel
             ImGui.SameLine();
         }
         ImGui.BeginDisabled(item.Available < 1);
-        var openDiscard = ActionButton("Discard", mutation: false);
+        var openDiscard = RowAction(Dalamud.Interface.FontAwesomeIcon.Trash, "Discard", destructive: true, tooltip: "Delete item…");
         ImGui.EndDisabled();
         ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
         Wrapped(item.Name);

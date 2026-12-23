@@ -40,6 +40,7 @@ public sealed class PlaySessionRow
     public string Figurines { get; set; } = "[]";
     public string Notes { get; set; } = "";
     public int NotesVersion { get; set; } = 1;
+    public string? Encounter { get; set; }
     public string HostNotes { get; set; } = "{}";
 }
 

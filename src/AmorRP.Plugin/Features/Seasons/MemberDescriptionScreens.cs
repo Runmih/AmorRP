@@ -9,11 +9,13 @@ public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<Member> characterDescriptionRefresh = new(TimeSpan.FromMinutes(1));
     private Member? characterDescriptionProfile;
+    private string nickname = "", savedNickname = "";
     private string memberDescription = "", savedMemberDescription = "";
     private string? descriptionEtag;
 
     private void ResetMemberDescription(Member member)
     {
+        nickname = savedNickname = member.Nickname ?? "";
         memberDescription = savedMemberDescription = member.Description;
         descriptionEtag = member.Etag;
     }
@@ -22,6 +24,7 @@ public sealed partial class SeasonsPanel
     {
         characterDescriptionRefresh.Reset();
         characterDescriptionProfile = null;
+        nickname = savedNickname = "";
         memberDescription = savedMemberDescription = "";
         descriptionEtag = null;
     }
@@ -47,22 +50,24 @@ public sealed partial class SeasonsPanel
         }
         // Background refreshes may update an untouched description, but must
         // preserve a draft and its concurrency token if the saved text changed.
-        if (memberDescription == savedMemberDescription) ResetMemberDescription(member);
-        else if (savedMemberDescription == member.Description) descriptionEtag = member.Etag;
+        if (memberDescription == savedMemberDescription && nickname == savedNickname) ResetMemberDescription(member);
+        else if (savedMemberDescription == member.Description && savedNickname == (member.Nickname ?? "")) descriptionEtag = member.Etag;
         ImGui.BeginDisabled(WriteBlocked);
+        ImGui.InputTextWithHint("Nickname", "Leave blank for your character name", ref nickname, MemberDescriptionEdit.MaximumNickname * 4 + 1);
         WrappedInput("##CharacterDescription", ref memberDescription, 65536,
             new(-1, ImGui.GetTextLineHeightWithSpacing() * 7), maximumCharacters: MemberDescriptionEdit.MaximumCharacters);
         ImGui.EndDisabled();
         ImGui.TextDisabled($"{PlainText.Characters(memberDescription)}/{MemberDescriptionEdit.MaximumCharacters}");
         var error = PlainText.Error(memberDescription, MemberDescriptionEdit.MaximumCharacters, multiline: true, required: false);
         if (error != null) Wrapped(error);
-        var conflict = savedMemberDescription != member.Description;
+        var conflict = savedMemberDescription != member.Description || savedNickname != (member.Nickname ?? "");
+        var changed = memberDescription != member.Description || nickname != (member.Nickname ?? "");
         if (conflict) Wrapped("Your description changed elsewhere. Reload it before saving.");
-        ImGui.BeginDisabled(error != null || conflict || memberDescription == member.Description);
-        if (ActionButton("Save description"))
-            Mutate("PATCH", $"api/v2/seasons/{community!.Id}/members/{member.Character.Id}/description", new MemberDescriptionEdit(memberDescription), descriptionEtag ?? member.Etag);
+        ImGui.BeginDisabled(error != null || conflict || !changed);
+        if (ActionButton("Save profile"))
+            Mutate("PATCH", $"api/v2/seasons/{community!.Id}/members/{member.Character.Id}/description", new MemberDescriptionEdit(memberDescription, nickname), descriptionEtag ?? member.Etag);
         ImGui.EndDisabled();
-        if (memberDescription != member.Description)
+        if (changed)
         {
             ImGui.SameLine();
             if (ImGui.Button(conflict ? "Reload description" : "Cancel edit")) ResetMemberDescription(member);
@@ -75,6 +80,6 @@ public sealed partial class SeasonsPanel
         characterDescriptionRefresh.Invalidate();
         characterDescriptionProfile = member;
         ResetMemberDescription(member);
-        actionResult = "Description saved.";
+        actionResult = "Profile saved.";
     }
 }

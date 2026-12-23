@@ -85,7 +85,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Permanent_upgrades_change_resources_once_and_active_modifiers_report_their_expiration()
+    public async Task Permanent_upgrades_change_resources_repeatedly_and_active_modifiers_report_their_expiration()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -109,10 +109,9 @@ public sealed partial class FoundationTests
             await Command<StatusEffect>(owner, HttpMethod.Post, TestPath(effect), etag: Version(effect));
             if (resource == "hp") hpUpgrade = effect;
         }
-        using (var retry = Request(HttpMethod.Post, TestPath(hpUpgrade!), etag: Version(hpUpgrade!)))
-        using (var denied = await owner.SendAsync(retry, ct)) Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        await Command<StatusEffect>(owner, HttpMethod.Post, TestPath(hpUpgrade!), etag: Version(hpUpgrade!));
         var upgraded = (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
-        Assert.Equal(before.MaxHitPoints + 3, upgraded.MaxHitPoints);
+        Assert.Equal(before.MaxHitPoints + 5, upgraded.MaxHitPoints);
         Assert.Equal(upgraded.MaxHitPoints, upgraded.HitPoints);
         Assert.Equal(before.MaxAbilityPoints + 2, upgraded.MaxAbilityPoints);
         Assert.Equal(upgraded.MaxAbilityPoints, upgraded.AbilityPoints);

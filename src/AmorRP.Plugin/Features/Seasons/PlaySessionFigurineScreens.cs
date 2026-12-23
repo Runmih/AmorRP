@@ -108,6 +108,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine figure, bool host)
     {
+        if (room.Encounter is { } battle && battle.Current.Pawn != figure.Id) return;
         if (!CanEditBoard || !CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
         SetBoardPayload(new(room.Id, room.BoardVersion, BoardTool.MovePawn, figure.Id, figure.Version));
         var previewSize = ImGui.GetFrameHeight() * 1.8f;
@@ -128,7 +129,7 @@ public sealed partial class SeasonsPanel
                 switch (drop.Tool)
                 {
                     case BoardTool.MovePawn when figure == null:
-                        ChangePlaySession(new("move_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(drop.Id, index, Version: drop.Version)), "Move pawn");
+                        ChangePlaySession(new("move_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(drop.Id, index, Version: drop.Version), TurnId: room.Encounter?.TurnId), "Move pawn");
                         break;
                     case BoardTool.PlayerPawn when figure == null:
                     case BoardTool.EnemyPawn when figure == null && host:

@@ -190,6 +190,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     private static bool ValidModifier(StatusEffect effect) => effect.Modifier switch
     {
+        StatusEffect.Stun => effect.Amount is >= 1 and <= 10 && effect.Ability == null && effect.Proximity == null,
         "display" => effect.Amount == 0 && effect.Ability == null && effect.Moodle != null,
         "ac" or "attack" => effect.Amount is >= -10 and <= 10 and not 0 && effect.Ability == null,
         "check" or "stat" => effect.Amount is >= -10 and <= 10 and not 0 && CombatRules.Abilities.Contains(effect.Ability!),
@@ -216,6 +217,13 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             return (true, await progression.ApplyInstantAsync(season, character, effect, ct, constitution));
         }
         var now = time.GetUtcNow();
+        if ((effect.Modifier == StatusEffect.Stun || effect.Dispel != null)
+            && await PlaySessionService.BattleFor(db, season, character, ct) is { } room)
+        {
+            var pawn = PlaySessionService.Turns(room)!.Order.Single(unit => unit.Player == character).Pawn;
+            PlaySessionService.UpdateStun(room, pawn, effect);
+            if (effect.Modifier == StatusEffect.Stun) return (true, $"Stunned for {effect.Amount} turn(s)");
+        }
         if (effect.Dispel is { } dispel)
             return (true, await DispelAsync(season, character, dispel, now, ct));
         var current = db.StatusGrants.Local.FirstOrDefault(row => row.CommunityId == season
@@ -285,8 +293,8 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         foreach (var grant in db.StatusGrants.Local.Where(row => row.CommunityId == season && row.CharacterId == character && row.ExpiresAt > now))
         {
             var active = Decode(grant.EffectJson)!;
-            var debuff = active.Modifier == "hunting-risk" ? active.Amount > 0
-                : active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true;
+            var debuff = active.Modifier == StatusEffect.Stun || (active.Modifier == "hunting-risk" ? active.Amount > 0
+                : active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true);
             if (dispel.Kind == "specific" ? active.Id != dispel.EffectId : debuff != (dispel.Kind == "debuffs")) continue;
             grant.ExpiresAt = now;
             removed.Add(active.Name);

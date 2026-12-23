@@ -29,7 +29,6 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
         if (effect.Modifier == "recover") return await RecoverAsync(season, character, effect, ct, constitutionEffect);
 
         var sheet = await SheetAsync(db, season, character, true, ct);
-        ApiFault.Require(!sheet.AppliedUpgrades.Contains(effect.Id), 409, "upgrade_already_used", "This character already received that permanent upgrade this season.");
         var beforeMaxHp = MaximumHp(sheet);
         switch (effect.Resource)
         {
@@ -66,7 +65,6 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
                 break;
         }
         if (sheet.HitPoints > 0) sheet.HitPoints = (int)Math.Min(int.MaxValue, (long)sheet.HitPoints + MaximumHp(sheet) - beforeMaxHp);
-        sheet.AppliedUpgrades = [.. sheet.AppliedUpgrades, effect.Id];
         sheet.Version++;
         return $"Permanently gained +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
     }

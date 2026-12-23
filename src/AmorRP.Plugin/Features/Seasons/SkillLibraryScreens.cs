@@ -112,6 +112,8 @@ public sealed partial class SeasonsPanel
         var saveDc = skill.SaveDc;
         var apCost = skill.ApCost;
         var alwaysActive = skill.AlwaysActive;
+        var range = skill.Range;
+        var radius = skill.Radius;
 
         ImGui.PushID(skill.Id.ToString("N"));
         BeginContentCard("AbilityCard", "Ability");
@@ -131,6 +133,14 @@ public sealed partial class SeasonsPanel
         {
             ImGui.InputInt("AP cost", ref apCost);
             ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
+            if (target != 0)
+            {
+                DrawSectionHeading("Session board");
+                ImGui.InputInt("Range (0 = unlimited)", ref range);
+                ImGui.InputInt("Area radius (0 = single)", ref radius);
+                if (radius > 0) Wrapped(skill.Effects.Any(effect => effect.Kind == "damage")
+                    ? "Hits enemy pawns in the highlighted area." : "Affects players in the highlighted area.");
+            }
             DrawSectionHeading("Resolution");
             ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
             if (resolution != 0)
@@ -164,6 +174,8 @@ public sealed partial class SeasonsPanel
             Target = alwaysActive || target == 0 ? "self" : "selected",
             Resolution = alwaysActive ? "automatic" : resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
             RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects,
+            Range = alwaysActive || target == 0 ? 0 : Math.Clamp(range, 0, 16),
+            Radius = alwaysActive || target == 0 ? 0 : Math.Clamp(radius, 0, 8),
             ApCost = alwaysActive ? 0 : Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost), AlwaysActive = alwaysActive
         };
     }

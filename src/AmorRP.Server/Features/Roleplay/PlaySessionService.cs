@@ -96,13 +96,19 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         MembershipRow member, DateTimeOffset now, CancellationToken ct)
     {
         var playerIds = roster.Select(row => row.CharacterId).ToArray();
-        var characters = await db.Characters.Where(row => playerIds.Contains(row.Id))
-            .Select(row => new { row.Id, row.DisplayName, row.HomeWorldId }).ToDictionaryAsync(row => row.Id, ct);
+        var characters = await (from row in db.Characters
+            join profile in db.Memberships on row.Id equals profile.CharacterId
+            where profile.CommunityId == season.Id && playerIds.Contains(row.Id)
+            select new { row.Id, DisplayName = profile.Nickname ?? row.DisplayName, row.HomeWorldId }).ToDictionaryAsync(row => row.Id, ct);
         var host = room.HostId == member.CharacterId;
-        var vitals = host ? await RosterVitals(season, roster, ct) : [];
+        var visible = host ? roster : roster.Where(player => player.CharacterId == member.CharacterId).ToArray();
+        var vitals = await RosterVitals(season, visible, ct);
+        var stats = new Dictionary<Guid, (int[] Scores, int ArmorClass)>();
+        foreach (var id in vitals.Keys) stats[id] = await combat.SessionStats(season.Id, id, ct);
         var players = roster.OrderBy(row => row.JoinedAt ?? row.AddedAt).ThenBy(row => row.CharacterId)
             .Select(row => new PlaySessionPlayer(row.CharacterId, characters[row.CharacterId].DisplayName,
-                characters[row.CharacterId].HomeWorldId, Online(row, now), !row.JoinedAt.HasValue, vitals.GetValueOrDefault(row.CharacterId)))
+                characters[row.CharacterId].HomeWorldId, Online(row, now), !row.JoinedAt.HasValue, vitals.GetValueOrDefault(row.CharacterId),
+                stats.GetValueOrDefault(row.CharacterId).Scores, stats.TryGetValue(row.CharacterId, out var stat) ? stat.ArmorClass : null))
             .ToArray();
         var rolls = await db.PlaySessionRolls.Where(row => row.SeasonId == room.SeasonId && row.SessionId == room.Id)
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
@@ -113,7 +119,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             ReadFigurines(room).Select(figure => figure with { Effects = null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
             host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
-            libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct));
+            libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct), Encounter: Turns(room));
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -147,7 +153,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "enemy_stats" or "enemy_attack",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -223,14 +229,24 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             if (!remaining.Any(row => row.JoinedAt.HasValue)) db.PlaySessions.Remove(room);
             else
             {
-                RemoveOwnedFigurine(room, player.CharacterId);
+                await RemoveOwnedFigurine(room, player.CharacterId, ct);
                 ElectHost(room, remaining, now);
             }
             return;
         }
 
+        var battle = Turns(room);
+        if (edit.Action == "end_turn")
+        {
+            ApiFault.Require(battle != null && edit.TurnId == battle.TurnId, 409, "turn_changed", "The turn has changed.");
+            ApiFault.Require(room.HostId == player.CharacterId || battle!.Current.Player == player.CharacterId,
+                403, "not_your_turn", "Only the host or active player can end this turn.");
+            await AdvanceTurn(room, battle!, ct);
+            return;
+        }
         if (IsFigurineAction(edit.Action))
         {
+            if (battle != null && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
             ChangeFigurine(room, player.CharacterId, edit);
             return;
         }
@@ -239,6 +255,13 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var target = roster.FirstOrDefault(row => row.CharacterId == edit.PlayerId);
         switch (edit.Action)
         {
+            case "begin_combat":
+                await StartCombat(season, room, roster, ct);
+                break;
+            case "end_combat":
+                ApiFault.Require(battle != null && battle.TurnId == edit.TurnId, 409, "turn_changed", "Refresh combat first.");
+                room.Encounter = null;
+                break;
             case "invite":
                 ApiFault.Require(edit.PlayerId.HasValue && target == null && roster.Length < PlayerLimit,
                     409, "session_invite_unavailable", "This player is already on the roster or the session is full.");
@@ -253,13 +276,15 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 break;
             case "kick":
                 ApiFault.Require(target != null && target.CharacterId != player.CharacterId, 422, "invalid_session_player", "Choose another player on the roster.");
-                RemoveOwnedFigurine(room, target!.CharacterId);
+                await RemoveOwnedFigurine(room, target!.CharacterId, ct);
                 db.PlaySessionPlayers.Remove(target!);
                 break;
             case "cell":
                 ChangeCell(room, edit);
                 break;
             case "layout":
+                ApiFault.Require(battle == null || edit.Layout?.Columns == room.GridSize && edit.Layout.RowCount == room.GridRows,
+                    409, "board_locked", "End combat before resizing the grid.");
                 ChangeLayout(room, edit);
                 break;
             case "notes":
@@ -273,13 +298,19 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 room.HostNotes = JsonSerializer.Serialize(notes);
                 break;
             case "enemy_stats":
+                ApiFault.Require(battle == null, 409, "stats_locked", "End combat before editing enemies.");
                 ChangeEnemy(room, edit.Figurine);
                 break;
             case "enemy_attack":
+                if (battle != null)
+                {
+                    CheckTurn(battle, edit.TurnId, null, edit.EnemyAttack?.AttackerId);
+                    Store(room, battle with { Acted = true });
+                }
+                else ApiFault.Require(edit.TurnId == null, 409, "combat_ended", "Combat ended.");
                 var (hit, attack) = await combat.EnemyAttackAsync(season, room, roster, edit.EnemyAttack, receipt, ct);
                 await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, hit.Attacker, $"Attack → {hit.Target}", hit.Roll,
-                    $"{attack.ToHit} vs AC {hit.ArmorClass} · " + (hit.Hit ? $"{hit.Damage} damage ({attack.Damage})" : "Miss")
-                    + HitEffects(hit), receipt.OccurredAt), ct);
+                    HitDetail(hit), receipt.OccurredAt), ct);
                 break;
             default:
                 throw new ApiFault(422, "invalid_session_action", "Choose a supported session action.");
@@ -349,11 +380,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var (action, roll, detail) = result switch
         {
             CombatRoll check => (check.Ability + " check", check, ""),
-            CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, (hit.Hit ? $"{hit.Damage} damage vs AC {hit.ArmorClass}" : $"Miss vs AC {hit.ArmorClass}") + HitEffects(hit)),
-            SkillResult skill when skill.Roll != null || skill.RolledEffect > 0 =>
-                (skill.Skill + " → " + skill.Target, skill.Roll, skill.RolledEffect > 0
-                    ? $"Effect roll {skill.RolledEffect} · {skill.EffectSummary ?? $"{skill.Amount} {skill.Effect}"}"
-                    : $"Difficulty {skill.Difficulty} · {skill.EffectSummary ?? (skill.Applied ? "Applied" : "No effect")}"),
+            CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, HitDetail(hit)),
+            SkillResult skill => (skill.Skill + " → " + skill.Target, skill.Roll, skill.RollDetail ?? skill.EffectSummary ?? ""),
             _ => ("", null, "")
         };
         if (action.Length == 0 || operation.CommunityId is not { } season || operation.ActorCharacterId is not { } actor) return;
@@ -361,12 +389,29 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .OrderByDescending(row => row.Selected).ThenByDescending(row => row.JoinedAt).ThenBy(row => row.SessionId)
             .Select(row => (Guid?)row.SessionId).FirstOrDefaultAsync(ct);
         if (!room.HasValue) return;
-        var name = await db.Characters.Where(row => row.Id == actor).Select(row => row.DisplayName).SingleAsync(ct);
+        var name = await (from profile in db.Memberships join character in db.Characters on profile.CharacterId equals character.Id
+            where profile.CommunityId == season && profile.CharacterId == actor
+            select profile.Nickname ?? character.DisplayName).SingleAsync(ct);
         await AppendRoll(db, season, room.Value, new(operation.Id, name, action, roll, detail, operation.OccurredAt), ct);
     }
 
-    private static string HitEffects(CombatHit hit) => (hit.Armor is { } armor ? " · " + CombatService.ArmorSummary(armor) : "")
-        + (hit.OnKill is { } trigger ? " · " + trigger : "");
+    internal static string HitText(CombatRoll roll, int ac, bool hit) =>
+        $"Hit roll: {roll.Die} {roll.Total - roll.Die:+0;-0;+0} = {roll.Total} vs AC {ac}\n" +
+        (hit ? "That’s a hit!" : "That’s a miss. No damage.");
+
+    internal static string LossText(int armor, int hp, int remaining) =>
+        $"Target loses: {(armor > 0 ? $"{armor} Armor HP and " : "")}{hp} HP\nRemaining HP: {remaining}";
+
+    private static string HitDetail(CombatHit hit)
+    {
+        var line = HitText(hit.Roll, hit.ArmorClass, hit.Hit);
+        if (!hit.Hit) return line;
+        line += $"\nRolling for damage: {hit.DamageDiceCount}d{hit.DamageDiceSides} ({hit.RolledDamage}) {hit.Damage - hit.RolledDamage:+0;-0;+0} = {hit.Damage} damage";
+        line += "\n" + LossText(hit.Armor?.Absorbed ?? 0, hit.HpLost ?? 0, hit.RemainingHp);
+        if (hit.Armor?.Shattered == true) line += "\nArmor shattered.";
+        if (hit.OnKill != null) line += "\n" + hit.OnKill;
+        return line;
+    }
 
     private static async Task AppendRoll(AmorDbContext db, Guid season, Guid room, PlaySessionRoll entry, CancellationToken ct)
     {

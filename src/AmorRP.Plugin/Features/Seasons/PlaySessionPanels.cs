@@ -33,6 +33,8 @@ public sealed partial class SeasonsPanel
     {
         controlledEnemyId = null;
         sessionTarget = null;
+        areaSkill = null;
+        areaCenter = null;
         boardSettingsSlide = default;
         sessionInvitesOpen = false;
         enemyStats = savedEnemyStats = null;
@@ -78,42 +80,6 @@ public sealed partial class SeasonsPanel
         var selected = sessionTarget == target;
         if (ImGui.Button(selected ? "Targeted###UnitTarget" : "Target###UnitTarget"))
             sessionTarget = selected ? null : target;
-    }
-
-    private void DrawSessionActions(PlaySessionView room)
-    {
-        DrawSectionHeading("Actions");
-        var characterId = session?.Character.Id;
-        var target = sessionTarget;
-        var targetName = target is { } selected ? SessionTargetName(room, selected) : null;
-        if (targetName != null) Wrapped($"Target: {targetName}");
-        else ImGui.TextDisabled("Select a target.");
-        var canAct = CanEditBoard && room.CanAct;
-        var canTarget = targetName != null && target?.Player != characterId;
-        var combatPath = $"api/v2/seasons/{playSessionSeason}/combat";
-        var label = $"Attack · {(room.Attack?.Weapon ?? "Unarmed").Replace("##", "# #")}";
-        UiPanels.ContinueLine(ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2);
-        ImGui.BeginDisabled(!canAct || !canTarget);
-        if (UiPanels.TintedButton(label + "###SessionAttack", Vector2.Zero, PluginTheme.SelectedButton))
-            Mutate("POST", combatPath + "/attacks", new CombatAttack(target?.Player ?? Guid.Empty, CombatDestination(), room.Id, target?.Enemy),
-                activity: $"Attack {targetName}");
-        ImGui.EndDisabled();
-        foreach (var skill in room.Skills ?? [])
-        {
-            var self = skill.Target == "self";
-            var enoughAp = room.AbilityPoints >= skill.ApCost;
-            ImGui.BeginDisabled(!canAct || room.SkillLibraryVersion == null || !enoughAp || !self && !canTarget);
-            if (ImGui.Selectable($"{SkillLabel(skill)} · {skill.ApCost} AP###SessionSkill{skill.Id}"))
-                Mutate("POST", combatPath + "/skill-uses", new SkillUse(skill.Id, room.SkillLibraryVersion!.Value,
-                    self ? null : target?.Player, CombatDestination(), room.Id, self ? null : target?.Enemy),
-                    activity: $"Use {skill.Name} on {(self ? "yourself" : targetName)}");
-            ImGui.EndDisabled();
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            {
-                if (!enoughAp) ImGui.SetTooltip($"Requires {skill.ApCost} AP. You have {room.AbilityPoints} AP.");
-                else if (skill.Description.Length > 0) ImGui.SetTooltip(skill.Description);
-            }
-        }
     }
 
     private void DrawSessionEnemies(PlaySessionView room, bool host)
@@ -166,13 +132,15 @@ public sealed partial class SeasonsPanel
         Wrapped(targetName == null ? "Select a target on the board or in the roster." : $"Target: {targetName}");
         enemyHitDice = DrawEnemyDice("To hit", enemyHitDice);
         enemyDamageDice = DrawEnemyDice("Damage on hit", enemyDamageDice);
-        ImGui.BeginDisabled(!CanEditBoard || figure.Enemy.HitPoints == 0 || targetName == null || target?.Enemy == figure.Id
+        var blocked = room.Encounter is { } battle && (battle.Acted || battle.Current.Pawn != figure.Id);
+        ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || targetName == null || target?.Enemy == figure.Id
             || !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
         if (ActionButton("Roll attack"))
-            ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice, target?.Player, target?.Enemy)),
+            ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice, target?.Player, target?.Enemy), TurnId: room.Encounter?.TurnId),
                 $"Roll {name}’s attack");
         ImGui.EndDisabled();
         ImGui.Separator();
+        if (room.Encounter != null) { ImGui.PopID(); return; }
         DrawSectionHeading("Enemy stats");
         if (enemyStats == null || enemyStatsVersion != figure.Version && enemyStats == savedEnemyStats) LoadEnemyStats(figure);
         var draft = enemyStats!;

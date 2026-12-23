@@ -12,6 +12,28 @@ namespace AmorRP.Server.Features.Combat;
 
 public sealed partial class CombatService
 {
+    private static void RequireRange(PlaySessionRow room, Guid actor, Guid? player, Guid? enemy, int range)
+    {
+        var figures = PlaySessionService.ReadFigurines(room);
+        var from = figures.FirstOrDefault(p => p.OwnerId == actor);
+        var to = figures.FirstOrDefault(p => enemy.HasValue ? p.Id == enemy : p.OwnerId == player);
+        ApiFault.Require(from != null && to != null && (range == 0 || SessionGrid.Distance(from.Index, to.Index, room.GridSize) <= range),
+            422, "out_of_range", "Place both pawns within range.");
+    }
+
+    internal async Task<int> InitiativeModifier(Guid season, Guid id, CancellationToken ct) =>
+        Modifier(await SheetAsync(season, id, false, ct), "DEX", await effects.ActiveModifiersAsync(season, id, ct));
+
+    internal async Task<(int[], int)> SessionStats(Guid season, Guid id, CancellationToken ct)
+    {
+        var sheet = await SheetAsync(season, id, false, ct);
+        var active = await effects.ActiveModifiersAsync(season, id, ct);
+        var scores = CombatRules.Abilities.Select((ability, i) => ProgressionRules.EffectiveScore(
+            CharacterProgression.Score(sheet, i), EffectTotal(active, "stat", ability))).ToArray();
+        return (scores, ArmorClass(sheet, await GearAsync(sheet, sheet.ArmorId, "armor", ct),
+            await GearAsync(sheet, sheet.OffHandId, "shield", ct), active));
+    }
+
     internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct, int AbilityPoints)> SessionActionsAsync(
         CommunityRow season, MembershipRow member, CancellationToken ct)
     {
@@ -60,6 +82,11 @@ public sealed partial class CombatService
         else
         {
             var playerId = attack.PlayerId!.Value;
+            if (PlaySessionService.Turns(room) is { } turns)
+                ApiFault.Require(turns.Order.Any(unit => unit.Player == playerId), 409, "not_in_lineup", "Choose a player on the board.");
+            else
+                ApiFault.Require(await PlaySessionService.BattleFor(db, season.Id, playerId, ct) == null,
+                    409, "already_fighting", "This player is fighting in another session.");
             ApiFault.Require(roster.Any(row => row.CharacterId == playerId && row.JoinedAt.HasValue),
                 422, "invalid_target", "Choose a player in this session.");
             member = await seasons.TargetAsync(season.Id, playerId, true, ct);
@@ -70,6 +97,8 @@ public sealed partial class CombatService
         }
         ApiFault.Require((enemy?.Stats.HitPoints ?? player!.HitPoints) > 0, 409, "target_downed", "That unit is already Downed.");
 
+        ApiFault.Require(attacker.Modifier(StatusEffect.Stun) == 0, 409, "stunned", "This enemy is stunned.");
+        var beforeHp = enemy?.Stats.HitPoints ?? player!.HitPoints;
         var die = RollDice(attack.ToHit.Count, attack.ToHit.Sides);
         var modifier = attacker.Modifier("attack");
         var roll = new CombatRoll("Attack", die, attack.ToHit.Bonus, 0, die + attack.ToHit.Bonus + modifier, modifier);
@@ -89,7 +118,7 @@ public sealed partial class CombatService
         var hp = enemy?.Stats.HitPoints ?? player!.HitPoints;
         operation.Summary = hit ? $"{attacker.Stats.Name} hit {targetName} for {damage} damage." : $"{attacker.Stats.Name} missed {targetName}.";
         if (armor != null) operation.Summary += " " + ArmorSummary(armor) + ".";
-        return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding, armor), attack);
+        return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding, armor, HpLost: beforeHp - hp), attack);
     }
 
     private sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
@@ -127,6 +156,11 @@ public sealed partial class CombatService
 
         public (bool Applied, string? Message) Apply(StatusEffect effect)
         {
+            if (PlaySessionService.Turns(room) != null && (effect.Modifier == StatusEffect.Stun || effect.Dispel != null))
+            {
+                PlaySessionService.UpdateStun(room, figure.Id, effect);
+                if (effect.Modifier == StatusEffect.Stun) return (true, $"Stunned for {effect.Amount} turn(s)");
+            }
             if (effect.Dispel is { } dispel)
             {
                 var removed = active.Where(item => MatchesDispel(item.Definition, dispel)).ToArray();

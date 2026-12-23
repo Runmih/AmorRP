@@ -38,7 +38,7 @@ public sealed partial class SeasonResourceService
             var character = characters[row.CharacterId];
             items.Add(new(SessionAccess.View(character), row.Status, community.OwnerCharacterId == row.CharacterId,
                 community.OwnerCharacterId == row.CharacterId ? SeasonAccess.GrantableActions : row.Capabilities, row.TradingRestricted, row.Version, SeasonAccess.MemberETag(row), row.Description, row.CombatRestricted, row.BlockedGameplayGrants,
-                canManage || row.CharacterId == session.CharacterId ? CraftingLimits(row) : null));
+                canManage || row.CharacterId == session.CharacterId ? CraftingLimits(row) : null, row.Nickname));
         }
         return Results.Json(new MemberPage(items.ToArray(), rows.Length > limit ? pages.Write(rows[limit-1].CharacterId, scope) : null, community.Version.ToString(), null));
     }
@@ -117,7 +117,7 @@ public sealed partial class SeasonResourceService
     private async Task<Member> MemberViewAsync(CommunityRow g, MembershipRow m, CancellationToken ct, bool includeCraftingLimits = true) => new(
         SessionAccess.View(await db.Characters.SingleAsync(x => x.Id == m.CharacterId, ct)), m.Status,
         m.CharacterId == g.OwnerCharacterId, m.CharacterId == g.OwnerCharacterId ? SeasonAccess.GrantableActions : m.Capabilities,
-        m.TradingRestricted, m.Version, SeasonAccess.MemberETag(m), m.Description, m.CombatRestricted, m.BlockedGameplayGrants, includeCraftingLimits ? CraftingLimits(m) : null);
+        m.TradingRestricted, m.Version, SeasonAccess.MemberETag(m), m.Description, m.CombatRestricted, m.BlockedGameplayGrants, includeCraftingLimits ? CraftingLimits(m) : null, m.Nickname);
 
     private static MemberCraftingLimits CraftingLimits(MembershipRow m) =>
         new(m.AlchemyLimit, m.CookingLimit, m.GatheringLimit, m.BlacksmithingLimit);

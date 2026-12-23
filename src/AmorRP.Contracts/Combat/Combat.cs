@@ -48,12 +48,12 @@ public sealed record CombatEquip(int Version, string Slot, Guid? HoldingId)
 }
 public sealed record CombatAttack(Guid TargetId, string Destination = "",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SessionId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EnemyId = null);
-public sealed record CombatCheck(string Ability, string Destination = "");
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EnemyId = null, Guid? TurnId = null);
+public sealed record CombatCheck(string Ability, string Destination = "", Guid? TurnId = null);
 public sealed record CombatRoll(string Ability, int Die, int Modifier, int Proficiency, int Total, int StatusModifier = 0);
 public sealed record CombatHit(string Attacker, string Target, string Weapon, CombatRoll Roll, int ArmorClass,
     bool Hit, bool Critical, int Damage, int RemainingHp, bool Downed, int RolledDamage = 0, int DamageDiceCount = 0, int DamageDiceSides = 0, bool StayedStanding = false,
-    ArmorDamage? Armor = null, string? OnKill = null);
+    ArmorDamage? Armor = null, string? OnKill = null, int? HpLost = null);
 public sealed record CombatHealthEdit(int HitPoints, bool RestoreFull = false);
 public sealed record ResetPotionProduct(int Version, long Price, int PerCharacterLimit, int Purchased, int Owned, string? Name = "Character Reset Potion");
 public sealed record ResetPotionSettings(int Version, long Price, int PerCharacterLimit);

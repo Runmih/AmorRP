@@ -15,7 +15,13 @@ public sealed partial class SeasonsPanel
     {
         if (session is { } actor)
         {
-            ImGui.TextColored(InventoryGold, actor.Character.DisplayName);
+            ImGui.TextColored(InventoryGold, characterDescriptionProfile?.Nickname ?? actor.Character.DisplayName);
+            if (Moodles?.ApplicationVerified != true)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+                Wrapped("Moodles setup · Settings → Allow applying moodles from everyone. This also allows requests from other players.");
+                ImGui.PopStyleColor();
+            }
             ImGui.Spacing();
         }
         DrawCharacterLoadout();

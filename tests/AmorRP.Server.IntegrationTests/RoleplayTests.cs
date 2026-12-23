@@ -126,8 +126,9 @@ public sealed partial class FoundationTests
         sprint = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + sprint.Id, sprint);
         var draft = new CombatSkill(Guid.NewGuid(), "Rally the pack", "", "skill", "spark", "self", "automatic", "DEX", 12,
             [new("status", Status: sprint.Reference())]);
-        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [draft]));
-        var scout = new SeasonClass(Guid.NewGuid(), "Scout", "", [], [draft.Id]);
+        var rally = draft with { Id = Guid.NewGuid(), Name = "Gather", Effects = [new("status", Status: pack.Reference())] };
+        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [draft, rally]));
+        var scout = new SeasonClass(Guid.NewGuid(), "Scout", "", [], [draft.Id, rally.Id]);
         var policy = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [scout])));
         await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(policy.PolicyVersion, 1, [scout.Id], 0));
         var bearer = new StatusEffect(Guid.NewGuid(), 0, "Torch bearer", 60, "stat", 4, "CHA",
@@ -176,8 +177,10 @@ public sealed partial class FoundationTests
         Assert.Equal("Torch bearer", Assert.Single(await Moodles(ally)).Effect.Name);
         Assert.Empty(await Moodles(host));
         await Observe(ally, room, new PlaySessionDistance(hostId, 3));
+        Assert.Equal(0, (await Check("STR")).StatusModifier);
+        await Command<SkillResult>(host, HttpMethod.Post, root + "/combat/skill-uses", new SkillUse(rally.Id, library.Version, null));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
-        Assert.Equal(-1, (await Check("CON")).StatusModifier);
+        Assert.Equal(0, (await Check("CON")).StatusModifier);
         Assert.Equal(-1, (await Check("DEX")).Modifier);
         Assert.Equal(1, (await Check("WIS")).Modifier);
         var firstPack = Assert.Single(await Moodles(host), grant => grant.Effect.Name == "Pack strength");
@@ -202,7 +205,7 @@ public sealed partial class FoundationTests
         var fullPack = Assert.Single(await Moodles(host), grant => grant.Effect.Name == "Pack strength");
         Assert.Equal(firstPack.Id, fullPack.Id);
         Assert.Equal("Stay close.\n\nBuff Power: 2", fullPack.Effect.Description);
-        Assert.Equal(-1, (await Check("CON")).StatusModifier);
+        Assert.Equal(0, (await Check("CON")).StatusModifier);
         await Observe(ally, room, new PlaySessionDistance(hostId, 8));
         Assert.Equal(2, (await Check("STR")).StatusModifier);
         Assert.DoesNotContain(await Moodles(host), grant => grant.Effect.Name == "Torchlight");
@@ -423,7 +426,8 @@ public sealed partial class FoundationTests
         await Edit(host, new("cell", id, Cell: new(0, 5, "Gate"), BoardVersion: 1));
         var guestView = (await Presence(guest)).Current!;
         Assert.Equal(new PlaySessionCell(0, 5, "Gate"), Assert.Single(guestView.Cells));
-        Assert.All(guestView.Players, row => Assert.Null(row.Vitals));
+        Assert.NotNull(Assert.Single(guestView.Players, row => row.Id == guestId).Vitals);
+        Assert.All(guestView.Players.Where(row => row.Id != guestId), row => Assert.Null(row.Vitals));
         await Command<CombatRoll>(guest, HttpMethod.Post, root + "/combat/checks", new CombatCheck("DEX"));
         var hostView = (await Presence(host)).Current!;
         Assert.Equal("DEX check", Assert.Single(hostView.Rolls).Action);
@@ -566,7 +570,7 @@ public sealed partial class FoundationTests
         await Edit(host, miss);
         view = await View(guest);
         Assert.Equal(10, Assert.Single(view.Figurines!, figure => figure.Id == target.Id).Enemy!.HitPoints);
-        Assert.Contains("Miss", Assert.Single(view.Rolls).Detail);
+        Assert.Contains("miss", Assert.Single(view.Rolls).Detail);
         await Edit(host, miss with { EnemyAttack = miss.EnemyAttack! with { ToHit = new(1, 1, 29) } });
         view = await View(guest);
         Assert.Equal(new PlaySessionEnemyStats("Sentinel", 7, 10, 5, 30), Assert.Single(view.Figurines!, figure => figure.Id == target.Id).Enemy);

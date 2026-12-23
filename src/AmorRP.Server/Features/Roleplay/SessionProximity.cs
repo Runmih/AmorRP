@@ -23,23 +23,10 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
         public ActiveCombatEffect Modifier() => new(Effect.Name, Effect.Modifier, Effect.Amount * Stacks,
             Effect.Ability, ExpiresAt, Proximity: true);
     }
-    private readonly Dictionary<Guid, StatusEffect[]> loadedRules = [];
-
     internal Task<bool> EnabledAsync(Guid season, CancellationToken ct) =>
         db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season && row.EffectJson.Contains("\"Proximity\":"), ct);
 
     internal static bool WorldEnabled(CommunityRow season) => CombatService.Library(season).Skills.Any(spell => spell.AlwaysActive);
-
-    private async Task<StatusEffect[]> RulesAsync(Guid season, CancellationToken ct)
-    {
-        if (loadedRules.TryGetValue(season, out var rules)) return rules;
-        var latest = await db.StatusEffectRevisions.AsNoTracking().Where(row => row.CommunityId == season)
-            .GroupBy(row => row.Id).Select(group => group.OrderByDescending(row => row.Revision).First()).ToArrayAsync(ct);
-        rules = latest.Where(row => !row.Retired && row.EffectJson.Contains("\"Proximity\":", StringComparison.Ordinal))
-            .Select(row => StatusEffectService.Decode(row.EffectJson)!).Where(effect => effect.Proximity != null).ToArray();
-        loadedRules[season] = rules;
-        return rules;
-    }
 
     internal void Observe(Guid season, Guid actor, Guid? activeRoom, PlaySessionPresence? report,
         IEnumerable<PlaySessionPlayerRow> players)
@@ -98,7 +85,7 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
         if (world != null && world.ExpiresAt > now && spells.Length > 0)
             await AddWorldEffectsAsync(community, actor, world, spells, now, effects, ct);
         if (session != null && session.ExpiresAt > now)
-            await AddSessionEffectsAsync(season, actor, session, spells, now, effects, ct);
+            await AddSessionEffectsAsync(season, actor, session, now, effects, ct);
         return effects.Values.ToArray();
     }
 
@@ -130,10 +117,10 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                     applied.Add(new(member.CharacterId, effect, DateTimeOffset.MaxValue));
         }
         var rules = applied.Select(row => row.Effect).DistinctBy(effect => effect.Reference()).ToArray();
-        await AddEffectsAsync(season.Id, actor, sample.ExpiresAt, neighbors, members, rules, [], applied, now, effects, true, ct);
+        await AddEffectsAsync(season.Id, actor, sample.ExpiresAt, neighbors, members, rules, applied, now, effects, true, ct);
     }
 
-    private async Task AddSessionEffectsAsync(Guid season, Guid actor, Sample sample, CombatSkill[] spells, DateTimeOffset now,
+    private async Task AddSessionEffectsAsync(Guid season, Guid actor, Sample sample, DateTimeOffset now,
         Dictionary<(Guid Source, bool ForBearer), Active> effects, CancellationToken ct)
     {
         var neighbors = new List<Neighbor>();
@@ -144,14 +131,12 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                 neighbors.Add(new(peer, Math.Max(distance, reverse), other.ExpiresAt));
         }
         var ids = neighbors.Select(neighbor => neighbor.Id).Append(actor).ToArray();
-        var spellEffects = spells.SelectMany(spell => spell.Effects).Select(effect => effect.Status?.Id).ToHashSet();
-        var automatic = (await RulesAsync(season, ct)).Where(effect => !effect.Proximity!.OnUse && !spellEffects.Contains(effect.Id)).ToArray();
         var grants = (await StatusEffectService.ReadGrantsAsync(db, season, ids, now, ct))
             .Select(row => new Applied(row.CharacterId, StatusEffectService.Decode(row.EffectJson)!, row.ExpiresAt));
         var carried = await CarriedItemEffects.ReadAsync(db, season, ids, ct);
         var applied = grants.Concat(ids.SelectMany(id => carried[id].Select(row => new Applied(id, row.Effect, DateTimeOffset.MaxValue))))
             .Where(row => row.Effect.Proximity != null).ToArray();
-        var rules = automatic.Concat(applied.Select(row => row.Effect)).DistinctBy(effect => effect.Reference()).ToArray();
+        var rules = applied.Select(row => row.Effect).DistinctBy(effect => effect.Reference()).ToArray();
         if (rules.Length == 0 || neighbors.Count == 0 && rules.All(effect => effect.Proximity!.SelfEffect == null)) return;
         var members = await (from player in db.PlaySessionPlayers.AsNoTracking()
                              join membership in db.Memberships.AsNoTracking()
@@ -162,11 +147,11 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                              select membership).ToDictionaryAsync(member => member.CharacterId, ct);
         if (!members.ContainsKey(actor)) return;
         await AddEffectsAsync(season, actor, sample.ExpiresAt, neighbors, members, rules,
-            automatic.Select(effect => effect.Reference()).ToHashSet(), applied, now, effects, false, ct);
+            applied, now, effects, false, ct);
     }
 
     private async Task AddEffectsAsync(Guid season, Guid actor, DateTimeOffset expiresAt, List<Neighbor> neighbors,
-        Dictionary<Guid, MembershipRow> members, StatusEffect[] rules, HashSet<StatusEffectReference> automatic, IEnumerable<Applied> applied,
+        Dictionary<Guid, MembershipRow> members, StatusEffect[] rules, IEnumerable<Applied> applied,
         DateTimeOffset now, Dictionary<(Guid Source, bool ForBearer), Active> effects, bool whileGranted, CancellationToken ct)
     {
         if (rules.Length == 0) return;
@@ -185,12 +170,10 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
         {
             var rule = effect.Proximity!;
             var reference = effect.Reference();
-            var passive = automatic.Contains(reference);
             bool Eligible(Guid id) => members.TryGetValue(id, out var member)
                 && (rule.GroupId is { } groupId ? byGroup[groupId].Contains(id) : member.ClassIds.Contains(rule.ClassId!.Value));
             if (rule.Mode == "pack" && !Eligible(actor)) continue;
-            DateTimeOffset End(Guid bearer) => passive ? DateTimeOffset.MaxValue
-                : activeByBearer[(reference, bearer)].DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+            DateTimeOffset End(Guid bearer) => activeByBearer[(reference, bearer)].DefaultIfEmpty(DateTimeOffset.MinValue).Max();
             if (rule.SelfEffect is { } self && Eligible(actor)
                 && selfEffects.TryGetValue(self, out var personal) && End(actor) > now)
                 effects.TryAdd((effect.Id, true), new(effect.Id, personal, 1, Earlier(End(actor), expiresAt), ForBearer: true, WhileGranted: whileGranted));
@@ -201,7 +184,6 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
                     return Earlier(activeUntil, neighbor.ExpiresAt);
                 }).Where(expiry => expiry > now).OrderDescending().Take(rule.MaximumStacks).ToArray();
             if (nearby.Length == 0) continue;
-            // An active older revision remains usable without stacking with the same effect's automatic revision.
             effects.TryAdd((effect.Id, false), new(effect.Id, effect, nearby.Length, Earlier(nearby[^1], expiresAt), WhileGranted: whileGranted));
         }
     }
