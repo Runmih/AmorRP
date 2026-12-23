@@ -34,7 +34,7 @@ internal static class SeasonSelection
         or CommandKind.EditSeasonWorld or CommandKind.SetSeasonWorldImage or CommandKind.RemoveSeasonWorldImage
         or CommandKind.EditCurrency or CommandKind.SetCurrencyIcon or CommandKind.RemoveCurrencyIcon or CommandKind.EditPolicy
         or CommandKind.EditBillingPolicy or CommandKind.SetDiscordPolicy or CommandKind.EditPermitPolicy
-        or CommandKind.EditCombatPolicy or CommandKind.SaveSkillLibrary or CommandKind.EditResetPotion or CommandKind.EditClassPolicy
+        or CommandKind.EditCombatPolicy or CommandKind.SaveEnemies or CommandKind.SaveSkillLibrary or CommandKind.EditResetPotion or CommandKind.EditClassPolicy
         or CommandKind.SaveGatheringSettings or CommandKind.SaveHuntingSettings or CommandKind.EditOwnershipEffect
         or CommandKind.SaveStatusEffect or CommandKind.DeleteStatusEffect or CommandKind.EditEditorFolders
         or CommandKind.CreateRecipe or CommandKind.EditRecipe or CommandKind.RetireRecipe or CommandKind.SaveShopProduct or CommandKind.DeleteShopProduct

@@ -134,12 +134,19 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.SetLauncherVisible = visible => launcherWindow.IsOpen = visible;
         var billingForm = new SeasonFormWindow("Amor RP — Billing###AmorRPContextBilling", mainWindow.DrawContextBilling,
             () => playerState.IsLoaded, new(420, 275), mainWindow.ClearFeedback, mainWindow.ClearContextBilling);
+        var inspection = new SeasonFormWindow("Amor RP — Inspect character###AmorInspect", mainWindow.DrawInspection,
+            () => playerState.IsLoaded, new(490, 550), mainWindow.ClearFeedback, mainWindow.CloseInspection);
         context = new(contextMenu, mainWindow.SelectTarget, target =>
         {
             if (!mainWindow.OpenContextBilling(target)) return;
             billingForm.IsOpen = true;
             billingForm.BringToFront();
-        }, () => GameplayAvailable, () => mainWindow.CanOpenContextBilling, mainWindow.OpenPrivatePermit, () => mainWindow.CanOfferPrivatePermit);
+        }, () => GameplayAvailable, () => mainWindow.CanOpenContextBilling, mainWindow.OpenPrivatePermit, () => mainWindow.CanOfferPrivatePermit, target =>
+        {
+            mainWindow.InspectCharacter(target);
+            inspection.IsOpen = true;
+            inspection.BringToFront();
+        });
         void SaveHud()
         {
             if (Onboarding == null) pluginInterface.SavePluginConfig(configuration);
@@ -209,7 +216,7 @@ public sealed class Plugin : IDalamudPlugin
         };
         AddHud(OnboardingStep.Actions, actionsWindow, () => configuration.ActionsHud.Visible);
         discordButton = MenuWindowButtons.Discord(mainWindow.OpenDiscordInvite, mainWindow.DiscordInviteTooltip);
-        menuWindows = [mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, activityLogWindow, .. workspaceWindows.Values];
+        menuWindows = [mainWindow, hub, compactWindow, tradeWindow, tradeRequestWindow, createCommunityWindow, billingForm, inspection, activityLogWindow, .. workspaceWindows.Values];
         foreach (var menu in menuWindows)
         {
             if (MenuWindowButtons.Add(menu, Open, OpenLog, mainWindow.RefreshData, isLog: menu == activityLogWindow) is { } logButton)

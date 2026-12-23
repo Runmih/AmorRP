@@ -16,7 +16,8 @@ public sealed partial class SeasonsPanel
     private ClassSelection? classState;
     private ClassPolicy? classDraft;
     private Guid? editingClass;
-    private bool editCharacterClasses;
+    private string classSearch = "";
+    private bool chosenClassesOnly;
 
     private void ResetClasses()
     {
@@ -25,7 +26,7 @@ public sealed partial class SeasonsPanel
         classDraft = null;
         editingClass = null;
         classChoices.Clear();
-        editCharacterClasses = false;
+        classSearch = ""; chosenClassesOnly = false;
     }
 
     private static string ClassGrantName(string grant) => grant switch
@@ -51,7 +52,7 @@ public sealed partial class SeasonsPanel
             {
                 classChoices.Clear();
                 classChoices.UnionWith(result.Selected.Where(id => result.Policy.Classes.Any(c => c.Id == id)));
-                editCharacterClasses = false;
+                classSearch = ""; chosenClassesOnly = false;
             }
             classState = result;
         }
@@ -78,29 +79,15 @@ public sealed partial class SeasonsPanel
             if (selected.Length == 0) ImGui.TextDisabled("No class selected.");
             return;
         }
-        if (selected.Length == 0)
-        {
-            DrawClassSelection(state);
-            return;
-        }
-
-        if (ImGui.SmallButton(editCharacterClasses ? "Close class selection" : state.FreeCorrection ? "Correct class selection" : "Choose another class"))
-        {
-            editCharacterClasses = !editCharacterClasses;
-            if (!editCharacterClasses)
-            {
-                classChoices.Clear();
-                classChoices.UnionWith(selected.Select(c => c.Id));
-            }
-        }
-        if (editCharacterClasses) DrawClassSelection(state);
+        if (ImGui.Button(state.FreeCorrection ? "Correct class selection" : "Choose classes"))
+            requestedCommunityPage = CommunityBrowserPage.Classes;
     }
 
     private void DrawSelectedClassCards(SeasonClass[] selected, bool choosing = false)
     {
         if (selected.Length == 0) return;
         var font = ImGui.GetFontSize();
-        if (!ImGui.BeginTable(choosing ? "ClassChoices" : "SelectedClasses", 3, ImGuiTableFlags.SizingStretchSame)) return;
+        if (!ImGui.BeginTable(choosing ? "ClassChoices" : "SelectedClasses", Math.Clamp((int)(ImGui.GetContentRegionAvail().X / (font * 17)), 1, 3), ImGuiTableFlags.SizingStretchSame)) return;
         foreach (var c in selected)
         {
             ImGui.TableNextColumn();
@@ -168,7 +155,23 @@ public sealed partial class SeasonsPanel
         ImGui.TextUnformatted($"{classChoices.Count} / {state.Policy.Slots} class slots selected");
         if (state.FreeCorrection) Wrapped("The owner changed the class options. You can correct your selection for free.");
         var available = SelectableClasses(state);
-        DrawSelectedClassCards(available, choosing: true);
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * .64f);
+        ImGui.InputTextWithHint("##ClassSearch", "Search classes, abilities, crafting or weapons", ref classSearch, 128);
+        ImGui.SameLine();
+        ImGui.Checkbox("Selected only", ref chosenClassesOnly);
+        var query = classSearch.Trim();
+        var shown = available.Where(c => (!chosenClassesOnly || classChoices.Contains(c.Id)) &&
+            (query.Length == 0 || c.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             ClassDetails(c).Any(line => line.Text.Contains(query, StringComparison.OrdinalIgnoreCase))))
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        Wrapped("Selected: " + (classChoices.Count == 0 ? "None" : string.Join(", ", available.Where(c => classChoices.Contains(c.Id)).Select(c => c.Name))));
+        if (ImGui.BeginChild("AvailableClasses", new(0, Math.Max(ImGui.GetFrameHeight() * 6,
+                ImGui.GetContentRegionAvail().Y - ImGui.GetFrameHeightWithSpacing() * 3))))
+        {
+            if (shown.Length == 0) ImGui.TextDisabled("No matching classes.");
+            DrawSelectedClassCards(shown, choosing: true);
+        }
+        ImGui.EndChild();
         classChoices.IntersectWith(available.Select(c => c.Id));
         var existing = state.Selected.Where(id => available.Any(c => c.Id == id)).ToArray();
         var preservesClasses = classChoices.Intersect(existing).Count() >= Math.Min(state.Policy.Slots, existing.Length);

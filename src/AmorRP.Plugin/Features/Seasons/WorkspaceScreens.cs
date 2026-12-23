@@ -6,7 +6,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private enum CommunityBrowserPage { Overview, Character, Members, Groups, Noticeboard, Events, Badges, Gathering }
+    private enum CommunityBrowserPage { Overview, Character, Classes, Members, Groups, Noticeboard, Events, Badges, Gathering }
     private CommunityBrowserPage? requestedCommunityPage;
     private bool requestedManagementMembers;
     public Action<WorkspaceKind>? OpenWorkspaceWindow { get; set; }
@@ -67,7 +67,7 @@ public sealed partial class SeasonsPanel
             if (requestedCommunityPage == page)
             {
                 requestedCommunityPage = null;
-                if (page is CommunityBrowserPage.Events or CommunityBrowserPage.Character) ImGui.SetScrollY(0);
+                if (page is CommunityBrowserPage.Events or CommunityBrowserPage.Character or CommunityBrowserPage.Classes) ImGui.SetScrollY(0);
             }
             if (page == CommunityBrowserPage.Events) DrawSeasonEvents();
             else if (community == null) DrawNoSeason();
@@ -77,6 +77,11 @@ public sealed partial class SeasonsPanel
                 {
                     case CommunityBrowserPage.Overview:
                         DrawHomeOverview(); DrawOwnPermitNotice(); DrawOwnershipOffer(); break;
+                    case CommunityBrowserPage.Classes:
+                        if (classState == null) DrawRefreshState(classRefresh, "Classes");
+                        else if (SeasonGameplayUnavailable) DrawSelectedClassCards(classState.Policy.Classes.Where(c => classState.Selected.Contains(c.Id)).ToArray());
+                        else DrawClassSelection(classState);
+                        break;
                     case CommunityBrowserPage.Character: DrawCharacterPage(); break;
                     case CommunityBrowserPage.Badges: DrawBadgeWorkspace(); break;
                     case CommunityBrowserPage.Gathering: DrawHunt(); break;
@@ -135,6 +140,11 @@ public sealed partial class SeasonsPanel
             DrawHuntingManagement();
             ImGui.EndTabItem();
         }
+        if (Owner && ImGui.BeginTabItem("Enemy library"))
+        {
+            DrawEnemyLibrary();
+            ImGui.EndTabItem();
+        }
         if (Owner && ImGui.BeginTabItem("Classes"))
         {
             DrawClassPolicy();
@@ -170,8 +180,18 @@ public sealed partial class SeasonsPanel
         }
         if (IsSeasonAdministrator && ImGui.BeginTabItem("Testing"))
         {
-            if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
-            DrawHeightTest();
+            if (ImGui.BeginTabBar("TestingPages"))
+            {
+                if (ImGui.BeginTabItem("Tools"))
+                {
+                    if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
+                    DrawHeightTest();
+                    ImGui.EndTabItem();
+                }
+                if (ImGui.BeginTabItem("Rankings configuration")) { DrawRankingsDemo(true); ImGui.EndTabItem(); }
+                if (ImGui.BeginTabItem("Rankings player view")) { DrawRankingsDemo(false); ImGui.EndTabItem(); }
+                ImGui.EndTabBar();
+            }
             ImGui.EndTabItem();
         }
         ImGui.EndTabBar();

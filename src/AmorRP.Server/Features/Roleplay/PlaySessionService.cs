@@ -116,10 +116,11 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
             JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
             rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(),
-            ReadFigurines(room).Select(figure => figure with { Effects = null }).ToArray(),
+            ReadFigurines(room).Select(figure => figure with { Effects = null, Design = host ? figure.Design : null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
             host ? ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new("") : null,
-            libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct), Encounter: Turns(room));
+            libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct), Encounter: Turns(room),
+            TerrainLabels: room.TerrainLabels == null ? null : JsonSerializer.Deserialize<string[]>(room.TerrainLabels));
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -153,7 +154,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "template" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -246,8 +247,27 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         }
         if (IsFigurineAction(edit.Action))
         {
-            if (battle != null && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
-            ChangeFigurine(room, player.CharacterId, edit);
+            var managing = battle != null && room.HostId == player.CharacterId &&
+                (edit.Action == "place_figurine" && edit.Figurine?.Enemy == true ||
+                 edit.Action == "remove_figurine" ||
+                 edit.Action == "move_figurine" && edit.Figurine?.Id != battle.Current.Pawn);
+            if (battle != null && !managing && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
+            EnemyDesign? design = null;
+            if (edit.Action == "place_figurine" && edit.Figurine?.DesignId is { } designId)
+            {
+                design = CombatService.Enemies(season).Entries.FirstOrDefault(e => e.Enabled && e.Id == designId);
+                ApiFault.Require(edit.Figurine.Enemy && design != null, 409, "enemy_disabled", "Choose an enabled enemy.");
+            }
+            ChangeFigurine(room, player.CharacterId, edit, design);
+            if (managing && edit.Action == "place_figurine")
+            {
+                var added = ReadFigurines(room).Last();
+                var unit = new SessionUnit(added.Id, null, System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 21), added.Enemy!.Movement);
+                var order = battle!.Order.Append(unit).OrderByDescending(u => u.Initiative).ToArray();
+                Store(room, battle with { Order = order, Index = Array.IndexOf(order, battle.Current) });
+            }
+            if (managing && edit.Action == "remove_figurine")
+                await RemoveTurnUnit(room, battle!, edit.Figurine!.Id!.Value, ct);
             return;
         }
 
@@ -282,9 +302,10 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             case "cell":
                 ChangeCell(room, edit);
                 break;
+            case "template":
+                ApplyTemplate(room, edit);
+                break;
             case "layout":
-                ApiFault.Require(battle == null || edit.Layout?.Columns == room.GridSize && edit.Layout.RowCount == room.GridRows,
-                    409, "board_locked", "End combat before resizing the grid.");
                 ChangeLayout(room, edit);
                 break;
             case "notes":
@@ -298,8 +319,19 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 room.HostNotes = JsonSerializer.Serialize(notes);
                 break;
             case "enemy_stats":
-                ApiFault.Require(battle == null, 409, "stats_locked", "End combat before editing enemies.");
+
                 ChangeEnemy(room, edit.Figurine);
+                if (battle != null)
+                {
+                    var updated = edit.Figurine!;
+                    var index = Array.FindIndex(battle.Order, u => u.Pawn == updated.Id);
+                    if (index >= 0)
+                    {
+                        battle.Order[index] = battle.Order[index] with { Movement = updated.Stats!.Movement };
+                        if (battle.Index == index && updated.Stats.HitPoints == 0) await AdvanceTurn(room, battle, ct);
+                        else Store(room, battle);
+                    }
+                }
                 break;
             case "enemy_attack":
                 if (battle != null)
@@ -308,6 +340,26 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                     Store(room, battle with { Acted = true });
                 }
                 else ApiFault.Require(edit.TurnId == null, 409, "combat_ended", "Combat ended.");
+                if (edit.EnemyAttack is { Pattern: { } pattern } area)
+                {
+                    ApiFault.Require(AttackPattern.Valid(pattern) && area.Center is >= 0 && area.Center < room.GridSize * room.GridRows,
+                        422, "invalid_area", "Choose a valid area.");
+                    var health = await RosterVitals(season, roster, ct);
+                    var victims = AttackPattern.Players(ReadFigurines(room), room.GridSize, area.Center!.Value, pattern, area.Rotation)
+                        .Where(f => health.TryGetValue(f.OwnerId!.Value, out var hp) && hp.HitPoints > 0).ToArray();
+                    ApiFault.Require(victims.Length > 0 && area.Preview != null && victims.Select(f => f.Id).SequenceEqual(area.Preview),
+                        409, "preview_changed", "Review the affected players again.");
+                    foreach (var pawn in victims)
+                    {
+                        var (result, _) = await combat.EnemyAttackAsync(season, room, roster,
+                            area with { PlayerId = pawn.OwnerId, EnemyId = null }, receipt, ct);
+                        await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), result.Attacker,
+                            $"Area attack → {result.Target}", result.Roll, HitDetail(result), receipt.OccurredAt), ct);
+                    }
+                    receipt.SubjectCharacterId = null;
+                    receipt.Summary = $"Area attack against {victims.Length} players.";
+                    break;
+                }
                 var (hit, attack) = await combat.EnemyAttackAsync(season, room, roster, edit.EnemyAttack, receipt, ct);
                 await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, hit.Attacker, $"Attack → {hit.Target}", hit.Roll,
                     HitDetail(hit), receipt.OccurredAt), ct);
@@ -329,13 +381,30 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         return new(edit.Notes!.Trim(), previous.Version + 1);
     }
 
+    private static bool ValidCell(PlaySessionCell? cell, int size) =>
+        cell != null && cell.Index >= 0 && cell.Index < size
+        && cell.Color is >= 0 and < PlaySessionEdit.ColorCount && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
+        && PlainText.Error(cell.Text, PlaySessionEdit.MaximumCellText, multiline: true, required: false) == null;
+
+    private static void ApplyTemplate(PlaySessionRow room, PlaySessionEdit edit)
+    {
+        var template = edit.Template;
+        ApiFault.Require(template is { Layout: not null, Cells: not null, Labels.Length: PlaySessionEdit.ColorCount }
+            && template.Labels.All(label => label != null && PlainText.Error(label, 32, required: false) == null),
+            422, "invalid_terrain", "Provide one short label for each terrain color.");
+        room.Board = "[]";
+        ChangeLayout(room, edit with { Layout = template!.Layout });
+        ApiFault.Require(template.Cells!.Length <= template.Layout!.CellCount && template.Cells.All(c => ValidCell(c, template.Layout.CellCount))
+            && template.Cells.Select(c => c.Index).Distinct().Count() == template.Cells.Length,
+            422, "invalid_board_cell", "Invalid or duplicate terrain cell.");
+        room.Board = JsonSerializer.Serialize(template.Cells);
+        room.TerrainLabels = JsonSerializer.Serialize(template.Labels);
+    }
+
     private static void ChangeCell(PlaySessionRow room, PlaySessionEdit edit)
     {
         var cell = edit.Cell;
-        ApiFault.Require(cell != null && cell.Index >= 0 && cell.Index < room.GridSize * room.GridRows
-            && cell.Color is >= 0 and < PlaySessionEdit.ColorCount && cell.Text is { Length: <= PlaySessionEdit.MaximumCellText }
-            && PlainText.Error(cell.Text, PlaySessionEdit.MaximumCellText, multiline: true, required: false) == null,
-            422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
+        ApiFault.Require(ValidCell(cell, room.GridSize * room.GridRows), 422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
         ApiFault.Require(room.BoardVersion == edit.BoardVersion, 409, "session_board_changed", "The board changed. Reopen the cell before editing.");
         var cells = (JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? []).Where(item => item.Index != cell!.Index).ToList();
         if (cell!.Color != 0 || !string.IsNullOrWhiteSpace(cell.Text)) cells.Add(cell with { Text = cell.Text.Trim() });

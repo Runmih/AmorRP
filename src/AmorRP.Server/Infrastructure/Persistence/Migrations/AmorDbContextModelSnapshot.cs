@@ -546,6 +546,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<string>("EditorFoldersJson")
                         .HasColumnType("text");
 
+                    b.Property<string>("EnemyLibraryJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("GatheringVersion")
                         .HasColumnType("integer");
 
@@ -2057,6 +2060,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
+
+                    b.Property<string>("TerrainLabels")
+                        .HasColumnType("text");
 
                     b.Property<string>("Title")
                         .IsRequired()

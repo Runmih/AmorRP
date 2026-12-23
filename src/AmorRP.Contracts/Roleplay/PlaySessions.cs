@@ -16,6 +16,7 @@ public sealed record PlaySessionPresence(Guid? SessionId, PlaySessionDistance[] 
 }
 public sealed record PlaySessionPlayer(Guid Id, string Name, string WorldId, bool Online, bool Invited,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CharacterVitals? Vitals = null, int[]? Scores = null, int? ArmorClass = null);
+public sealed record BoardTemplate(PlaySessionBoardLayout Layout, PlaySessionCell[] Cells, string[] Labels);
 public sealed record PlaySessionCell(int Index, int Color, string Text);
 public sealed record PlaySessionBoardLayout(int GridSize, int CellSize, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rows = null)
 {
@@ -27,9 +28,10 @@ public sealed record PlaySessionEnemyStats(string Name, int HitPoints = 10, int 
 public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt, int? ArmorPoints = null);
 public sealed record PlaySessionFigurine(Guid Id, int Index, Guid? OwnerId, string Label, int Version = 1,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyStats? Enemy = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyEffect[]? Effects = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyEffect[]? Effects = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EnemyDesign? Design = null);
 public sealed record PlaySessionFigurineEdit(Guid? Id = null, int? Index = null, string Label = "", bool Enemy = false, int? Version = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyStats? Stats = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyStats? Stats = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DesignId = null);
 public sealed record PlaySessionNotes(string Text, int Version = 1);
 public sealed record PlaySessionDice(int Count, int Sides, int Bonus)
 {
@@ -40,7 +42,7 @@ public sealed record PlaySessionDice(int Count, int Sides, int Bonus)
     public override string ToString() => $"{Count}d{Sides}{(Bonus == 0 ? "" : $" {Bonus:+0;-0}")}";
 }
 public sealed record PlaySessionEnemyAttack(Guid AttackerId, PlaySessionDice ToHit, PlaySessionDice Damage,
-    Guid? PlayerId = null, Guid? EnemyId = null);
+    Guid? PlayerId = null, Guid? EnemyId = null, int[]? Pattern = null, int? Center = null, int Rotation = 0, Guid[]? Preview = null);
 public sealed record PlaySessionRoll(Guid Id, string Roller, string Action, CombatRoll? Roll, string Detail, DateTimeOffset At);
 public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int BoardVersion,
     PlaySessionPlayer[] Players, PlaySessionCell[] Cells, PlaySessionRoll[] Rolls, PlaySessionFigurine[]? Figurines = null, string Notes = "", int NotesVersion = 1,
@@ -49,7 +51,7 @@ public sealed record PlaySessionView(Guid Id, string Title, Guid? HostId, int Bo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SkillLibraryVersion = null,
     CombatSkill[]? Skills = null, CombatAttackProfile? Attack = null, bool CanAct = false, int? Rows = null,
     int AbilityPoints = CharacterVitals.DefaultAbilityPoints,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ProximityEnabled = false, SessionEncounter? Encounter = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ProximityEnabled = false, SessionEncounter? Encounter = null, string[]? TerrainLabels = null)
 {
     [JsonIgnore] public PlaySessionBoardLayout Layout => new(GridSize, CellSize, Rows ?? GridSize);
 }
@@ -61,7 +63,8 @@ public sealed record PlaySessionEdit(string Action, Guid? SessionId = null, Guid
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Notes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NotesVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionBoardLayout? Layout = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyAttack? EnemyAttack = null, Guid? TurnId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyAttack? EnemyAttack = null, Guid? TurnId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BoardTemplate? Template = null)
 {
     public const int ActiveSessionLimit = 5;
     public const int MaximumNotes = 500;

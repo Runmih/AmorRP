@@ -31,6 +31,8 @@ public sealed partial class SeasonsPanel
 
     private void ClearSessionSelection()
     {
+        areaSkill = null;
+        bossCenter = areaCenter = null;
         controlledEnemyId = null;
         sessionTarget = null;
         areaSkill = null;
@@ -112,8 +114,12 @@ public sealed partial class SeasonsPanel
         controlledEnemyId = figure.Id;
         sessionDrawer.Open = false;
         LoadEnemyStats(figure);
-        enemyHitDice = new(1, 20, 0);
-        enemyDamageDice = new(1, 6, 0);
+        enemyHitDice = figure.Design?.Hit ?? new(1, 20, 0);
+        enemyDamageDice = figure.Design?.Damage ?? new(1, 6, 0);
+        bossPattern = figure.Design?.Pattern;
+        bossRotation = 0;
+        bossCenter = null;
+        areaSkill = null;
     }
 
     private void LoadEnemyStats(PlaySessionFigurine figure)
@@ -133,14 +139,33 @@ public sealed partial class SeasonsPanel
         enemyHitDice = DrawEnemyDice("To hit", enemyHitDice);
         enemyDamageDice = DrawEnemyDice("Damage on hit", enemyDamageDice);
         var blocked = room.Encounter is { } battle && (battle.Acted || battle.Current.Pawn != figure.Id);
-        ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || targetName == null || target?.Enemy == figure.Id
-            || !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
-        if (ActionButton("Roll attack"))
-            ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice, target?.Player, target?.Enemy), TurnId: room.Encounter?.TurnId),
-                $"Roll {name}’s attack");
-        ImGui.EndDisabled();
+        bossPattern = PaintPattern(bossPattern);
+        if (bossPattern != null)
+        {
+            Wrapped("Choose an anchor on the board. Red cells affect players.");
+            if (ImGui.Button("Rotate 90 degrees")) bossRotation = (bossRotation + 1) % 4;
+            var victims = bossCenter is { } cell && cell < room.Layout.CellCount
+                ? AttackPattern.Players(room.Figurines ?? [], room.GridSize, cell, bossPattern, bossRotation)
+                    .Where(f => room.Players.Any(p => p.Id == f.OwnerId && p.Vitals?.HitPoints > 0)).ToArray() : [];
+            Wrapped("Targets: " + string.Join(", ", victims.Select(p => SessionTargetName(room, FigurineTarget(p)))));
+            ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || victims.Length == 0 ||
+                !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
+            if (ActionButton("Confirm area attack"))
+                ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice,
+                    Pattern: bossPattern, Center: bossCenter, Rotation: bossRotation, Preview: victims.Select(p => p.Id).ToArray()),
+                    TurnId: room.Encounter?.TurnId), "Roll enemy area attack");
+            ImGui.EndDisabled();
+        }
+        else
+        {
+            ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || targetName == null || target?.Enemy == figure.Id
+                || !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
+            if (ActionButton("Roll attack"))
+                ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice, target?.Player, target?.Enemy), TurnId: room.Encounter?.TurnId),
+                    $"Roll {name}’s attack");
+            ImGui.EndDisabled();
+        }
         ImGui.Separator();
-        if (room.Encounter != null) { ImGui.PopID(); return; }
         DrawSectionHeading("Enemy stats");
         if (enemyStats == null || enemyStatsVersion != figure.Version && enemyStats == savedEnemyStats) LoadEnemyStats(figure);
         var draft = enemyStats!;

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using AmorRP.Contracts.Combat;
+using AmorRP.Contracts.Roleplay;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Seasons;
@@ -23,6 +24,9 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
 {
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/v2/seasons/{seasonId}/combat/enemies", (HttpContext h, Guid seasonId, CombatService s, CancellationToken ct) => s.ReadEnemies(h, seasonId, ct));
+        app.MapPut("/api/v2/seasons/{seasonId}/combat/enemies", (HttpContext h, Guid seasonId, EnemyLibrary body, CombatService s, CancellationToken ct) => s.SaveEnemies(h, seasonId, body, ct));
+        app.MapGet("/api/v2/seasons/{seasonId}/combat/inspect/{characterId}", (HttpContext h, Guid seasonId, Guid characterId, CombatService s, CancellationToken ct) => s.Inspect(h, seasonId, characterId, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/combat/skills", (HttpContext h, Guid seasonId, CombatService s, CancellationToken ct) => s.ReadSkillLibraryAsync(h, seasonId, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/combat/skills", (HttpContext h, Guid seasonId, SkillLibrary body, CombatService s, CancellationToken ct) => s.SaveSkillLibraryAsync(h, seasonId, body, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/combat/skill-uses", (HttpContext h, Guid seasonId, SkillUse body, CombatService s, CancellationToken ct) => s.UseSkillAsync(h, seasonId, body, ct));

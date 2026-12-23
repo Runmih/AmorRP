@@ -78,7 +78,8 @@ public sealed partial class CombatService
     private static bool ValidSkill(CombatSkill? skill) => skill != null && skill.Id != Guid.Empty
         && PlainText.Error(skill.Name, SkillLibraryRules.MaximumNameLength) == null && PlainText.Error(skill.Description, SkillLibraryRules.MaximumDescriptionLength, multiline: true, required: false) == null
         && skill.Range is >= 0 and <= 16 && skill.Radius is >= 0 and <= 8
-        && (skill.Radius == 0 || skill.Target == "selected" && !skill.AlwaysActive)
+        && AttackPattern.Valid(skill.Pattern) && (skill.Pattern == null || skill.Radius == 0)
+        && (skill.Radius == 0 && skill.Pattern == null || skill.Target == "selected" && !skill.AlwaysActive)
         && skill.Kind is "skill" or "spell"
         && SkillIconIds.All.Contains(skill.Icon)
         && skill.Target is "self" or "selected"
@@ -93,6 +94,9 @@ public sealed partial class CombatService
 
     private static bool ValidSkillEffect(SkillEffect? effect) => effect switch
     {
+        { Kind: "weapon", Status: null, DiceCount: 0, DiceSides: 0, Ability: null, WeaponTypes: { Length: > 0 } types } =>
+            types.Length <= CombatRules.WeaponTypes.Count && types.Distinct().Count() == types.Length && types.All(CombatRules.WeaponTypes.Contains),
+        { WeaponTypes: not null } => false,
         { Kind: "status", Status: not null, DiceCount: 0, DiceSides: 0, Ability: null } => true,
         { Kind: "damage" or "healing", Status: null, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 } =>
             effect.Ability == null || CombatRules.Abilities.Contains(effect.Ability),
@@ -111,6 +115,15 @@ public sealed partial class CombatService
             var skill = GrantedActions(season, member, actor, library).FirstOrDefault(item => item.Id == body.SkillId);
             ApiFault.Require(skill != null, 403, "skill_not_granted", "Learn this ability from a tome or select a class that grants it.");
             ApiFault.Require(actor.AbilityPoints >= skill!.ApCost, 409, "insufficient_ap", $"This ability costs {skill.ApCost} AP.");
+            CombatAttackProfile? weaponAttack = null;
+            if (skill.Effects.Any(e => e.Kind == "weapon"))
+            {
+                var equipped = await GearAsync(actor, actor.WeaponId, "weapon", ct);
+                ApiFault.Require(equipped != null && skill.Effects.Where(e => e.Kind == "weapon")
+                    .All(e => e.WeaponTypes!.Contains(equipped.Gear.WeaponType ?? CombatRules.OtherWeaponType)),
+                    409, "weapon_required", "Equip a compatible weapon to use this ability.");
+                weaponAttack = await AttackProfileAsync(season, member, actor, equipped, ct);
+            }
             if (skill.ApCost > 0)
             {
                 actor.AbilityPoints -= skill.ApCost;
@@ -118,14 +131,14 @@ public sealed partial class CombatService
             }
             ApiFault.Require(actor.HitPoints > 0, 409, "attacker_downed", "A Downed character cannot use combat actions.");
             var room = body.SessionId is { } sessionId ? await db.PlaySessions.FindAsync([id, sessionId], ct) : null;
-            if (room != null && skill.Radius > 0)
+            if (room != null && (skill.Radius > 0 || skill.Pattern != null))
             {
                 var figures = PlaySessionService.ReadFigurines(room);
                 var source = figures.FirstOrDefault(f => f.OwnerId == member.CharacterId);
                 ApiFault.Require(source != null && body.Center is >= 0 && body.Center < room.GridSize * room.GridRows
                     && (skill.Range == 0 || SessionGrid.Distance(source.Index, body.Center.Value, room.GridSize) <= skill.Range),
                     422, "out_of_range", "Select a cell within range.");
-                var targets = SessionGrid.Targets(figures, room.GridSize, body.Center!.Value, skill);
+                var targets = SessionGrid.Targets(figures, room.GridSize, body.Center!.Value, skill, body.Rotation);
                 ApiFault.Require(targets.Length > 0 && body.Preview != null && targets.Select(p => p.Id).SequenceEqual(body.Preview),
                     409, "preview_changed", "Targets changed. Review the highlighted area again.");
                 var results = new List<SkillResult>();
@@ -161,7 +174,7 @@ public sealed partial class CombatService
                 var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, true, ct);
                 int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
                 var targetWasStanding = TargetHp() > 0;
-                ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind != "damage"), 409, "target_downed", "That unit is already Downed.");
+                ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind is not ("damage" or "weapon")), 409, "target_downed", "That unit is already Downed.");
 
                 CombatRoll? roll = null;
                 int? difficulty = null;
@@ -170,7 +183,7 @@ public sealed partial class CombatService
                 if (skill.Resolution == "attack")
                 {
                     var active = await effects.ActiveModifiersAsync(id, member.CharacterId, ct);
-                    roll = Roll(actor, skill.RollAbility, active, CombatRules.WeaponProficiency, EffectTotal(active, "attack"));
+                    roll = Roll(actor, skill.RollAbility, active, weaponAttack?.Proficiency ?? CombatRules.WeaponProficiency, EffectTotal(active, "attack"));
                     difficulty = enemy?.ArmorClass ?? await TargetArmorClassAsync(target!, ct);
                     applied = CombatRules.Hits(roll.Die, roll.Total, difficulty.Value);
                     critical = roll.Die == 20;
@@ -230,16 +243,19 @@ public sealed partial class CombatService
                             }
                             continue;
                         }
-                        var dice = RollDice(CombatRules.DamageDiceCount(effect.DiceCount, critical), effect.DiceSides);
-                        var adjustment = effect.Ability is { } ability
-                            ? Modifier(actor, ability, await effects.ActiveModifiersAsync(id, member.CharacterId, ct)) : 0;
+                        var weapon = effect.Kind == "weapon" ? weaponAttack : null;
+                        var count = CombatRules.DamageDiceCount(weapon?.DamageDiceCount ?? effect.DiceCount, critical);
+                        var sides = weapon?.DamageDiceSides ?? effect.DiceSides;
+                        var dice = RollDice(count, sides);
+                        var adjustment = weapon?.AbilityModifier ?? (effect.Ability is { } ability
+                            ? Modifier(actor, ability, await effects.ActiveModifiersAsync(id, member.CharacterId, ct)) : 0);
                         var points = CombatRules.Damage(dice, adjustment);
                         rolled += dice;
                         modifier += adjustment;
                         var before = TargetHp();
-                        if (effect.Kind == "damage")
+                        if (effect.Kind is "damage" or "weapon")
                         {
-                            damageRolls.Add($"{CombatRules.DamageDiceCount(effect.DiceCount, critical)}d{effect.DiceSides} ({dice}) {adjustment:+0;-0;+0} = {points}");
+                            damageRolls.Add($"{count}d{sides} ({dice}) {adjustment:+0;-0;+0} = {points}");
                             ArmorDamage? armor = null;
                             if (points > 0 && before > 0)
                             {

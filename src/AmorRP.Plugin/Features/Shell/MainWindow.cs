@@ -118,6 +118,9 @@ public sealed class MainWindow : Window, IDisposable
     public void SelectTarget(CharacterTarget target) => communities.SelectTradeTarget(target);
     public bool CanOfferPrivatePermit => communities.CanOfferPrivatePermit;
     public void OpenPrivatePermit(CharacterTarget target) => communities.OpenPrivatePermit(target);
+    public void InspectCharacter(CharacterTarget target) => communities.InspectCharacter(target);
+    public void DrawInspection() => communities.DrawInspection();
+    public void CloseInspection() => communities.CloseInspection();
     public bool CanOpenContextBilling => communities.CanOpenContextBilling;
     public bool OpenContextBilling(CharacterTarget target) => communities.OpenContextBilling(target);
     public void DrawContextBilling() => communities.DrawContextBilling();

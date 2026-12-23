@@ -39,6 +39,7 @@ public sealed partial class SeasonsPanel
     {
         playSessionRefresh.Reset();
         playSession = new(null, [], []);
+        ResetSpawnLibrary();
         playSessionSeason = null;
         playSessionTitle = boardText = playSessionError = "";
         boardIndex = boardDraftVersion = 0;
@@ -128,7 +129,16 @@ public sealed partial class SeasonsPanel
 
     private void DrawSessionRollPanel(PlaySessionView room, float height)
     {
-        if (UiPanels.BeginSurface("SessionRollPanel", new(0, height))) DrawSessionRolls(room);
+        var actionHeight = Math.Max(ImGui.GetFrameHeight() * 5, height * .52f);
+        if (UiPanels.BeginSurface("SessionActionPanel", new(0, actionHeight)))
+        {
+            ImGui.PushID(room.Id.ToString());
+            DrawSessionActions(room);
+            ImGui.PopID();
+        }
+        UiPanels.EndSurface();
+        var rollHeight = Math.Max(ImGui.GetFrameHeight() * 4, height - actionHeight - ImGui.GetStyle().ItemSpacing.Y);
+        if (UiPanels.BeginSurface("SessionRollPanel", new(0, rollHeight))) DrawSessionRolls(room);
         UiPanels.EndSurface();
     }
 
@@ -366,6 +376,7 @@ public sealed partial class SeasonsPanel
         {
             if (UiPanels.HeadingButton("Board", "Board settings", "Board settings")) boardSettingsSlide.Open = !boardSettingsSlide.Open;
             DrawBoardLayout(room);
+            if (boardSettingsSlide.Open) DrawBoardTransfer(room);
         }
         else DrawSectionHeading("Board");
 
@@ -393,9 +404,9 @@ public sealed partial class SeasonsPanel
         ImGui.PopStyleColor();
         ImGui.PopStyleVar(2);
         if (openCell) ImGui.OpenPopup("Session cell");
-        DrawSessionActions(room);
         ImGui.Separator();
-        if (room.Encounter == null) DrawBoardTools(room, host);
+        if (room.Encounter == null || host) DrawBoardTools(room, host);
+        DrawTerrainLegend(room);
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (layout.Columns != boardDraftLayout?.Columns || layout.RowCount != boardDraftLayout?.RowCount)
         {
@@ -487,10 +498,16 @@ public sealed partial class SeasonsPanel
             cells.TryGetValue(index, out var cell);
             figurines.TryGetValue(index, out var figure);
             var color = BoardColors[cell?.Color ?? 0];
-            if (area != null && areaCenter is { } center && SessionGrid.Distance(center, index, layout.Columns) <= area.Radius)
+            var bossAim = host && controlledEnemyId != null && bossPattern is { Length: > 0 };
+            if (bossAim && bossCenter is { } anchor && AttackPattern.Covers(bossPattern!, anchor, index, layout.Columns, bossRotation))
+                color = new Vector4(.7f, .24f, .22f, 1);
+            else if (area != null && areaCenter is { } center && (area.Pattern != null
+                ? AttackPattern.Covers(area.Pattern, center, index, layout.Columns, areaRotation)
+                : SessionGrid.Distance(center, index, layout.Columns) <= area.Radius))
                 color = index == center ? new Vector4(.85f, .6f, .2f, 1) : new Vector4(.18f, .54f, .65f, 1);
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = UiPanels.TintedButton(label + "###BoardCell", new Vector2(cellSize), color);
+            if (selected && bossAim) { bossCenter = index; selected = false; }
             if (selected && area != null) { areaCenter = index; selected = false; }
             if (figure != null)
             {
@@ -499,7 +516,7 @@ public sealed partial class SeasonsPanel
                 if (selected) sessionTarget = sessionTarget == target ? null : target;
             }
             var edit = ImGui.IsItemClicked(ImGuiMouseButton.Right);
-            if (ImGui.IsItemHovered() && (figure != null || cell?.Text.Length > 0))
+            if (ImGui.IsItemHovered() && (figure != null || cell?.Text.Length > 0 || cell?.Color > 0))
             {
                 ImGui.BeginTooltip();
                 if (figure != null)
@@ -508,6 +525,7 @@ public sealed partial class SeasonsPanel
                     ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
                     if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
                 }
+                if (cell?.Color > 0) ImGui.TextUnformatted(TerrainName(room, cell.Color));
                 if (cell?.Text.Length > 0) Wrapped(cell.Text);
                 ImGui.EndTooltip();
             }

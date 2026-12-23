@@ -10925,7 +10925,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [effects, classes, abilities, enemies, alchemy, cooking, blacksmithing, tomes, other]
       responses:
         '200':
           description: Shared folders and placements
@@ -10951,7 +10951,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [effects, classes, abilities, enemies, alchemy, cooking, blacksmithing, tomes, other]
       - name: Idempotency-Key
         in: header
         required: true
@@ -11148,6 +11148,102 @@ paths:
         '428':
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Season owner
+      x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/combat/enemies:
+    get:
+      operationId: readEnemyLibrary
+      summary: Read the enemy library
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnemyLibrary'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season member
+      x-implementation-status: implemented
+    put:
+      operationId: saveEnemyLibrary
+      summary: Save the enemy library
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnemyLibrary'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnemyLibraryResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/combat/inspect/{characterId}:
+    get:
+      operationId: inspectCharacter
+      summary: Inspect a season character
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      - {name: characterId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season member
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/skills:
     get:
@@ -12474,6 +12570,8 @@ components:
     PlaySessionEdit:
       type: object
       properties:
+        enemyAttack: {$ref: '#/components/schemas/EnemyAttack'}
+        template: {$ref: '#/components/schemas/BoardTemplate'}
         turnId: {type: string, format: uuid, nullable: true}
         action:
           type: string
@@ -12493,6 +12591,7 @@ components:
           - move_figurine
           - label_figurine
           - remove_figurine
+          - template
           - begin_combat
           - end_combat
           - end_turn
@@ -12536,6 +12635,13 @@ components:
           nullable: true
       required:
       - action
+    BoardTemplate:
+      type: object
+      required: [layout, cells, labels]
+      properties:
+        layout: {$ref: '#/components/schemas/PlaySessionBoardLayout'}
+        cells: {type: array, maxItems: 256, items: {$ref: '#/components/schemas/PlaySessionCell'}}
+        labels: {type: array, minItems: 8, maxItems: 8, items: {type: string, maxLength: 32}}
     PlaySessionBoardLayout:
       type: object
       properties:
@@ -12555,6 +12661,7 @@ components:
     PlaySessionFigurineEdit:
       type: object
       properties:
+        designId: {type: string, format: uuid}
         id:
           type: string
           format: uuid
@@ -12580,6 +12687,7 @@ components:
     PlaySessionFigurine:
       type: object
       properties:
+        design: {$ref: '#/components/schemas/EnemyDesign'}
         effects:
           type: array
           items:
@@ -12692,6 +12800,7 @@ components:
     PlaySessionView:
       type: object
       properties:
+        terrainLabels: {type: array, nullable: true, items: {type: string}}
         encounter: {$ref: '#/components/schemas/SessionEncounter'}
         id:
           type: string
@@ -13021,6 +13130,7 @@ components:
     CombatSkill:
       type: object
       properties:
+        pattern: {$ref: '#/components/schemas/AttackPattern'}
         range: {type: integer, minimum: 0, maximum: 16, default: 0, description: Zero means unlimited range.}
         radius: {type: integer, minimum: 0, maximum: 8, default: 0, description: Square radius around the selected cell.}
         alwaysActive:
@@ -13076,7 +13186,13 @@ components:
       properties:
         kind:
           type: string
-          enum: [damage, healing, status]
+          enum: [damage, healing, status, weapon]
+        weaponTypes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Required for weapon damage. Uses equipped weapon dice and modifier.
+          items: {type: string, enum: [Sword, Axe, Dagger, Blunt, Polearm, Bow, Staff, Other]}
         diceCount:
           type: integer
           minimum: 0
@@ -13112,6 +13228,7 @@ components:
     SkillUse:
       type: object
       properties:
+        rotation: {type: integer, minimum: 0, maximum: 3}
         sessionId: {type: string, format: uuid, nullable: true}
         enemyId: {type: string, format: uuid, nullable: true}
         turnId: {type: string, format: uuid, nullable: true}
@@ -13183,6 +13300,62 @@ components:
       - amount
       - remainingHp
       - stayedStanding
+    Inspection:
+      type: object
+      properties:
+        classes: {type: array, items: {type: string}}
+        gear: {type: array, items: {type: string}}
+    AttackPattern:
+      type: array
+      description: Row-major painted cells on a 7 by 7 grid. Index 24 is the anchor.
+      minItems: 1
+      maxItems: 49
+      uniqueItems: true
+      items: {type: integer, minimum: 0, maximum: 48}
+    EnemyAttack:
+      type: object
+      properties:
+        attackerId: {type: string, format: uuid}
+        toHit: {$ref: '#/components/schemas/EnemyDice'}
+        damage: {$ref: '#/components/schemas/EnemyDice'}
+        playerId: {type: string, format: uuid, nullable: true}
+        enemyId: {type: string, format: uuid, nullable: true}
+        pattern: {$ref: '#/components/schemas/AttackPattern'}
+        center: {type: integer, nullable: true}
+        rotation: {type: integer, minimum: 0, maximum: 3}
+        preview: {type: array, items: {type: string, format: uuid}}
+    EnemyDice:
+      type: object
+      properties:
+        count: {type: integer}
+        sides: {type: integer}
+        bonus: {type: integer}
+    EnemyDesign:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        enabled: {type: boolean}
+        stats:
+          type: object
+          properties:
+            name: {type: string}
+            hitPoints: {type: integer}
+            maxHitPoints: {type: integer}
+            armorClass: {type: integer}
+            movement: {type: integer}
+        hit: {$ref: '#/components/schemas/EnemyDice'}
+        damage: {$ref: '#/components/schemas/EnemyDice'}
+        pattern: {$ref: '#/components/schemas/AttackPattern'}
+    EnemyLibrary:
+      type: object
+      properties:
+        version: {type: integer}
+        entries: {type: array, maxItems: 256, items: {$ref: '#/components/schemas/EnemyDesign'}}
+    EnemyLibraryResult:
+      type: object
+      properties:
+        operationId: {type: string, format: uuid}
+        result: {$ref: '#/components/schemas/EnemyLibrary'}
     SkillLibraryResult:
       type: object
       properties:

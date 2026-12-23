@@ -361,6 +361,12 @@ public sealed partial class SeasonsPanel
                     ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
                 actionResult = statusTestResult;
                 break;
+            case CommandKind.SaveEnemies:
+                enemyLibrary = ReadCommand<AmorRP.Contracts.Roleplay.EnemyLibrary>(response.Json);
+                enemyRefresh.Invalidate();
+                spawnRefresh.Invalidate();
+                enemyDraft = null;
+                break;
             case CommandKind.SaveSkillLibrary:
                 AcceptSkillLibrary(ReadCommand<SkillLibrary>(response.Json));
                 break;

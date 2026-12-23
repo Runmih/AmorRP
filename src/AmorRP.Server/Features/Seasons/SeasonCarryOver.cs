@@ -83,6 +83,7 @@ internal static class SeasonCarryOver
         draft.CurrencyIconAssetId = source.CurrencyIconAssetId;
         draft.WorldGuideJson = source.WorldGuideJson;
         draft.WorldImageAssetId = source.WorldImageAssetId;
+        draft.EnemyLibraryJson = source.EnemyLibraryJson;
         draft.EditorFoldersJson = source.EditorFoldersJson;
         draft.ClassSlots = source.ClassSlots;
         draft.ClassCatalog = source.ClassCatalog;

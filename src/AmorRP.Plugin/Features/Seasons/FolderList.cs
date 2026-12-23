@@ -17,6 +17,13 @@ internal sealed class FolderList(string key, string root)
     public string Name = "";
     public Guid? Destination { get; set; }
 
+    public void Clear()
+    {
+        Data = null;
+        Expanded.Clear();
+        SelectedEntry = null;
+    }
+
     public bool Apply(EditorFolders result)
     {
         if (Data?.Version > result.Version) return false;

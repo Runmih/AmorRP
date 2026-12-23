@@ -24,9 +24,17 @@ public sealed partial class FoundationTests
         var stun = new StatusEffect(Guid.NewGuid(), 0, "Daze", 15, StatusEffect.Stun, 1, null, null);
         stun = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + stun.Id, stun);
         var spell = new CombatSkill(Guid.NewGuid(), "Shock", "", "spell", "magic", "selected", "automatic",
-            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference())], 2, Range: 2, Radius: 1);
-        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell]));
-        var mage = new SeasonClass(Guid.NewGuid(), "Mage", "", [], [spell.Id]);
+            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference())], 2, Range: 2, Pattern: [23, 24, 25]);
+        var category = Assert.Single((await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
+            c => c.AllowedTypeIds.Contains("weapon"));
+        var gear = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions",
+            new DefinitionWrite("weapon", "Training bow", category.Id, "", true, new(1, ""), Gear: new("melee", "DEX", 0, 2, 1, WeaponType: "Bow")));
+        var made = await Command<ProductionResult>(host, HttpMethod.Post, root + "/inventory/potions", new PotionCreate(gear.Id, gear.Revision, 1));
+        var equipped = await Command<CombatSheet>(host, HttpMethod.Put, root + "/combat/equipment", new CombatEquip(1, "weapon", made.Holding.Id));
+        var snipe = spell with { Id = Guid.NewGuid(), Name = "Snipe", Kind = "skill", Pattern = null, Effects = [new("weapon", WeaponTypes: ["Bow"])] };
+        var slash = snipe with { Id = Guid.NewGuid(), Name = "Slash", Effects = [new("weapon", WeaponTypes: ["Sword"])] };
+        var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell, snipe, slash]));
+        var mage = new SeasonClass(Guid.NewGuid(), "Mage", "", [], [spell.Id, snipe.Id, slash.Id]);
         var classes = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [mage])));
         await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(classes.PolicyVersion, 1, [mage.Id], 0));
         Task<Guid> Edit(PlaySessionEdit edit) => Command<Guid>(host, HttpMethod.Post, path + "/commands", edit);
@@ -46,6 +54,24 @@ public sealed partial class FoundationTests
         await Edit(new("place_figurine", room, Figurine: new(Index: 0, Label: "P")));
         await Edit(new("place_figurine", room, Figurine: new(Index: 1, Label: "A", Enemy: true)));
         await Edit(new("place_figurine", room, Figurine: new(Index: 2, Label: "B", Enemy: true)));
+        var card = await host.GetFromJsonAsync<Inspection>(root + "/combat/inspect/" + id, ct);
+        Assert.Contains("Mage", card!.Classes);
+        Assert.Contains("Weapon · Training bow", card.Gear);
+        var design = new EnemyDesign(Guid.NewGuid(), true, new("Wyrm", 20, 20), new(1, 20, 5), new(1, 6, 1), [23, 24, 25]);
+        var enemies = await Command<EnemyLibrary>(host, HttpMethod.Put, root + "/combat/enemies", new EnemyLibrary(0, [design]));
+        Assert.Equal(1, enemies.Version);
+        var board = await View();
+        var labels = Enumerable.Repeat("", PlaySessionEdit.ColorCount).ToArray();
+        labels[2] = "Lava";
+        var template = new BoardTemplate(board.Layout, [new(4, 2, "Danger")], labels);
+        var import = new PlaySessionEdit("template", room, BoardVersion: board.BoardVersion, Template: template);
+        await Reject(path + "/commands", import with { Template = template with { Cells = [new(-1, 1, "")] } }, HttpStatusCode.UnprocessableEntity);
+        await Edit(import);
+        await Reject(path + "/commands", import);
+        var restored = await View();
+        Assert.Equal("Lava", restored.TerrainLabels![2]);
+        Assert.Equal(template.Cells, restored.Cells);
+        Assert.Equal(3, restored.Figurines!.Length);
         await Edit(new("begin_combat", room));
         var view = await View();
         Assert.Equal(3, view.Encounter!.Order.Length);
@@ -62,6 +88,7 @@ public sealed partial class FoundationTests
         var uses = root + "/combat/skill-uses";
         await Reject(uses, cast with { Center = 7 }, HttpStatusCode.UnprocessableEntity);
         await Reject(uses, cast with { Preview = [targets[0]] });
+        await Reject(uses, cast with { Rotation = 1 });
         var result = await Command<SkillResult>(host, HttpMethod.Post, uses, cast);
         Assert.Equal(2, result.Amount);
         var after = await View();
@@ -82,8 +109,28 @@ public sealed partial class FoundationTests
         Assert.False(next.Acted);
         Assert.Equal(0, next.Moved);
         await Reject(path + "/commands", end);
+        var shot = new SkillUse(snipe.Id, library.Version, null, SessionId: room, EnemyId: targets[0], TurnId: next.TurnId);
+        await Reject(uses, shot with { SkillId = slash.Id });
+        var hit = await Command<SkillResult>(host, HttpMethod.Post, uses, shot);
+        Assert.Equal(2, hit.RolledEffect);
+        Assert.Equal(equipped.Attack!.AbilityModifier, hit.EffectModifier);
+        await Edit(new("place_figurine", room, Figurine: new(Index: 6, Enemy: true, DesignId: design.Id)));
+        var updated = await View();
+        Assert.Equal(next.Current.Pawn, updated.Encounter!.Current.Pawn);
+        Assert.Equal(4, updated.Encounter.Order.Length);
+        var extra = updated.Figurines!.Single(p => p.Index == 6);
+        Assert.Equal("Wyrm", extra.Enemy!.Name);
+        Assert.Equal(design.Pattern, extra.Design!.Pattern);
+        await Edit(new("enemy_stats", room, Figurine: new(Id: extra.Id, Version: extra.Version, Stats: new("Wolf", Movement: 9))));
+        updated = await View();
+        Assert.Equal(9, updated.Encounter!.Order.Single(u => u.Pawn == extra.Id).Movement);
+        await Edit(new("remove_figurine", room, Figurine: new(Id: extra.Id, Version: updated.Figurines!.Single(p => p.Id == extra.Id).Version)));
+        Assert.Equal(3, (await View()).Encounter!.Order.Length);
         await Edit(new("end_combat", room, TurnId: next.TurnId));
         Assert.Null((await View()).Encounter);
+        var area = new PlaySessionEnemyAttack(targets[0], new(1, 20, 0), new(1, 1, 0), Pattern: [23, 24, 25], Center: 8, Preview: [caster.Id]);
+        await Edit(new("enemy_attack", room, EnemyAttack: area));
+        Assert.Contains((await View()).Rolls, roll => roll.Action.StartsWith("Area attack", StringComparison.Ordinal));
         await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{stun.Id}/self-test",
             etag: $"\"status-effect:{stun.Id:N}:{stun.Revision}\"");
         await Reject(root + "/combat/checks", new CombatCheck("STR"));

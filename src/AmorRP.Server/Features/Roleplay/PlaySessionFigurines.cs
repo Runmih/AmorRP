@@ -22,17 +22,22 @@ public sealed partial class PlaySessionService
         if (!figures.Any(figure => figure.OwnerId == owner)) return;
         room.Figurines = JsonSerializer.Serialize(figures.Where(figure => figure.OwnerId != owner).ToArray());
         if (Turns(room) is not { } battle) return;
-        if (battle.Current.Player == owner)
+        await RemoveTurnUnit(room, battle, figures.Single(f => f.OwnerId == owner).Id, ct);
+    }
+
+    private async Task RemoveTurnUnit(PlaySessionRow room, SessionEncounter battle, Guid pawn, CancellationToken ct)
+    {
+        if (battle.Current.Pawn == pawn)
         {
             await AdvanceTurn(room, battle, ct);
             if (Turns(room) is not { } next) return;
             battle = next;
         }
-        var remaining = battle.Order.Where(unit => unit.Player != owner).ToArray();
+        var remaining = battle.Order.Where(unit => unit.Pawn != pawn).ToArray();
         Store(room, battle with { Order = remaining, Index = Array.FindIndex(remaining, unit => unit.Pawn == battle.Current.Pawn) });
     }
 
-    private static void ChangeFigurine(PlaySessionRow room, Guid actor, PlaySessionEdit edit)
+    private static void ChangeFigurine(PlaySessionRow room, Guid actor, PlaySessionEdit edit, EnemyDesign? design)
     {
         var change = edit.Figurine ?? throw new ApiFault(422, "invalid_figurine", "Choose a figurine.");
         if (edit.BoardVersion.HasValue && edit.Action is ("place_figurine" or "move_figurine"))
@@ -48,7 +53,7 @@ public sealed partial class PlaySessionService
                 409, "figurine_already_placed", "Your figurine is already on the board.");
             var index = RequireOpenSquare(cellCount, figures, change.Index);
             var label = RequireLabel(cellCount, figures, change.Label, change.Enemy);
-            figures.Add(new(Guid.CreateVersion7(), index, owner, label, Enemy: change.Enemy ? new(label) : null));
+            figures.Add(new(Guid.CreateVersion7(), index, owner, label, Enemy: design?.Stats ?? (change.Enemy ? new(label) : null), Design: design));
         }
         else
         {

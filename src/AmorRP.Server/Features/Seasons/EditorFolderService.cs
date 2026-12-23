@@ -30,7 +30,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         _ => null
     };
 
-    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "abilities" or "tomes" or "other";
+    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "enemies" or "abilities" or "tomes" or "other";
 
     private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
         ? new(StringComparer.Ordinal)
@@ -48,9 +48,9 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
             ApiFault.Require(SeasonAccess.HasAction(season, member, capability)
                 || SeasonAccess.HasAction(season, member, CraftingTypes.CraftPermission(RecipeTypes(list)[0])),
                 403, "capability_required", "This list requires crafting or recipe creation access.");
-        else if (list != "tomes") SeasonAccess.Owner(season, actor);
+        else if (list is not ("tomes" or "enemies")) SeasonAccess.Owner(season, actor);
         var folders = ReadList(Lists(season), list);
-        if (actor != season.OwnerCharacterId && folders.Placements.Count > 0)
+        if (list != "enemies" && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
         {
             var assigned = folders.Placements.Keys.ToArray();
             var groups = GroupRecipes.Memberships(db, seasonId, actor);
@@ -165,6 +165,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
     private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
     {
         if (list == "classes") return SeasonClassService.Classes(season).Any(row => row.Id == id);
+        if (list == "enemies") return CombatService.Enemies(season).Entries.Any(e => e.Id == id);
         if (list == "abilities") return CombatService.Library(season).Skills.Any(row => row.Id == id);
         if (list == "effects") return await db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id, ct);
         var types = RecipeTypes(list);

@@ -135,6 +135,11 @@ public sealed partial class SeasonsPanel
             else state.Expanded.Remove(folder.Id);
         }
 
+        if (state == spawnFolders)
+        {
+            if (indent > 0) ImGui.Unindent(indent);
+            return searching || open;
+        }
         AcceptFolderDrop(state, data, folder.Id);
         DrawFolderDrag(state, data, folder.Id, true, folder.Name);
         if (Owner && ImGui.BeginPopupContextItem($"EditorFolderMenu##{folder.Id:N}"))

@@ -4,6 +4,6 @@ namespace AmorRP.Contracts.Common;
 public static class ApiProtocol
 {
     public const string Version = "2";
-    public const string MinimumServerVersion = "0.29.0.0";
+    public const string MinimumServerVersion = "0.30.0.0";
     public const string MinimumClientVersion = "0.24.0.0";
 }

@@ -36,10 +36,10 @@ public static class SessionGrid
     public static int Distance(int a, int b, int columns) =>
         Math.Max(Math.Abs(a % columns - b % columns), Math.Abs(a / columns - b / columns));
 
-    public static PlaySessionFigurine[] Targets(PlaySessionFigurine[] pawns, int columns, int center, CombatSkill skill)
+    public static PlaySessionFigurine[] Targets(PlaySessionFigurine[] pawns, int columns, int center, CombatSkill skill, int rotation = 0)
     {
-        var damage = skill.Effects.Any(effect => effect.Kind == "damage");
+        var damage = skill.Effects.Any(effect => effect.Kind is "damage" or "weapon");
         return pawns.Where(p => (damage ? p.Enemy is { HitPoints: > 0 } : p.OwnerId.HasValue)
-            && Distance(center, p.Index, columns) <= skill.Radius).OrderBy(p => p.Index).ToArray();
+            && (skill.Pattern is { } pattern ? AttackPattern.Covers(pattern, center, p.Index, columns, rotation) : Distance(center, p.Index, columns) <= skill.Radius)).OrderBy(p => p.Index).ToArray();
     }
 }

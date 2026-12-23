@@ -17,6 +17,7 @@ public sealed partial class SeasonsPanel
 
     private void ResetSkillLibrary()
     {
+        enemyLibrary = null; enemyDraft = null; enemyRefresh.Reset();
         skillLibraryRefresh.Reset();
         skillEditor.Adopt(null);
     }
@@ -55,7 +56,7 @@ public sealed partial class SeasonsPanel
         ImGui.SameLine();
         ImGui.BeginDisabled(!skillEditor.IsDirty || skillEditor.Skills.Any(skill =>
             PlainText.Error(skill.Name, SkillLibraryRules.MaximumNameLength) != null || PlainText.Error(skill.Description, SkillLibraryRules.MaximumDescriptionLength, multiline: true, required: false) != null ||
-            skill.Effects.Length == 0 || skill.Effects.Any(effect => (skill.AlwaysActive || effect.Kind == "status") && effect.Status == null)));
+            skill.Pattern is { Length: 0 } || skill.Effects.Length == 0 || skill.Effects.Any(e => e.Kind == "weapon" && e.WeaponTypes is not { Length: > 0 }) || skill.Effects.Any(effect => (skill.AlwaysActive || effect.Kind == "status") && effect.Status == null)));
         if (ActionButton("Save ability library")) Mutate("PUT", SkillLibraryPath, skillEditor.ForSave());
         ImGui.EndDisabled();
 
@@ -114,6 +115,7 @@ public sealed partial class SeasonsPanel
         var alwaysActive = skill.AlwaysActive;
         var range = skill.Range;
         var radius = skill.Radius;
+        var pattern = skill.Pattern;
 
         ImGui.PushID(skill.Id.ToString("N"));
         BeginContentCard("AbilityCard", "Ability");
@@ -137,8 +139,10 @@ public sealed partial class SeasonsPanel
             {
                 DrawSectionHeading("Session board");
                 ImGui.InputInt("Range (0 = unlimited)", ref range);
-                ImGui.InputInt("Area radius (0 = single)", ref radius);
-                if (radius > 0) Wrapped(skill.Effects.Any(effect => effect.Kind == "damage")
+                pattern = PaintPattern(pattern);
+                if (pattern == null) ImGui.InputInt("Area radius (0 = single)", ref radius);
+                else radius = 0;
+                if (radius > 0 || pattern != null) Wrapped(skill.Effects.Any(effect => effect.Kind is "damage" or "weapon")
                     ? "Hits enemy pawns in the highlighted area." : "Affects players in the highlighted area.");
             }
             DrawSectionHeading("Resolution");
@@ -175,6 +179,7 @@ public sealed partial class SeasonsPanel
             Resolution = alwaysActive ? "automatic" : resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
             RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects,
             Range = alwaysActive || target == 0 ? 0 : Math.Clamp(range, 0, 16),
+            Pattern = alwaysActive || target == 0 ? null : pattern,
             Radius = alwaysActive || target == 0 ? 0 : Math.Clamp(radius, 0, 8),
             ApCost = alwaysActive ? 0 : Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost), AlwaysActive = alwaysActive
         };
@@ -190,11 +195,24 @@ public sealed partial class SeasonsPanel
             EndContentCard();
             return new("status", Status: selected);
         }
-        var effect = current.Kind switch { "healing" => 1, "status" => 2, _ => 0 };
+        var effect = current.Kind switch { "healing" => 1, "status" => 2, "weapon" => 3, _ => 0 };
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - RowActionWidth - ImGui.GetStyle().ItemSpacing.X);
-        ImGui.Combo("##AbilityEffectType", ref effect, ["Damage", "Healing", "Status effect"], 3);
+        ImGui.Combo("##AbilityEffectType", ref effect, ["Damage", "Healing", "Status effect", "Weapon damage"], 4);
         ImGui.SameLine();
         remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
+        if (effect == 3)
+        {
+            Wrapped("Uses equipped weapon dice and damage modifier. Select eligible weapons.");
+            var types = current.WeaponTypes ?? [];
+            foreach (var type in CombatRules.WeaponTypes)
+            {
+                var enabled = types.Contains(type);
+                if (ImGui.Checkbox(type, ref enabled))
+                    types = enabled ? [.. types, type] : types.Where(t => t != type).ToArray();
+            }
+            EndContentCard();
+            return new("weapon", WeaponTypes: types);
+        }
         if (effect == 2)
         {
             var status = DrawStatusSelector(current.Status, allowUpgrade: false);

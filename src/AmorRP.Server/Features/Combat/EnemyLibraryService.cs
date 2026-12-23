@@ -1,0 +1,54 @@
+using System.Text.Json;
+using AmorRP.Contracts.Roleplay;
+using AmorRP.Core.Items;
+using AmorRP.Server.Features.Seasons;
+using AmorRP.Server.Infrastructure.Persistence;
+using AmorRP.Server.Infrastructure.Security;
+
+namespace AmorRP.Server.Features.Combat;
+
+public sealed partial class CombatService
+{
+    internal static EnemyLibrary Enemies(CommunityRow season) => season.EnemyLibraryJson == null
+        ? new(0, []) : JsonSerializer.Deserialize<EnemyLibrary>(season.EnemyLibraryJson)!;
+
+    private async Task<IResult> ReadEnemies(HttpContext h, Guid seasonId, CancellationToken ct)
+    {
+        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
+        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        var library = Enemies(season);
+        return Results.Json(actor == season.OwnerCharacterId ? library :
+            library with { Entries = library.Entries.Where(e => e.Enabled).ToArray() });
+    }
+
+    private Task<IResult> SaveEnemies(HttpContext h, Guid seasonId, EnemyLibrary body, CancellationToken ct) =>
+        CommandAsync(h, seasonId, body, "combat.enemies", (season, member, op) =>
+        {
+            SeasonAccess.Owner(season, member.CharacterId);
+            ApiFault.Require(Enemies(season).Version == body.Version, 409, "library_changed", "Reload enemy designs before editing.");
+            ApiFault.Require(body.Entries is { Length: <= 256 } entries && entries.All(e =>
+                e is { Enabled: _, Stats: { } stats, Hit.IsValid: true, Damage.IsValid: true } && e.Id != Guid.Empty &&
+                PlainText.Error(stats.Name, PlaySessionEdit.MaximumEnemyName) == null &&
+                stats.MaxHitPoints is >= 1 and <= PlaySessionEdit.MaximumEnemyHitPoints && stats.HitPoints == stats.MaxHitPoints &&
+                stats.ArmorClass is >= 0 and <= PlaySessionEdit.MaximumEnemyArmorClass &&
+                stats.Movement is >= 0 and <= PlaySessionEdit.MaximumEnemyMovement && AttackPattern.Valid(e.Pattern))
+                && entries.DistinctBy(e => e.Id).Count() == entries.Length,
+                422, "invalid_enemy", "Check enemy names, stats, dice and attack patterns.");
+            var saved = body with { Version = body.Version + 1 };
+            season.EnemyLibraryJson = JsonSerializer.Serialize(saved);
+            op.Summary = "Updated the enemy library.";
+            return Task.FromResult(saved);
+        }, ct);
+
+    private async Task<IResult> Inspect(HttpContext h, Guid seasonId, Guid characterId, CancellationToken ct)
+    {
+        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
+        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        var target = await seasons.TargetAsync(seasonId, characterId, true, ct);
+        var sheet = await SheetAsync(seasonId, characterId, false, ct);
+        var gear = new List<string>();
+        foreach (var (id, type, label) in new[] { (sheet.WeaponId, "weapon", "Weapon"), (sheet.ArmorId, "armor", "Armor"), (sheet.OffHandId, "shield", "Off-hand") })
+            if (await GearAsync(sheet, id, type, ct) is { } item) gear.Add($"{label} · {item.Name}");
+        return Results.Json(new Inspection(SeasonClassService.Selected(season, target).Select(c => c.Name).ToArray(), gear.ToArray()));
+    }
+}

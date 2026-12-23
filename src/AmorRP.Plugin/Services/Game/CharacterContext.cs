@@ -13,13 +13,14 @@ public sealed class CharacterContext : IDisposable
     private const string MenuName = "Amor RP";
     private const SeIconChar Heart = (SeIconChar)'♥';
     private readonly IContextMenu menus;
-    private readonly Action<CharacterTarget> trade, bill, permit;
+    private readonly Action<CharacterTarget> trade, bill, permit, inspect;
     private readonly Func<bool> canBill, canOfferPermit;
     private readonly Func<bool> isAvailable;
 
-    public CharacterContext(IContextMenu menus, Action<CharacterTarget> trade, Action<CharacterTarget> bill, Func<bool> isAvailable, Func<bool> canBill, Action<CharacterTarget> permit, Func<bool> canOfferPermit)
+    public CharacterContext(IContextMenu menus, Action<CharacterTarget> trade, Action<CharacterTarget> bill, Func<bool> isAvailable, Func<bool> canBill, Action<CharacterTarget> permit, Func<bool> canOfferPermit, Action<CharacterTarget> inspect)
     {
         this.menus = menus;
+        this.inspect = inspect;
         this.trade = trade;
         this.bill = bill;
         this.canBill = canBill;
@@ -51,6 +52,11 @@ public sealed class CharacterContext : IDisposable
                 if (!isAvailable()) return;
                 List<IMenuItem> actions =
                 [
+                    new MenuItem
+                    {
+                        Name = "Inspect character",
+                        OnClicked = _ => { if (isAvailable()) inspect(snapshot); }
+                    },
                     new MenuItem
                     {
                         Name = "Trade",

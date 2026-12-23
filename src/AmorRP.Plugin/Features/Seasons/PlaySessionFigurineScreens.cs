@@ -60,16 +60,18 @@ public sealed partial class SeasonsPanel
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(InventoryGold, "Pawns");
         UiPanels.ContinueLine(RowActionWidth);
-        ImGui.BeginDisabled(!CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
+        ImGui.BeginDisabled(room.Encounter != null || !CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
         RowAction(FontAwesomeIcon.User, "PlayerPawn", active: true, tooltip: "Drag your pawn onto the board");
         SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.PlayerPawn), "Your pawn");
         ImGui.EndDisabled();
         if (!host) return;
 
         UiPanels.ContinueLine(RowActionWidth);
+        var designId = DrawSpawnPicker();
+        ImGui.SameLine();
         ImGui.BeginDisabled(!CanEditBoard);
         RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
-        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn), "Enemy pawn");
+        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn, designId ?? Guid.Empty), "Enemy pawn");
 
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var size = ImGui.GetFrameHeight();
@@ -87,7 +89,7 @@ public sealed partial class SeasonsPanel
             UiPanels.ContinueLine(size);
             ImGui.PushID(color);
             UiPanels.TintedButton(color == 0 ? "×###Terrain" : "##Terrain", new(size), BoardColors[color]);
-            var name = color == 0 ? "Clear terrain color" : BoardColorNames[color];
+            var name = color == 0 ? "Clear terrain color" : TerrainName(room, color);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
             SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.Terrain, Color: color), name);
             ImGui.PopID();
@@ -108,7 +110,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawFigurineDrag(PlaySessionView room, PlaySessionFigurine figure, bool host)
     {
-        if (room.Encounter is { } battle && battle.Current.Pawn != figure.Id) return;
+        if (!host && room.Encounter is { } battle && battle.Current.Pawn != figure.Id) return;
         if (!CanEditBoard || !CanControlFigurine(figure, host) || !ImGui.BeginDragDropSource()) return;
         SetBoardPayload(new(room.Id, room.BoardVersion, BoardTool.MovePawn, figure.Id, figure.Version));
         var previewSize = ImGui.GetFrameHeight() * 1.8f;
@@ -134,7 +136,7 @@ public sealed partial class SeasonsPanel
                     case BoardTool.PlayerPawn when figure == null:
                     case BoardTool.EnemyPawn when figure == null && host:
                         var enemy = drop.Tool == BoardTool.EnemyPawn;
-                        ChangePlaySession(new("place_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(Index: index, Enemy: enemy)),
+                        ChangePlaySession(new("place_figurine", room.Id, BoardVersion: room.BoardVersion, Figurine: new(Index: index, Enemy: enemy, DesignId: enemy && drop.Id != Guid.Empty ? drop.Id : null)),
                             enemy ? "Place enemy pawn" : "Place your pawn");
                         break;
                     case BoardTool.Terrain when host && drop.Color != (cell?.Color ?? 0):
