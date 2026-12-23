@@ -259,6 +259,9 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Publish a new status effect revision | Season owner |
 | DELETE | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Remove an effect from the library while preserving saved references | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test` | Apply a saved status effect to your own character | Season owner |
+| GET | `/api/v2/seasons/{seasonId}/combat/enemies` | List enabled enemy templates, including disabled templates for the owner | Season member |
+| PUT | `/api/v2/seasons/{seasonId}/combat/enemies` | Save the enemy library | Season owner |
+| GET | `/api/v2/seasons/{seasonId}/combat/inspect/{characterId}` | Inspect selected classes and equipped gear | Season member |
 | GET | `/api/v2/seasons/{seasonId}/combat/skills` | Read the skill and spell library | Season owner |
 | PUT | `/api/v2/seasons/{seasonId}/combat/skills` | Save the skill and spell library | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/combat/skill-uses` | Use a class skill or spell | Season member with combat permission and class grant |
