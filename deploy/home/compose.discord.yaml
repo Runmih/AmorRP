@@ -2,6 +2,7 @@
 services:
   api:
     environment:
+      AMORRP_DISCORD_GUILD_ID: "${AMORRP_DISCORD_GUILD_ID:-}"
       DiscordRewards__ClientId: ${AMORRP_DISCORD_CLIENT_ID:-}
       DiscordRewards__ClientSecret: ${AMORRP_DISCORD_CLIENT_SECRET:-}
       DiscordRewards__Callback: ${AMORRP_PUBLIC_ORIGIN:?Set HTTPS origin}/auth/discord/callback
@@ -14,6 +15,7 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment:
+      AMORRP_DISCORD_GUILD_ID: "${AMORRP_DISCORD_GUILD_ID:-}"
       AMORRP_DISCORD_ROLE_SYNC: "${AMORRP_DISCORD_ROLE_SYNC:-0}"
       AMORRP_API_URL: http://api:8080
       AMORRP_DISCORD_SERVICE_KEY: ${AMORRP_DISCORD_SERVICE_KEY:?Set the same API key for the bot and server}

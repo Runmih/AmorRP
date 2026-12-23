@@ -14407,6 +14407,8 @@ components:
     DiscordPlayerState:
       type: object
       properties:
+        writingEnabled: {type: boolean}
+        officialGuildId: {type: string, nullable: true}
         earned: {type: integer, format: int64}
         weeklyLimit: {type: integer}
         available:

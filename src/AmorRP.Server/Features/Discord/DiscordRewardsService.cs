@@ -17,7 +17,7 @@ namespace AmorRP.Server.Features.Discord;
 public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
     CommandStore commands, AmorRP.Server.Features.Inventory.InventoryDelivery delivery, DebtSettlement settlement, IConfiguration config, TimeProvider time)
 {
-    private const string LinkLock = "discord:links";
+    internal const string LinkLock = "discord:links";
     private const string ActiveSeason = "active";
     private const string GuildAccess = "Discord Bot Permission";
     private string? ServiceKey => config["DiscordRewards:ServiceKey"];
@@ -64,8 +64,9 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
         var week = SeasonAccess.Period(time.GetUtcNow());
         var earned = user == null ? 0 : await db.DiscordAwards.Where(a => a.CommunityId == seasonId && a.OccurredAt >= week &&
             (a.CharacterId == actor || a.UserId == user)).SumAsync(a => (long)a.Amount, ct);
-        return Results.Json(new DiscordPlayerState(Configured && policy?.Enabled == true, user != null,
-            season.OwnerCharacterId == actor ? View(policy) : null, earned, policy?.WeeklyLimit ?? 0));
+        return Results.Json(new DiscordPlayerState(Configured && season.SeasonState == ActiveSeason, user != null,
+            season.OwnerCharacterId == actor ? View(policy) : null, earned, policy?.WeeklyLimit ?? 0, policy?.Enabled == true,
+            season.OwnerCharacterId == actor ? OfficialGuild : null));
     }
 
     private async Task<IResult> GroupStateAsync(HttpContext h, Guid seasonId, Guid groupId, CancellationToken ct)
@@ -119,8 +120,8 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
     private Task<IResult> CreateCodeAsync(HttpContext h, Guid seasonId, Guid? groupId, CancellationToken ct) =>
         CharacterCommandAsync(h, seasonId, null, groupId.HasValue ? "discord.group.code" : "discord.player.code", async (season, actor) =>
         {
-            ApiFault.Require(Configured && await db.DiscordPolicies.AnyAsync(x => x.CommunityId == seasonId && x.Enabled, ct),
-                409, "discord_disabled", "Discord rewards are disabled for this season.");
+            ApiFault.Require(Configured && season.SeasonState == ActiveSeason,
+                409, "discord_disabled", "Discord linking requires a configured service and an active season.");
             if (groupId is { } group) await OwnedGroupAsync(seasonId, group, actor, ct);
             var now = time.GetUtcNow();
             await db.DiscordLinkCodes.Where(x => x.ExpiresAt <= now
@@ -154,13 +155,6 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
     {
         await db.DiscordLinkCodes.Where(x => x.CommunityId == season && x.GroupId == group).ExecuteDeleteAsync(ct);
         await db.DiscordGuilds.Where(x => x.CommunityId == season && x.GroupId == group && x.Active).ExecuteUpdateAsync(
-            fields => fields.SetProperty(x => x.Active, false).SetProperty(x => x.LeaveRequested, true), ct);
-    }
-
-    internal static async Task DisconnectSeasonAsync(AmorDbContext db, Guid season, CancellationToken ct)
-    {
-        await db.DiscordLinkCodes.Where(x => x.CommunityId == season).ExecuteDeleteAsync(ct);
-        await db.DiscordGuilds.Where(x => x.CommunityId == season && x.Active).ExecuteUpdateAsync(
             fields => fields.SetProperty(x => x.Active, false).SetProperty(x => x.LeaveRequested, true), ct);
     }
 

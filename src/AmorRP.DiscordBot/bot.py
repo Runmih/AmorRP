@@ -35,6 +35,7 @@ class WritingBot(discord.Client):
         self.service_url = service_url.rstrip("/")
         self.service_key = service_key
         self.api: aiohttp.ClientSession | None = None
+        self.official_guild = os.environ.get("AMORRP_DISCORD_GUILD_ID", "").strip()
         self.connected_guilds: set[int] = set()
         self.recent_authors: dict[tuple[int, int], float] = {}
         self.requests = asyncio.Semaphore(12)
@@ -75,6 +76,8 @@ class WritingBot(discord.Client):
             self.connected_guilds = {int(value) for value in guilds["connected"]}
             present = {guild.id: guild for guild in self.guilds}
             for guild_id in (int(value) for value in guilds["leave"]):
+                if str(guild_id) == self.official_guild:
+                    continue
                 if guild_id in present:
                     await present[guild_id].leave()
                 await self.call("DELETE", f"/guilds/{guild_id}")
@@ -192,10 +195,10 @@ async def connect(interaction: discord.Interaction, code: str):
         interaction.client.connected_guilds.add(interaction.guild_id)
 
 
-@GROUP.command(name="link", description="Opt in and select your earning character using a code from Amor RP")
+@GROUP.command(name="link", description="Link a character using an Amor RP code. This replaces your previous character this season.")
 @app_commands.guild_only()
 async def link(interaction: discord.Interaction, code: str):
-    await redeem(interaction, code, "/players/redeem", "Discord writing rewards are linked to your selected character.")
+    await redeem(interaction, code, "/players/redeem", "Discord linked. Only the selected character is linked this season. Any previous link was replaced.")
 
 
 @GROUP.command(name="channels", description="Set eligible channels and an optional required role")

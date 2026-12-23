@@ -107,7 +107,8 @@ public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, Comm
         // Serialize lifecycle decisions first, then lock all affected economies in canonical order.
         await CommandStore.LockAsync(db, ["season-lifecycle"], ct);
         var activeId = await db.Seasons.Where(x => x.SeasonState == "active").Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
-        await CommandStore.LockAsync(db, new[] { id, activeId ?? id }.Select(x => "season:" + x).Append("character:" + session.CharacterId), ct);
+        await CommandStore.LockAsync(db, new[] { id, activeId ?? id }.Select(x => "season:" + x).Append("character:" + session.CharacterId)
+            .Append(AmorRP.Server.Features.Discord.DiscordRewardsService.LinkLock), ct);
         var season = await db.Seasons.SingleOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
         ApiFault.Require(season != null, 404, "not_found", "Season not found.");
         var scope = "character:" + session.CharacterId;
@@ -122,6 +123,7 @@ public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, Comm
         {
             // Flush the former active state before setting the new one (unique active-season index).
             await db.SaveChangesAsync(ct);
+            await AmorRP.Server.Features.Discord.DiscordRewardsService.TransferGuildsAsync(db, id, ct);
             season.SeasonState = "active"; season.Version++;
             await SeasonMemberships.EnrollAsync(db, null, id, ct);
         }
@@ -136,7 +138,7 @@ public sealed class SeasonService(AmorDbContext db, SessionAccess sessions, Comm
     {
         // Release reservations and settle released funds under the old rules before freezing records.
         await trades.CancelForAsync(season.Id, null, "Season archived.", ct);
-        await AmorRP.Server.Features.Discord.DiscordRewardsService.DisconnectSeasonAsync(db, season.Id, ct);
+        await db.DiscordLinkCodes.Where(x => x.CommunityId == season.Id).ExecuteDeleteAsync(ct);
         await db.PermitTransfers.Where(x => x.CommunityId == season.Id && (x.State == "pending" || x.State == "approved"))
             .ExecuteUpdateAsync(fields => fields.SetProperty(x => x.State, "cancelled"), ct);
         foreach (var invite in await db.Invitations.Where(x => x.CommunityId == season.Id && !x.Revoked).ToArrayAsync(ct)) invite.Revoked = true;

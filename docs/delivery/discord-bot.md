@@ -14,18 +14,18 @@ intent through Discord’s approval process if your application requires it.
 
 ## Add the container
 
-1. Upgrade the Amor RP server and game plugin to 0.32.0.0.
+1. Upgrade the Amor RP server and game plugin to 0.33.0.0.
 2. From the AmorRP checkout, build the bot image on the home server.
 
    ```bash
-   docker build -f deploy/discord.Dockerfile -t amorrp-discord:0.32.0.0 .
+   docker build -f deploy/discord.Dockerfile -t amorrp-discord:0.33.0.0 .
    ```
 
 3. Add `deploy/home/compose.discord.yaml` to the existing stack as a Compose
    override. If using the Portainer web editor, merge its service, API
    environment and network entries into the current stack. Keep the existing
    API networks and all existing environment values.
-4. Add `AMORRP_DISCORD_IMAGE=amorrp-discord:0.32.0.0`,
+4. Add `AMORRP_DISCORD_IMAGE=amorrp-discord:0.33.0.0`,
    `AMORRP_DISCORD_TOKEN` from the Discord Developer Portal, and
    `AMORRP_DISCORD_SERVICE_KEY` as a new random private value of at least 32
    characters. Keep the token and service key in Portainer’s private environment
@@ -34,14 +34,26 @@ intent through Discord’s approval process if your application requires it.
 
 ## Connect and use
 
-1. The season owner enables rewards in **Season Management → Economy → Discord
-   rewards** and grants the group **Discord Bot Permission** in **Group access**.
-2. The group owner opens **Home → Groups → Discord**, creates a link code and
-   gives it to the Discord administrator if they are different people. The
-   administrator redeems it with `/amorrp connect` and picks writing channels
-   with `/amorrp channels`. The command takes a list of channel mentions and an
-   optional required role.
-3. Open **Home → Character → Discord** and choose **Link Discord**. Check the
+For the official Discord, enable Discord Developer Mode and right-click the
+server to **Copy Server ID**. Set `AMORRP_DISCORD_GUILD_ID` to that numeric ID
+in Portainer. The updated override passes it to both **api** and **discord**.
+If you merged the stack manually, include this line under both environment maps
+and redeploy both services.
+
+```yaml
+AMORRP_DISCORD_GUILD_ID: "${AMORRP_DISCORD_GUILD_ID:-}"
+```
+
+1. Check the configured ID in **Season Management → Economy → Discord rewards**.
+   The official server follows the active season automatically. Allow up to
+   45 seconds for the bot to refresh. Skip the group code for this server.
+2. For additional group servers, grant **Discord Bot Permission** under **Group
+   access**. The group owner opens **Home → Groups → Discord → Create bot link**.
+   A Discord administrator redeems the code with `/amorrp connect`.
+3. For paid posts, enable writing rewards in Economy and use `/amorrp channels`
+   in each server to choose channel mentions and an optional required role.
+   Neither is required just to link a character. Welcome rewards are separate.
+4. Open **Home → Character → Connections** and choose **Link Discord**. Check the
    character and world, then authorize Discord. The plugin refreshes automatically.
    For manual linking, choose **Use a code instead** and paste the private code
    into the connected server's `/amorrp link` command within ten minutes. Use
@@ -73,8 +85,11 @@ of that server every 45 seconds. Use a fresh role below the bot with no permissi
 or channel grants. Omitting the option stops syncing and leaves existing roles
 in place. Do not use it for access control.
 
-A group can connect one Discord server. Disbanding, withdrawing Discord Bot
-Permission, disconnecting the link or archiving the season queues bot removal.
+A group can connect one Discord server. At activation, copied groups that
+retain Discord Bot Permission keep their server, channels and roles. Links
+pause between seasons. Missing groups, disbanding, permission withdrawal or
+explicit disconnection queue removal from that group server. Character links
+are season-specific. Players link again each season.
 The bot reconciles removals after reconnecting. There is no backfill for activity
 missed while the bot was offline. The reward ledger records message identifiers
 and a keyed fingerprint for repeat detection. It does not store message bodies.

@@ -56,7 +56,7 @@ public sealed partial class DiscordRewardsService
             ["client_id"] = ClientId, ["redirect_uri"] = Callback, ["response_type"] = "code",
             ["scope"] = "identify guilds.members.read", ["state"] = state, ["prompt"] = "consent"
         });
-        return Page(h, $"Link your Discord to {pending.DisplayName} (world {pending.HomeWorldId}) for seasonal writing rewards? Continue only if you started this request. This replaces your earning character for this season.", url);
+        return Page(h, $"Link your Discord to {pending.DisplayName} (world {pending.HomeWorldId})? Continue only if you started this request. Only one character can be linked to your Discord account per season. Continuing will unlink your previous character for this season.", url);
     }
 
     private async Task<IResult> FinishDiscordAsync(HttpContext h, CancellationToken ct)
@@ -74,8 +74,11 @@ public sealed partial class DiscordRewardsService
         var now = time.GetUtcNow();
         var guilds = await (from link in db.DiscordLinkCodes
             join guild in db.DiscordGuilds on link.CommunityId equals guild.CommunityId
-            where link.Hash == hash && link.GroupId == null && link.ExpiresAt > now && guild.Active
+            where link.Hash == hash && link.GroupId == null && link.ExpiresAt > now && guild.Active && guild.GroupId != null
             select guild.GuildId).ToArrayAsync(ct);
+        if (OfficialGuild is { } official && await db.DiscordLinkCodes.AnyAsync(link =>
+            link.Hash == hash && link.GroupId == null && link.ExpiresAt > now, ct))
+            guilds = [official, .. guilds.Where(g => g != official)];
         if (guilds.Length == 0) return Page(h, "No connected Discord server or the link expired. Check with your season host.");
         try
         {

@@ -17,12 +17,14 @@ public sealed partial class SeasonsPanel
     private DiscordGroupState? discordGroup;
     private DiscordCode? discordPlayerCode, discordGroupCode;
     private Guid? discordGroupId;
+    private bool confirmingDiscordLink;
 
     private void ResetDiscordViews()
     {
         discordPlayerRefresh.Reset();
         discordGroupRefresh.Reset();
         discordPlayer = null;
+        confirmingDiscordLink = false;
         discordGroup = null;
         discordGroupId = null;
         discordPlayerCode = discordGroupCode = null;
@@ -70,26 +72,42 @@ public sealed partial class SeasonsPanel
             && (discordPlayerCode == null || discordPlayerCode.ExpiresAt <= DateTimeOffset.UtcNow);
         var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Discord writing rewards");
-        if (canLink)
+        ImGui.TextUnformatted("Discord");
+        if (!canLink) confirmingDiscordLink = false;
+        if (canLink && !confirmingDiscordLink)
         {
             var width = ImGui.CalcTextSize("Link Discord").X + 2 * ImGui.GetStyle().FramePadding.X;
             if (UiPanels.FitsOnLine(width)) ImGui.SameLine(right - width);
-            if (ActionButton("Link Discord")) Mutate("POST", DiscordPath + "/link", null);
+            if (ActionButton("Link Discord")) confirmingDiscordLink = true;
+        }
+        if (confirmingDiscordLink && session is { } actor)
+        {
+            ImGui.TextColored(InventoryGold, "One character per Discord account per season");
+            Wrapped($"Linking {actor.Character.DisplayName} will unlink any previous character on this Discord account for this season. Only {actor.Character.DisplayName} can earn Discord writing rewards while linked.");
+            if (ActionButton("Continue linking"))
+            {
+                confirmingDiscordLink = false;
+                Mutate("POST", DiscordPath + "/link", null);
+            }
+            UiPanels.ContinueLine(ImGui.GetFontSize() * 5);
+            if (ImGui.Button("Cancel##DiscordLink")) confirmingDiscordLink = false;
+            return;
         }
         if (discordPlayer is { Linked: true } linked)
         {
             ImGui.TextColored(InventoryGold, "Discord linked");
-            if (linked.Available) Wrapped($"Writing rewards this week · {linked.Earned:N0} / {linked.WeeklyLimit:N0} {community?.Currency.Name}");
+            if (linked.WritingEnabled) Wrapped($"Writing rewards this week · {linked.Earned:N0} / {linked.WeeklyLimit:N0} {community?.Currency.Name}");
             else ImGui.TextDisabled("Writing rewards are paused.");
             if (ActionButton("Unlink Discord")) Mutate("DELETE", DiscordPath + "/link", null);
             return;
         }
-        if (discordPlayer?.Available == true) Wrapped("Earn " + community?.Currency.Name + " for eligible posts in connected Discord channels.");
-        else if (discordPlayer != null) ImGui.TextDisabled("Rewards are unavailable this season.");
+        if (discordPlayer is { Available: true, WritingEnabled: true }) Wrapped("Earn " + community?.Currency.Name + " for eligible posts in connected Discord channels.");
+        else if (discordPlayer is { Available: true }) Wrapped("Link your Discord account to this character. Writing rewards are off.");
+        else if (discordPlayer != null) Wrapped("Discord linking needs an active season and a configured Discord service.");
         else ImGui.TextDisabled("Checking availability…");
         if (invite.Length > 0) DrawJoinDiscordButton(invite);
         if (discordPlayer?.Available != true || canLink || discordPlayerCode is not { } code) return;
+        Wrapped("Completing this link replaces any previous character linked to your Discord account this season.");
         if (DiscordBrowserLink(code) is { } url)
         {
             if (ImGui.Button("Open Discord authorization")) BrowserLinks.TryOpen(url);
@@ -139,7 +157,7 @@ public sealed partial class SeasonsPanel
             if (ActionButton("Create bot link")) Mutate("POST", path + "/link", null);
             DrawDiscordCode(discordGroupCode, "connect");
         }
-        else ImGui.TextDisabled("Discord rewards are disabled for this season.");
+        else ImGui.TextDisabled("Discord linking needs an active season and a configured Discord service.");
     }
 
     private static void DrawDiscordCode(DiscordCode? code, string verb)
@@ -163,6 +181,9 @@ public sealed partial class SeasonsPanel
         var weekly = draft.WeeklyLimit;
         var budget = draft.SeasonWeeklyBudget;
         var ceiling = draft.BalanceCeiling;
+        Wrapped(discordPlayer?.OfficialGuildId is { } guild
+            ? $"Official Discord configured · {guild}"
+            : "Official Discord not configured. Set AMORRP_DISCORD_GUILD_ID on the server.");
         ImGui.Checkbox("Enable Discord writing rewards", ref enabled);
         ImGui.InputInt("Coins per eligible post", ref coins);
         ImGui.InputInt("Minimum message length", ref minimum);

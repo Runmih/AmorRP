@@ -30,14 +30,15 @@ public sealed partial class DiscordRewardsService
         ApiFault.Require(code != null && code.GroupId.HasValue == groupCode && code.ExpiresAt > time.GetUtcNow(),
             404, "discord_code_expired", "Generate a new link code in Amor RP.");
         var (season, member) = await seasons.RequireAsync(seasonId!.Value, code!.CharacterId, ct);
-        ApiFault.Require(season.SeasonState == ActiveSeason
-            && await db.DiscordPolicies.AnyAsync(x => x.CommunityId == season.Id && x.Enabled, ct),
-            409, "discord_disabled", "Discord rewards are disabled for this season.");
-        var guild = await db.DiscordGuilds.FindAsync([guildId], ct);
+        ApiFault.Require(Configured && season.SeasonState == ActiveSeason,
+            409, "discord_disabled", "Discord linking is unavailable for this season.");
+        var guild = guildId == OfficialGuild
+            ? await EnsureOfficialAsync(season.Id, ct)
+            : await db.DiscordGuilds.FindAsync([guildId], ct);
         if (code.GroupId is { } group)
         {
             await OwnedGroupAsync(season.Id, group, code.CharacterId, ct);
-            ApiFault.Require(guild?.Active != true && guild?.LeaveRequested != true
+            ApiFault.Require(guildId != OfficialGuild && guild?.Active != true && guild?.LeaveRequested != true
                 && !await db.DiscordGuilds.AnyAsync(x => x.CommunityId == season.Id && x.GroupId == group && x.Active, ct),
                 409, "discord_already_connected", "Disconnect the existing server and let the bot leave before reconnecting.");
             if (guild == null)
@@ -78,7 +79,8 @@ public sealed partial class DiscordRewardsService
 
     private async Task WelcomeAsync(CommunityRow season, MembershipRow member, string userId, CancellationToken ct)
     {
-        var policy = await db.DiscordPolicies.SingleAsync(p => p.CommunityId == season.Id, ct);
+        var policy = await db.DiscordPolicies.SingleOrDefaultAsync(p => p.CommunityId == season.Id, ct);
+        if (policy == null) return;
         if (policy.WelcomeCoins == 0 && policy.WelcomeItem == null && policy.WelcomeBadge == null) return;
         var identity = SecretVault.Hash($"discord-welcome:{season.Id}:{userId}");
         if (await db.Operations.AnyAsync(o => o.CommunityId == season.Id && o.Kind == "discord.welcome" &&
@@ -107,6 +109,7 @@ public sealed partial class DiscordRewardsService
     }
 
     private Task<bool> GuildAuthorizedAsync(DiscordGuildRow guild, CancellationToken ct) =>
+        guild.GroupId == null ? Task.FromResult(guild.GuildId == OfficialGuild) :
         db.Groups.AnyAsync(x => x.CommunityId == guild.CommunityId && x.Id == guild.GroupId && !x.Deleted
             && x.EnabledFeatures.Contains(GroupCapabilities.Discord), ct);
 
@@ -118,8 +121,11 @@ public sealed partial class DiscordRewardsService
             422, "invalid_discord_input", "Choose up to 25 channels and an optional Discord role.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, [LinkLock], ct);
-        var guild = await db.DiscordGuilds.FindAsync([guildId], ct);
-        ApiFault.Require(guild?.Active == true && await GuildAuthorizedAsync(guild, ct),
+        var current = await ActiveIdAsync(ct);
+        var guild = guildId == OfficialGuild && current.HasValue
+            ? await EnsureOfficialAsync(current.Value, ct)
+            : await db.DiscordGuilds.FindAsync([guildId], ct);
+        ApiFault.Require(guild?.Active == true && guild.CommunityId == current == true && await GuildAuthorizedAsync(guild, ct),
             404, "discord_guild_required", "Connect this server first.");
         guild!.Channels = body.ChannelIds.Distinct().ToArray();
         guild.Role = body.RequiredRoleId;
@@ -134,16 +140,28 @@ public sealed partial class DiscordRewardsService
     private async Task<IResult> GuildsAsync(HttpContext h, CancellationToken ct)
     {
         RequireBot(h);
-        var active = await db.DiscordGuilds.Where(x => x.Active).Select(x => x.GuildId).ToArrayAsync(ct);
-        var leave = await db.DiscordGuilds.Where(x => x.LeaveRequested).Select(x => x.GuildId).ToArrayAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await CommandStore.LockAsync(db, [LinkLock], ct);
+        var current = await ActiveIdAsync(ct);
+        var official = OfficialGuild;
+        if (current.HasValue && official != null)
+        {
+            await EnsureOfficialAsync(current.Value, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        var connected = db.DiscordGuilds.Where(x => x.Active && x.CommunityId == current &&
+            (x.GroupId != null || x.GuildId == official));
+        var active = await connected.Select(x => x.GuildId).ToArrayAsync(ct);
+        var leave = await db.DiscordGuilds.Where(x => x.LeaveRequested && x.GuildId != official).Select(x => x.GuildId).ToArrayAsync(ct);
         var roles = new List<DiscordRoleSync>();
-        foreach (var guild in await db.DiscordGuilds.Where(g => g.Active && g.LinkedRole != null).ToArrayAsync(ct))
+        foreach (var guild in await connected.Where(g => g.LinkedRole != null).ToArrayAsync(ct))
         {
             if (!await GuildAuthorizedAsync(guild, ct)) continue;
             var users = await db.DiscordPlayers.Where(p => p.CommunityId == guild.CommunityId && p.GuildId == guild.GuildId)
                 .Select(p => p.UserId).ToArrayAsync(ct);
             roles.Add(new(guild.GuildId, guild.LinkedRole!, users));
         }
+        await tx.CommitAsync(ct);
         return Results.Json(new DiscordGuilds(active, leave, roles.ToArray()));
     }
 
@@ -153,6 +171,7 @@ public sealed partial class DiscordRewardsService
         ApiFault.Require(IsSnowflake(guildId), 422, "invalid_discord_input", "Invalid Discord server.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, [LinkLock], ct);
+        if (guildId == OfficialGuild) return Results.Ok();
         await db.DiscordGuilds.Where(x => x.GuildId == guildId).ExecuteUpdateAsync(
             fields => fields.SetProperty(x => x.LeaveRequested, false).SetProperty(x => x.Active, false), ct);
         await tx.CommitAsync(ct);

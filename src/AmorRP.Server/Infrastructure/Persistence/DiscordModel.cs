@@ -30,7 +30,7 @@ public sealed class DiscordGuildRow
 {
     public string GuildId { get; set; } = "";
     public Guid CommunityId { get; set; }
-    public Guid GroupId { get; set; }
+    public Guid? GroupId { get; set; }
     public bool Active { get; set; }
     public bool LeaveRequested { get; set; }
     public string[] Channels { get; set; } = [];
