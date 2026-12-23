@@ -27,7 +27,7 @@ public sealed partial class SeasonsPanel
             if (room.Palette?.ElementAtOrDefault(i) is { } tile)
             {
                 DrawTileIcon(tile.Icon);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(tile.Description);
+                if (ImGui.IsItemHovered()) UiTooltip.Show(tile.Description);
             }
             ImGui.SameLine();
             ImGui.TextUnformatted(name);

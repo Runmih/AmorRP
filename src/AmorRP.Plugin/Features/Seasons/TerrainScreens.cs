@@ -63,7 +63,7 @@ public sealed partial class SeasonsPanel
             UiPanels.ContinueLine(ImGui.GetFrameHeight());
             if (UiPanels.TintedButton("###Tile" + i, new(ImGui.GetFrameHeight()), new(TileRgb(tile), 1))) terrainIndex = i;
             DrawTileIcon(tile.Icon);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(tile.Name);
+            if (ImGui.IsItemHovered()) UiTooltip.Show(tile.Name);
         }
         if (draft.Tiles.Length < 32 && ImGui.Button("+ Add terrain"))
         {
@@ -126,7 +126,7 @@ public sealed partial class SeasonsPanel
             if (UiPanels.TintedButton((i == 0 ? "×" : "") + "###Brush" + i, new(ImGui.GetFrameHeight()), TileColor(room, i))) brush = i;
             if (i > 0) DrawTileIcon(tiles[i].Icon);
             if (i == brush) ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImGui.GetColorU32(InventoryGold), 3);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(i == 0 ? "Erase terrain" : TerrainName(room, i) + " · " + tiles[i].Description);
+            if (ImGui.IsItemHovered()) UiTooltip.Show(i == 0 ? "Erase terrain" : TerrainName(room, i) + " · " + tiles[i].Description);
         }
     }
 }

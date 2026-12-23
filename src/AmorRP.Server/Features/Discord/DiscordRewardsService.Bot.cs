@@ -16,7 +16,11 @@ public sealed partial class DiscordRewardsService
         RequireBot(h);
         ApiFault.Require(body.Code is { Length: 43 } && IsSnowflake(body.GuildId) && IsSnowflake(body.UserId),
             422, "invalid_discord_input", "Invalid Discord link.");
-        var hash = SecretVault.Hash(body.Code);
+        return await RedeemLinkAsync(SecretVault.Hash(body.Code), body.GuildId, body.UserId, groupCode, ct);
+    }
+
+    private async Task<IResult> RedeemLinkAsync(string hash, string guildId, string userId, bool groupCode, CancellationToken ct)
+    {
         var seasonId = await db.DiscordLinkCodes.AsNoTracking().Where(x => x.Hash == hash)
             .Select(x => (Guid?)x.CommunityId).SingleOrDefaultAsync(ct);
         ApiFault.Require(seasonId != null, 404, "discord_code_expired", "Generate a new link code in Amor RP.");
@@ -25,11 +29,11 @@ public sealed partial class DiscordRewardsService
         var code = await db.DiscordLinkCodes.FindAsync([hash], ct);
         ApiFault.Require(code != null && code.GroupId.HasValue == groupCode && code.ExpiresAt > time.GetUtcNow(),
             404, "discord_code_expired", "Generate a new link code in Amor RP.");
-        var (season, _) = await seasons.RequireAsync(seasonId!.Value, code!.CharacterId, ct);
+        var (season, member) = await seasons.RequireAsync(seasonId!.Value, code!.CharacterId, ct);
         ApiFault.Require(season.SeasonState == ActiveSeason
             && await db.DiscordPolicies.AnyAsync(x => x.CommunityId == season.Id && x.Enabled, ct),
             409, "discord_disabled", "Discord rewards are disabled for this season.");
-        var guild = await db.DiscordGuilds.FindAsync([body.GuildId], ct);
+        var guild = await db.DiscordGuilds.FindAsync([guildId], ct);
         if (code.GroupId is { } group)
         {
             await OwnedGroupAsync(season.Id, group, code.CharacterId, ct);
@@ -38,7 +42,7 @@ public sealed partial class DiscordRewardsService
                 409, "discord_already_connected", "Disconnect the existing server and let the bot leave before reconnecting.");
             if (guild == null)
             {
-                guild = new DiscordGuildRow { GuildId = body.GuildId };
+                guild = new DiscordGuildRow { GuildId = guildId };
                 db.DiscordGuilds.Add(guild);
             }
             guild.CommunityId = season.Id;
@@ -46,28 +50,60 @@ public sealed partial class DiscordRewardsService
             guild.Active = true;
             guild.LeaveRequested = false;
             guild.Channels = [];
-            guild.Role = null;
+            guild.Role = guild.LinkedRole = null;
             guild.Paused = false;
         }
         else
         {
             ApiFault.Require(guild?.Active == true && guild.CommunityId == season.Id && await GuildAuthorizedAsync(guild, ct),
                 403, "discord_guild_required", "Use a connected Discord server for this season.");
-            var player = await db.DiscordPlayers.FindAsync([season.Id, body.UserId], ct);
+            var player = await db.DiscordPlayers.FindAsync([season.Id, userId], ct);
             ApiFault.Require(!await db.DiscordPlayers.AnyAsync(x => x.CommunityId == season.Id
-                && x.CharacterId == code.CharacterId && x.UserId != body.UserId, ct),
+                && x.CharacterId == code.CharacterId && x.UserId != userId, ct),
                 409, "discord_character_linked", "Unlink this character in Amor RP before changing Discord accounts.");
             if (player == null)
             {
-                player = new() { CommunityId = season.Id, UserId = body.UserId };
+                player = new() { CommunityId = season.Id, UserId = userId };
                 db.DiscordPlayers.Add(player);
             }
             player.CharacterId = code.CharacterId;
+            player.GuildId = guildId;
+            await WelcomeAsync(season, member, userId, ct);
         }
         db.DiscordLinkCodes.Remove(code);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok();
+    }
+
+    private async Task WelcomeAsync(CommunityRow season, MembershipRow member, string userId, CancellationToken ct)
+    {
+        var policy = await db.DiscordPolicies.SingleAsync(p => p.CommunityId == season.Id, ct);
+        if (policy.WelcomeCoins == 0 && policy.WelcomeItem == null && policy.WelcomeBadge == null) return;
+        var identity = SecretVault.Hash($"discord-welcome:{season.Id}:{userId}");
+        if (await db.Operations.AnyAsync(o => o.CommunityId == season.Id && o.Kind == "discord.welcome" &&
+            (o.SubjectCharacterId == member.CharacterId || o.RequestHash == identity), ct)) return;
+        if (policy.WelcomeItem is { } item && await db.Definitions.SingleOrDefaultAsync(d =>
+            d.CommunityId == season.Id && d.Id == item && !d.Retired, ct) is { } definition)
+        {
+            var revision = await db.DefinitionRevisions.SingleAsync(r => r.CommunityId == season.Id &&
+                r.DefinitionId == item && r.Revision == definition.Revision, ct);
+            await delivery.AddAsync(season.Id, member.CharacterId, definition, revision, 1, ct);
+            season.InventoryVersion++;
+        }
+        if (policy.WelcomeBadge is { } badge &&
+            await db.BadgeDesigns.AnyAsync(d => d.Id == badge && d.CreatorId == season.OwnerCharacterId, ct) &&
+            !await db.BadgeAwards.AnyAsync(a => a.SeasonId == season.Id && a.DesignId == badge && a.RecipientId == member.CharacterId, ct))
+            db.BadgeAwards.Add(new BadgeAwardRow { SeasonId = season.Id, DesignId = badge, RecipientId = member.CharacterId });
+        var now = time.GetUtcNow();
+        var amount = Math.Min(policy.WelcomeCoins, Math.Max(0, policy.BalanceCeiling - member.Owned));
+        var op = new OperationRow { Scope = "discord:welcome", Key = Guid.CreateVersion7(now), RequestHash = identity,
+            CommunityId = season.Id, ActorCharacterId = member.CharacterId, SubjectCharacterId = member.CharacterId,
+            Kind = "discord.welcome", Summary = "Discord welcome reward.", Delta = amount, OccurredAt = now, BeforeBalance = member.Owned };
+        if (amount > 0) CurrencyAccounts.Apply(member, amount);
+        op.AfterBalance = member.Owned;
+        db.Operations.Add(op);
+        if (amount > 0) await settlement.CollectAsync(member, op.Kind, op.Id, ct);
     }
 
     private Task<bool> GuildAuthorizedAsync(DiscordGuildRow guild, CancellationToken ct) =>
@@ -87,6 +123,8 @@ public sealed partial class DiscordRewardsService
             404, "discord_guild_required", "Connect this server first.");
         guild!.Channels = body.ChannelIds.Distinct().ToArray();
         guild.Role = body.RequiredRoleId;
+        ApiFault.Require(body.LinkedRoleId == null || IsSnowflake(body.LinkedRoleId), 422, "invalid_role", "Choose a valid role.");
+        guild.LinkedRole = body.LinkedRoleId;
         guild.Paused = body.Paused;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -98,7 +136,15 @@ public sealed partial class DiscordRewardsService
         RequireBot(h);
         var active = await db.DiscordGuilds.Where(x => x.Active).Select(x => x.GuildId).ToArrayAsync(ct);
         var leave = await db.DiscordGuilds.Where(x => x.LeaveRequested).Select(x => x.GuildId).ToArrayAsync(ct);
-        return Results.Json(new DiscordGuilds(active, leave));
+        var roles = new List<DiscordRoleSync>();
+        foreach (var guild in await db.DiscordGuilds.Where(g => g.Active && g.LinkedRole != null).ToArrayAsync(ct))
+        {
+            if (!await GuildAuthorizedAsync(guild, ct)) continue;
+            var users = await db.DiscordPlayers.Where(p => p.CommunityId == guild.CommunityId && p.GuildId == guild.GuildId)
+                .Select(p => p.UserId).ToArrayAsync(ct);
+            roles.Add(new(guild.GuildId, guild.LinkedRole!, users));
+        }
+        return Results.Json(new DiscordGuilds(active, leave, roles.ToArray()));
     }
 
     private async Task<IResult> RemovedAsync(HttpContext h, string guildId, CancellationToken ct)

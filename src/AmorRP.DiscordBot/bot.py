@@ -26,6 +26,7 @@ class WritingBot(discord.Client):
     def __init__(self, service_url: str, service_key: str):
         intents = discord.Intents.none()
         intents.guilds = True
+        intents.members = os.environ.get("AMORRP_DISCORD_ROLE_SYNC") == "1"
         intents.guild_messages = True
         intents.message_content = True
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
@@ -80,6 +81,11 @@ class WritingBot(discord.Client):
             for guild_id in self.connected_guilds - present.keys():
                 await self.call("DELETE", f"/guilds/{guild_id}")
                 self.connected_guilds.discard(guild_id)
+            if self.intents.members:
+                for record in guilds.get("roles") or []:
+                    guild = present.get(int(record["guildId"]))
+                    if guild and guild.chunked:
+                        await sync_linked_role(guild, int(record["roleId"]), set(record["users"]))
         except (ApiError, discord.HTTPException):
             LOG.warning("Discord server reconciliation failed. The bot will retry.")
 
@@ -135,6 +141,24 @@ class WritingBot(discord.Client):
             LOG.warning("Could not submit Discord writing activity.")
 
 
+def cosmetic(role: discord.Role) -> bool:
+    return (role.is_assignable() and role.permissions.value == 0
+            and not any(channel.overwrites_for(role).pair()[0].value for channel in role.guild.channels))
+
+
+async def sync_linked_role(guild: discord.Guild, role_id: int, linked: set[str]):
+    role = guild.get_role(role_id)
+    if not role or not cosmetic(role):
+        return
+    for member in guild.members:
+        if member.bot or member.pending:
+            continue
+        if str(member.id) in linked and role not in member.roles:
+            await member.add_roles(role, reason="Amor RP character linked")
+        elif str(member.id) not in linked and role in member.roles:
+            await member.remove_roles(role, reason="No linked Amor RP character")
+
+
 def can_manage(interaction: discord.Interaction) -> bool:
     return interaction.guild is not None and interaction.permissions.manage_guild
 
@@ -177,9 +201,17 @@ async def link(interaction: discord.Interaction, code: str):
 @GROUP.command(name="channels", description="Set eligible channels and an optional required role")
 @app_commands.guild_only()
 @app_commands.describe(channels="Channel mentions separated by spaces", role="Limit rewards to members with this role")
-async def channels(interaction: discord.Interaction, channels: str, role: discord.Role | None = None, paused: bool = False):
+@app_commands.describe(linked_role="Dedicated cosmetic role synced to linked players only. Omit to disable sync.")
+async def channels(interaction: discord.Interaction, channels: str, role: discord.Role | None = None,
+                   paused: bool = False, linked_role: discord.Role | None = None):
     if not can_manage(interaction):
         await interaction.response.send_message("You need Manage Server permission.", ephemeral=True)
+        return
+    if linked_role and (not interaction.permissions.administrator or not interaction.client.intents.members
+                        or not cosmetic(linked_role)):
+        await interaction.response.send_message(
+            "An administrator must enable role sync and choose a dedicated role below the bot with no permissions or channel grants.",
+            ephemeral=True)
         return
     ids = []
     for part in channels.split():
@@ -198,6 +230,7 @@ async def channels(interaction: discord.Interaction, channels: str, role: discor
             "channelIds": sorted(set(ids)),
             "requiredRoleId": str(role.id) if role else None,
             "paused": paused,
+            "linkedRoleId": str(linked_role.id) if linked_role else None,
         })
     except ApiError as error:
         await interaction.followup.send(str(error), ephemeral=True)

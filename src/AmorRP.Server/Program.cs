@@ -65,6 +65,9 @@ builder.Services.AddScoped<SeasonWorldService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<GroupActivityService>();
 builder.Services.AddScoped<GroupResources>();
+builder.Services.AddDataProtection();
+builder.Services.AddHttpClient("DiscordLink", c => c.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddScoped<AmorRP.Server.Features.Discord.DiscordRewardsService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<CurrencyService>();

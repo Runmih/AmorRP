@@ -101,7 +101,7 @@ public sealed class SeasonClassService(AmorDbContext db, SessionAccess sessions,
         var skillIds = CombatService.Library(season).Skills.Select(skill => skill.Id).ToHashSet();
         foreach (var c in policy!.Classes)
             ApiFault.Require(c != null && c.Id != Guid.Empty && seen.Add(c.Id) &&
-                PlainText.Error(c.Name, 80) == null && PlainText.Error(c.Description, 300, multiline: true, required: false) == null &&
+                c.IconId is >= 0 and <= 999999 && PlainText.Error(c.Name, 80) == null && PlainText.Error(c.Description, 300, multiline: true, required: false) == null &&
                 c.Grants != null && c.Grants.Distinct().Count() == c.Grants.Length && c.Grants.All(CraftingTypes.ClassGameplayGrants.Contains)
                 && (c.SkillIds == null || (c.SkillIds.Distinct().Count() == c.SkillIds.Length && c.SkillIds.All(skillIds.Contains)
                     && (c.SkillIds.Length <= SeasonClass.MaximumSkills

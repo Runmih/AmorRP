@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AmorRP.Server.Features.Discord;
 
 public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons,
-    CommandStore commands, DebtSettlement settlement, IConfiguration config, TimeProvider time)
+    CommandStore commands, AmorRP.Server.Features.Inventory.InventoryDelivery delivery, DebtSettlement settlement, IConfiguration config, TimeProvider time)
 {
     private const string LinkLock = "discord:links";
     private const string ActiveSeason = "active";
@@ -25,6 +25,8 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
 
     public static void Map(WebApplication app)
     {
+        app.MapGet("/auth/discord/start", (HttpContext h, DiscordRewardsService s, CancellationToken ct) => s.BeginDiscordAsync(h, ct));
+        app.MapGet("/auth/discord/callback", (HttpContext h, DiscordRewardsService s, CancellationToken ct) => s.FinishDiscordAsync(h, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/discord", (HttpContext h, Guid seasonId, DiscordRewardsService s, CancellationToken ct) => s.StateAsync(h, seasonId, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/discord/policy", (HttpContext h, Guid seasonId, DiscordRewardPolicy body, DiscordRewardsService s, CancellationToken ct) => s.PolicyAsync(h, seasonId, body, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/discord/link", (HttpContext h, Guid seasonId, DiscordRewardsService s, CancellationToken ct) => s.CreateCodeAsync(h, seasonId, null, ct));
@@ -57,9 +59,13 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
         var policy = await db.DiscordPolicies.FindAsync([seasonId], ct);
-        var linked = await db.DiscordPlayers.AnyAsync(x => x.CommunityId == seasonId && x.CharacterId == actor, ct);
-        return Results.Json(new DiscordPlayerState(Configured && policy?.Enabled == true, linked,
-            season.OwnerCharacterId == actor ? View(policy) : null));
+        var user = await db.DiscordPlayers.Where(x => x.CommunityId == seasonId && x.CharacterId == actor)
+            .Select(x => x.UserId).SingleOrDefaultAsync(ct);
+        var week = SeasonAccess.Period(time.GetUtcNow());
+        var earned = user == null ? 0 : await db.DiscordAwards.Where(a => a.CommunityId == seasonId && a.OccurredAt >= week &&
+            (a.CharacterId == actor || a.UserId == user)).SumAsync(a => (long)a.Amount, ct);
+        return Results.Json(new DiscordPlayerState(Configured && policy?.Enabled == true, user != null,
+            season.OwnerCharacterId == actor ? View(policy) : null, earned, policy?.WeeklyLimit ?? 0));
     }
 
     private async Task<IResult> GroupStateAsync(HttpContext h, Guid seasonId, Guid groupId, CancellationToken ct)
@@ -72,7 +78,7 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
     }
 
     private static DiscordRewardPolicy View(DiscordPolicyRow? row) => row == null ? new()
-        : new(row.Enabled, row.CoinsPerPost, row.MinimumCharacters, row.CooldownSeconds, row.WeeklyLimit, row.SeasonWeeklyBudget, row.BalanceCeiling);
+        : new(row.Enabled, row.CoinsPerPost, row.MinimumCharacters, row.CooldownSeconds, row.WeeklyLimit, row.SeasonWeeklyBudget, row.BalanceCeiling, row.WelcomeCoins, row.WelcomeItem, row.WelcomeBadge);
 
     private Task<IResult> PolicyAsync(HttpContext h, Guid seasonId, DiscordRewardPolicy body, CancellationToken ct) =>
         CharacterCommandAsync(h, seasonId, body, "discord.policy", async (season, actor) =>
@@ -89,6 +95,17 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
                 row = new() { CommunityId = seasonId };
                 db.DiscordPolicies.Add(row);
             }
+            ApiFault.Require(body.WelcomeCoins is >= 0 and <= 1000000 && body.WelcomeCoins <= body.BalanceCeiling,
+                422, "invalid_welcome", "Choose a welcome amount within the balance ceiling.");
+            if (body.WelcomeItem is { } item)
+                ApiFault.Require(await db.Definitions.AnyAsync(d => d.Id == item && d.CommunityId == seasonId && !d.Retired, ct),
+                    422, "invalid_welcome_item", "Choose an active season item.");
+            if (body.WelcomeBadge is { } badge)
+                ApiFault.Require(await db.BadgeDesigns.AnyAsync(d => d.Id == badge && d.CreatorId == actor, ct),
+                    422, "invalid_welcome_badge", "Choose your own badge design.");
+            row.WelcomeCoins = body.WelcomeCoins;
+            row.WelcomeItem = body.WelcomeItem;
+            row.WelcomeBadge = body.WelcomeBadge;
             row.Enabled = body.Enabled;
             row.CoinsPerPost = body.CoinsPerPost;
             row.MinimumCharacters = body.MinimumCharacters;
@@ -113,7 +130,8 @@ public sealed partial class DiscordRewardsService(AmorDbContext db, SessionAcces
             {
                 Hash = SecretVault.Hash(code), CommunityId = seasonId, CharacterId = actor, GroupId = groupId, ExpiresAt = now.AddMinutes(10)
             });
-            return new DiscordCode(code, now.AddMinutes(10));
+            return new DiscordCode(code, now.AddMinutes(10), groupId == null && OAuthReady
+                ? BrowserTicket(h, SecretVault.Hash(code)) : null);
         }, ct);
 
     private Task<IResult> UnlinkPlayerAsync(HttpContext h, Guid seasonId, CancellationToken ct) =>

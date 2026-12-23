@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Numerics;
 using AmorRP.Plugin.Features.Shell;
 using System.Text.Json;
@@ -58,7 +59,19 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterStats()
     {
-        DrawSectionHeading("Stats");
+        if (Moodles?.ApplicationVerified == false)
+        {
+            if (UiPanels.HeadingButton("Stats", "Moodles setup", "An effect could not be verified"))
+                ImGui.OpenPopup("Moodles help");
+            if (ImGui.BeginPopup("Moodles help"))
+            {
+                ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * 24);
+                ImGui.TextUnformatted("An effect could not be verified. In Moodles → Settings, check Allow other plugins apply Moodles and the allowed sources. Allow applying moodles from everyone also permits requests from other players.");
+                ImGui.PopTextWrapPos();
+                ImGui.EndPopup();
+            }
+        }
+        else DrawSectionHeading("Stats");
         if (combatSheet is not { } sheet)
         {
             DrawRefreshState(combatRefresh, "Combat character");
@@ -157,17 +170,18 @@ public sealed partial class SeasonsPanel
 
     private static void DrawCombatEffectTooltip(ActiveCombatEffect[] active, string label, string? detail = null)
     {
-        ImGui.BeginTooltip();
-        if (detail != null) ImGui.TextUnformatted(detail);
-        var now = DateTimeOffset.UtcNow;
-        ImGui.TextUnformatted($"{label} total {Signed(ProgressionRules.StatusTotal(active.Select(effect => effect.Amount)))}");
-        foreach (var effect in active)
+        using (UiTooltip.Begin())
         {
-            var duration = effect.WhileCarried ? "While carried" : effect.Proximity ? "Nearby"
-                : TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds))).ToString("g");
-            ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {duration}");
+            if (detail != null) ImGui.TextUnformatted(detail);
+            var now = DateTimeOffset.UtcNow;
+            ImGui.TextUnformatted($"{label} total {Signed(ProgressionRules.StatusTotal(active.Select(effect => effect.Amount)))}");
+            foreach (var effect in active)
+            {
+                var duration = effect.WhileCarried ? "While carried" : effect.Proximity ? "Nearby"
+                    : TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds))).ToString("g");
+                ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {duration}");
+            }
         }
-        ImGui.EndTooltip();
     }
 
     private static string StatusRollText(CombatRoll roll) =>

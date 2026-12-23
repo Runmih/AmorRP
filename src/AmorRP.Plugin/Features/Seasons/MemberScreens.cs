@@ -204,7 +204,7 @@ public sealed partial class SeasonsPanel
         ImGui.Checkbox("Combat attacks", ref combatAllowed);
         ImGui.Checkbox("Craft Alchemy Items", ref grantPotions);
         ImGui.Checkbox("Craft Cooking Items", ref grantCooking);
-        ImGui.Checkbox("Gathering and Hunting", ref grantGathering);
+        ImGui.Checkbox("Adventuring", ref grantGathering);
         ImGui.Checkbox("Blacksmithing", ref grantBlacksmithing);
         if (ImGui.CollapsingHeader("Gameplay restrictions"))
         {

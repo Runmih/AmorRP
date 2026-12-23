@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using AmorRP.Contracts.Inventory;
@@ -172,19 +173,18 @@ public sealed partial class SeasonsPanel
         }
         if (hovered)
         {
-            ImGui.BeginTooltip();
-            ImGui.TextUnformatted(name);
-            ImGui.TextUnformatted($"{TypeName(type)} · Quantity {quantity}");
-            if (preview != null)
+            using (UiTooltip.Begin())
             {
-                ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * 26);
-                if (preview.DefinitionRevision is { } revision) ImGui.TextDisabled($"Recipe revision {revision}");
-                if (!string.IsNullOrEmpty(preview.Description)) ImGui.TextUnformatted(preview.Description);
-                if (!string.IsNullOrEmpty(preview.UseMessage)) ImGui.TextUnformatted("Use message: " + preview.UseMessage);
-                if (preview.Author is { } author) ImGui.TextUnformatted($"Sealed text · {author.DisplayName} @ {author.HomeWorldName}");
-                ImGui.PopTextWrapPos();
+                ImGui.TextUnformatted(name);
+                ImGui.TextUnformatted($"{TypeName(type)} · Quantity {quantity}");
+                if (preview != null)
+                {
+                    if (preview.DefinitionRevision is { } revision) ImGui.TextDisabled($"Recipe revision {revision}");
+                    if (!string.IsNullOrEmpty(preview.Description)) ImGui.TextUnformatted(preview.Description);
+                    if (!string.IsNullOrEmpty(preview.UseMessage)) ImGui.TextUnformatted("Use message: " + preview.UseMessage);
+                    if (preview.Author is { } author) ImGui.TextUnformatted($"Sealed text · {author.DisplayName} @ {author.HomeWorldName}");
+                }
             }
-            ImGui.EndTooltip();
         }
         ImGui.PopID();
     }

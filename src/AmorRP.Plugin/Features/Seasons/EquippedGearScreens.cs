@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Numerics;
 using AmorRP.Contracts.Combat;
 using AmorRP.Core.Combat;
@@ -75,17 +76,18 @@ public sealed partial class SeasonsPanel
         }
         if (ImGui.IsItemHovered())
         {
-            ImGui.BeginTooltip();
-            ImGui.TextUnformatted(label);
-            if (locked) ImGui.TextUnformatted("Occupied by your two-handed weapon.");
-            else if (equipped != null)
+            using (UiTooltip.Begin())
             {
-                ImGui.TextUnformatted(equipped.Name);
-                ImGui.TextUnformatted(details ?? GearLabel(equipped.Gear));
-                if (CanEditLoadout) ImGui.TextDisabled("Right-click to unequip.");
+                ImGui.TextUnformatted(label);
+                if (locked) ImGui.TextUnformatted("Occupied by your two-handed weapon.");
+                else if (equipped != null)
+                {
+                    ImGui.TextUnformatted(equipped.Name);
+                    ImGui.TextUnformatted(details ?? GearLabel(equipped.Gear));
+                    if (CanEditLoadout) ImGui.TextDisabled("Right-click to unequip.");
+                }
+                else ImGui.TextDisabled(slot == "weapon" ? "Default Strength attack" : "Empty");
             }
-            else ImGui.TextDisabled(slot == "weapon" ? "Default Strength attack" : "Empty");
-            ImGui.EndTooltip();
         }
         DrawUnequipMenu(slot, equipped != null);
         ImGui.PopID();

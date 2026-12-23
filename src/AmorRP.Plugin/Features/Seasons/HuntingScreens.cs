@@ -56,7 +56,7 @@ public sealed partial class SeasonsPanel
         if (hunting is { Routes.Length: > 0 } settings)
         {
             var quota = CurrentResource("gathering_points", DateTimeOffset.UtcNow);
-            if (quota != null) DrawResourceBar(quota, "Gathering & Hunting", FontAwesomeIcon.Leaf);
+            if (quota != null) DrawResourceBar(quota, "Adventuring", FontAwesomeIcon.Leaf);
             var routes = settings.Routes.Select(route => $"{route.Name} · {route.InjuryChance:0.##}% injury chance").ToArray();
             huntRoute = Math.Clamp(huntRoute, 0, routes.Length - 1);
             FieldLabel("Risk");

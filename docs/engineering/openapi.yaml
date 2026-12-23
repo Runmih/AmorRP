@@ -26,6 +26,27 @@ tags:
 - name: Events
 - name: Season Groups
 paths:
+  /auth/discord/start:
+    get:
+      operationId: beginDiscordLink
+      x-authorization-policy: Expiring character ticket
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - {name: ticket, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Character confirmation or recovery page}
+  /auth/discord/callback:
+    get:
+      operationId: finishDiscordLink
+      x-authorization-policy: Same browser state and single-use authorization code
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - {name: code, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Link completion or recovery page}
   /api/v2/seasons/{seasonId}/badges/designs:
     get:
       operationId: listBadgeDesigns
@@ -14189,6 +14210,9 @@ components:
     DiscordRewardPolicy:
       type: object
       properties:
+        welcomeCoins: {type: integer, minimum: 0, maximum: 1000000}
+        welcomeItem: {type: string, format: uuid, nullable: true}
+        welcomeBadge: {type: string, format: uuid, nullable: true}
         enabled:
           type: boolean
         coinsPerPost:
@@ -14220,6 +14244,8 @@ components:
     DiscordPlayerState:
       type: object
       properties:
+        earned: {type: integer, format: int64}
+        weeklyLimit: {type: integer}
         available:
           type: boolean
         linked:
@@ -14247,6 +14273,7 @@ components:
     DiscordCode:
       type: object
       properties:
+        browserTicket: {type: string, nullable: true}
         code:
           type: string
         expiresAt:
@@ -14273,6 +14300,7 @@ components:
     DiscordChannels:
       type: object
       properties:
+        linkedRoleId: {type: string, nullable: true}
         channelIds:
           type: array
           items:
@@ -14336,6 +14364,14 @@ components:
     DiscordGuilds:
       type: object
       properties:
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              guildId: {type: string}
+              roleId: {type: string}
+              users: {type: array, items: {type: string}}
         connected:
           type: array
           items:
@@ -14397,6 +14433,7 @@ components:
     SeasonClass:
       type: object
       properties:
+        iconId: {type: integer, minimum: 0, maximum: 999999}
         visibility:
           type: string
           enum: [global, group, private]

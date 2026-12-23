@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Discord;
+using AmorRP.Plugin.Services.Ui;
 using AmorRP.Contracts.Groups;
 using AmorRP.Plugin.Services.Api;
 using Dalamud.Bindings.ImGui;
@@ -25,6 +26,7 @@ public sealed partial class SeasonsPanel
         discordGroup = null;
         discordGroupId = null;
         discordPlayerCode = discordGroupCode = null;
+        discordBrowserCopy.Reset();
         discordPolicy = savedDiscordPolicy = null;
         discordCeilingText = null;
     }
@@ -37,7 +39,7 @@ public sealed partial class SeasonsPanel
         if (discordPlayerRefresh.TryCollect(now, dataGeneration, out var result))
         {
             discordPlayer = result;
-            if (result.Linked) discordPlayerCode = null;
+            if (result.Linked || !result.Available) discordPlayerCode = null;
             if (discordPolicy == savedDiscordPolicy)
             {
                 discordPolicy = result.Policy;
@@ -53,21 +55,50 @@ public sealed partial class SeasonsPanel
             ct => client.GetAsync<DiscordPlayerState>(uri, path, token, ct));
     }
 
+    private readonly LinkCopyFeedback discordBrowserCopy = new();
+
+    private string? DiscordBrowserLink(DiscordCode code) =>
+        origin is { Scheme: "https" } && code.BrowserTicket is { Length: > 0 } ticket && code.ExpiresAt > DateTimeOffset.UtcNow
+            ? new Uri(origin, "auth/discord/start?ticket=" + Uri.EscapeDataString(ticket)).AbsoluteUri : null;
+
     private void DrawDiscordPlayer()
     {
         TickDiscordSettings();
-        if (discordPlayer is not { } player || (!player.Available && !player.Linked)) return;
-        if (!ImGui.CollapsingHeader("Discord writing rewards")) return;
-        if (player.Linked)
+        var invite = community?.DiscordInviteUrl ?? "";
+        if (invite.Length == 0 && discordPlayer is not { Linked: true } && discordPlayer is not { Available: true }) return;
+        DrawSectionHeading("Discord");
+        if (discordPlayer is { Linked: true } linked)
         {
-            ImGui.TextUnformatted("This character earns rewards from eligible Discord posts.");
+            ImGui.TextColored(InventoryGold, "Discord linked");
+            if (linked.Available) Wrapped($"Writing rewards this week · {linked.Earned:N0} / {linked.WeeklyLimit:N0} {community?.Currency.Name}");
+            else ImGui.TextDisabled("Writing rewards are paused.");
             if (ActionButton("Unlink Discord")) Mutate("DELETE", DiscordPath + "/link", null);
+            return;
         }
-        else if (player.Available)
+        if (discordPlayer?.Available == true) Wrapped("Earn " + community?.Currency.Name + " for eligible posts in connected Discord channels.");
+        if (invite.Length > 0) DrawJoinDiscordButton(invite);
+        if (discordPlayer?.Available != true) return;
+        if (invite.Length > 0) UiPanels.ContinueLine(ImGui.GetFontSize() * 9);
+        if (discordPlayerCode is not { } code || code.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             if (ActionButton("Link Discord")) Mutate("POST", DiscordPath + "/link", null);
-            DrawDiscordCode(discordPlayerCode, "link");
+            return;
         }
+        if (DiscordBrowserLink(code) is { } url)
+        {
+            if (ImGui.Button("Open Discord authorization")) BrowserLinks.TryOpen(url);
+            UiPanels.ContinueLine(ImGui.GetFontSize() * 7);
+            if (UiPanels.TintedButton("Copy link", System.Numerics.Vector2.Zero, discordBrowserCopy.Highlight(ImGui.GetStyle().Colors[(int)ImGuiCol.Button])))
+                discordBrowserCopy.Copy(url);
+            Wrapped("Finish in your browser. This page updates automatically.");
+            if (ImGui.TreeNode("Use a code instead"))
+            {
+                DrawDiscordCode(code, "link");
+                ImGui.TreePop();
+            }
+        }
+        else DrawDiscordCode(code, "link");
+        if (ActionButton("New link")) Mutate("POST", DiscordPath + "/link", null);
     }
 
     private void DrawDiscordGroup(GroupProfile group)
@@ -137,8 +168,23 @@ public sealed partial class SeasonsPanel
             discordCeilingText = ceilingInput;
         var validCeiling = long.TryParse(ceilingInput, out var limit) && limit > 0;
         if (validCeiling) ceiling = limit;
-        discordPolicy = new(enabled, coins, minimum, cooldown, weekly, budget, ceiling);
-        var valid = validCeiling && coins is >= 1 and <= 10000 && minimum is >= 10 and <= 2000
+        DrawSectionHeading("Welcome rewards");
+        Wrapped("Once per Discord account and character each season. Welcome coins count toward the balance ceiling, outside the weekly writing budget.");
+        var welcome = draft.WelcomeCoins;
+        ImGui.InputInt("Welcome coins", ref welcome);
+        var item = DrawRewardItemPicker("Welcome item", draft.WelcomeItem ?? Guid.Empty);
+        if (item != Guid.Empty && ImGui.SmallButton("Clear welcome item")) item = Guid.Empty;
+        ReadBadgeDesigns();
+        var badge = draft.WelcomeBadge;
+        if (ImGui.BeginCombo("Welcome badge", badgeDesigns.FirstOrDefault(d => d.Id == badge)?.Title ?? "None"))
+        {
+            if (ImGui.Selectable("None", badge == null)) badge = null;
+            foreach (var design in badgeDesigns)
+                if (ImGui.Selectable(design.Title + "###" + design.Id, design.Id == badge)) badge = design.Id;
+            ImGui.EndCombo();
+        }
+        discordPolicy = new(enabled, coins, minimum, cooldown, weekly, budget, ceiling, welcome, item == Guid.Empty ? null : item, badge);
+        var valid = validCeiling && welcome is >= 0 and <= 1000000 && welcome <= ceiling && coins is >= 1 and <= 10000 && minimum is >= 10 and <= 2000
             && cooldown is >= 10 and <= 86400 && weekly is >= 1 and <= 1000000 && budget is >= 1 and <= 100000000;
         ImGui.BeginDisabled(!valid || discordPolicy == savedDiscordPolicy);
         if (ActionButton("Save Discord settings")) Mutate("PUT", DiscordPath + "/policy", discordPolicy);
@@ -155,6 +201,8 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.CreateDiscordPlayerCode when !recovering:
                 discordPlayerCode = ReadCommand<DiscordCode>(json);
+                if (DiscordBrowserLink(discordPlayerCode) is { } url && !Dalamud.Utility.Util.IsWine())
+                    BrowserLinks.TryOpen(url);
                 break;
             case CommandKind.CreateDiscordGroupCode when !recovering && request.AppliesToGroup(discordGroupId):
                 discordGroupCode = ReadCommand<DiscordCode>(json);

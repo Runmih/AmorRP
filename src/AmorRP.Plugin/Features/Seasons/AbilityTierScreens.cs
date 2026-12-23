@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using AmorRP.Core.Combat;
 using Dalamud.Bindings.ImGui;
 
@@ -24,23 +25,22 @@ public sealed partial class SeasonsPanel
         ImGui.PopStyleColor();
         if (!ImGui.IsItemHovered()) return;
 
-        ImGui.BeginTooltip();
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * 29);
-        ImGui.TextWrapped("Tiers describe what an ability score represents in roleplay.");
-        ImGui.TextColored(InventoryGold, $"{AbilityTiers[tier].Name} · Score {score}");
-        ImGui.TextWrapped(AbilityTiers[tier].Description);
-        ImGui.Separator();
-        for (var i = 0; i < AbilityTiers.Length; i++)
+        using (UiTooltip.Begin())
         {
-            var upper = i == AbilityTiers.Length - 1 ? 30 : AbilityTiers[i + 1].Minimum - 1;
-            var range = $"{AbilityTiers[i].Minimum}–{upper}";
-            var line = $"{range}   {AbilityTiers[i].Name}";
-            if (i == tier) ImGui.TextColored(InventoryGold, line);
-            else ImGui.TextUnformatted(line);
+            ImGui.TextUnformatted("Tiers describe what an ability score represents in roleplay.");
+            ImGui.TextColored(InventoryGold, $"{AbilityTiers[tier].Name} · Score {score}");
+            ImGui.TextUnformatted(AbilityTiers[tier].Description);
+            ImGui.Separator();
+            for (var i = 0; i < AbilityTiers.Length; i++)
+            {
+                var upper = i == AbilityTiers.Length - 1 ? 30 : AbilityTiers[i + 1].Minimum - 1;
+                var range = $"{AbilityTiers[i].Minimum}–{upper}";
+                var line = $"{range}   {AbilityTiers[i].Name}";
+                if (i == tier) ImGui.TextColored(InventoryGold, line);
+                else ImGui.TextUnformatted(line);
+            }
+            ImGui.Separator();
+            ImGui.TextUnformatted($"Point buy caps new scores at {CombatRules.PointBuyMaximum}.");
         }
-        ImGui.Separator();
-        ImGui.TextWrapped($"Point buy caps new scores at {CombatRules.PointBuyMaximum}.");
-        ImGui.PopTextWrapPos();
-        ImGui.EndTooltip();
     }
 }

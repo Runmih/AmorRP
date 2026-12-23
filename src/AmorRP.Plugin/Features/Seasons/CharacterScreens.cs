@@ -15,40 +15,36 @@ public sealed partial class SeasonsPanel
     {
         if (session is { } actor)
         {
-            ImGui.TextColored(InventoryGold, characterDescriptionProfile?.Nickname ?? actor.Character.DisplayName);
-            if (Moodles?.ApplicationVerified != true)
+            var name = characterDescriptionProfile?.Nickname ?? actor.Character.DisplayName;
+            ImGui.TextColored(InventoryGold, name);
+            if (classState is { } state && state.Selected.Length > 0)
             {
-                ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-                Wrapped("Moodles setup · Settings → Allow applying moodles from everyone. This also allows requests from other players.");
-                ImGui.PopStyleColor();
+                UiPanels.ContinueLine(ImGui.GetFontSize() * 12);
+                ImGui.TextDisabled(string.Join(" · ", state.Policy.Classes.Where(c => state.Selected.Contains(c.Id)).Select(c => c.Name)));
             }
+            var balance = CoinBalance().FirstOrDefault() ?? "—";
+            var width = ImGui.CalcTextSize(balance).X + ImGui.GetFrameHeightWithSpacing();
+            UiPanels.ContinueLine(width);
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - width));
+            UiIcons.Draw(FontAwesomeIcon.Coins);
+            ImGui.SameLine();
+            ImGui.TextColored(InventoryGold, balance);
             ImGui.Spacing();
         }
         DrawCharacterLoadout();
-        ImGui.Spacing();
-        DrawCharacterResources();
-        ImGui.Spacing();
-        DrawCharacterClasses();
-        ImGui.Spacing();
-        DrawCharacterDescription();
-        DrawDiscordPlayer();
+        var pair = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 48;
+        if (ImGui.BeginTable("ProfileAndConnections", pair ? 2 : 1))
+        {
+            ImGui.TableNextColumn();
+            DrawCharacterDescription();
+            ImGui.TableNextColumn();
+            DrawDiscordPlayer();
+            ImGui.EndTable();
+        }
     }
 
     private void DrawCharacterSummary()
     {
-        var balance = CoinBalance().FirstOrDefault() ?? "—";
-        var balanceWidth = ImGui.CalcTextSize(balance).X + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
-        ImGui.TextColored(InventoryGold, "Character");
-        ImGui.SameLine();
-        if (ImGui.GetContentRegionAvail().X >= balanceWidth)
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - balanceWidth);
-        else ImGui.NewLine();
-        UiIcons.Draw(FontAwesomeIcon.Coins);
-        ImGui.SameLine();
-        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-        Wrapped(balance);
-        ImGui.PopStyleColor();
-        ImGui.Separator();
         if (combatSheet is { } sheet)
         {
             DrawHealthBar(sheet);
@@ -125,12 +121,16 @@ public sealed partial class SeasonsPanel
         DrawCharacterSummary();
         EndCharacterPanel();
         if (CanEditLoadout && ReadLoadoutDrop(GearDrag) is { } gear) EquipInventoryItem(gear, potion: false);
+        ImGui.TableNextColumn();
+        DrawCharacterInventory(wide ? summaryHeight : frame * 15);
+        ImGui.TableNextColumn();
         BeginCharacterPanel("CharacterStats", statsHeight);
         DrawCharacterStats();
         DrawCharacterEquipment();
         EndCharacterPanel();
         ImGui.TableNextColumn();
-        DrawCharacterInventory(wide ? summaryHeight + ImGui.GetStyle().ItemSpacing.Y + statsHeight : frame * 15);
+        DrawCharacterResources();
+        DrawCharacterClasses();
         ImGui.EndTable();
     }
 
@@ -152,41 +152,51 @@ public sealed partial class SeasonsPanel
     private void DrawCharacterResources()
     {
         var now = DateTimeOffset.UtcNow;
-        (string Kind, string Label, FontAwesomeIcon Icon, bool Enabled)[] options =
+        (string Kind, string Label, bool Enabled)[] options =
         [
-            ("potion_points", "Alchemy", FontAwesomeIcon.Flask, CanCraftPotions),
-            ("cooking_points", "Cooking", FontAwesomeIcon.KitchenSet, CanCraftCooking),
-            (CombatRules.BlacksmithingQuota, "Blacksmithing", FontAwesomeIcon.Hammer, CanBlacksmith),
-            ("gathering_points", "Gathering & Hunting", FontAwesomeIcon.Leaf, CanGather),
-            ("letters", "Writing", FontAwesomeIcon.FeatherAlt, true)
+            ("potion_points", "Alchemy", CanCraftPotions),
+            ("cooking_points", "Cooking", CanCraftCooking),
+            (CombatRules.BlacksmithingQuota, "Blacksmithing", CanBlacksmith),
+            ("gathering_points", "Adventuring", CanGather),
+            ("letters", "Writing", true)
         ];
         var resources = (from option in options
                          where option.Enabled
                          join quota in quotas?.Items ?? [] on option.Kind equals quota.Kind
                          where quota.ResetAt > now && ResourceMaximum(quota) > 0
-                         select (option.Label, option.Icon, Quota: quota)).ToArray();
+                         select (option.Label, Quota: quota)).ToArray();
         if (resources.Length == 0)
         {
             DrawRefreshState(inventoryRefresh, "Resources");
             return;
         }
 
-        DrawSectionHeading("Crafting and writing");
+        var reset = resources.Min(resource => resource.Quota.ResetAt).LocalDateTime;
+        ImGui.TextColored(InventoryGold, "Crafting and writing");
+        var resetLabel = $"Resets {reset:dddd}";
+        var size = ImGui.CalcTextSize(resetLabel).X;
+        UiPanels.ContinueLine(size);
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - size));
+        ImGui.TextDisabled(resetLabel);
+        if (ImGui.IsItemHovered()) UiTooltip.Show($"Next reset · {reset:g} (local time)");
+        ImGui.Separator();
+        var columns = Math.Clamp((int)(ImGui.GetContentRegionAvail().X / (ImGui.GetFontSize() * 8.2f)), 1, Math.Min(5, resources.Length));
         var height = ImGui.GetFrameHeightWithSpacing() * 2.9f;
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, PluginTheme.SelectedButton);
-        if (ImGui.BeginTable("CharacterResources", 3, ImGuiTableFlags.SizingStretchSame))
+        if (ImGui.BeginTable("CharacterResources", columns, ImGuiTableFlags.SizingStretchSame))
         {
             foreach (var resource in resources)
             {
                 ImGui.TableNextColumn();
                 BeginCharacterPanel(resource.Quota.Kind, height);
-                DrawResourceBar(resource.Quota, resource.Label, resource.Icon);
+                ImGui.TextUnformatted(resource.Label);
+                DrawPointMeter(resource.Quota, -1, 0, $"{resource.Quota.Remaining:N0} / {resource.Quota.Limit:N0}");
                 EndCharacterPanel();
             }
             ImGui.EndTable();
         }
         ImGui.PopStyleColor();
-        ImGui.TextDisabled($"Next reset: {resources.Min(resource => resource.Quota.ResetAt).LocalDateTime:g}");
+
     }
 
     private static void DrawResourceBar(Quota quota, string label, FontAwesomeIcon icon)

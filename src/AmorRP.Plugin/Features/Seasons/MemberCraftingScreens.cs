@@ -24,7 +24,7 @@ public sealed partial class SeasonsPanel
         craftingLimitsDraft = new(
             DrawCraftingLimit("Alchemy", craftingLimitsDraft.Alchemy, max),
             DrawCraftingLimit("Cooking", craftingLimitsDraft.Cooking, max),
-            DrawCraftingLimit("Gathering and Hunting", craftingLimitsDraft.Gathering, max),
+            DrawCraftingLimit("Adventuring", craftingLimitsDraft.Gathering, max),
             DrawCraftingLimit("Blacksmithing", craftingLimitsDraft.Blacksmithing, max));
         ImGui.BeginDisabled(craftingLimitsDraft == saved);
         if (ActionButton("Save crafting limits"))

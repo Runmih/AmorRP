@@ -62,7 +62,7 @@ public sealed partial class SeasonsPanel
         {
             if (page == CommunityBrowserPage.Gathering && !CanGather) continue;
             var flags = requestedCommunityPage == page ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-            if (!ImGui.BeginTabItem(page == CommunityBrowserPage.Gathering ? "Gathering & Hunting" : page.ToString(), flags)) continue;
+            if (!ImGui.BeginTabItem(page == CommunityBrowserPage.Gathering ? "Adventuring" : page.ToString(), flags)) continue;
             activeCommunityPage = page;
             if (requestedCommunityPage == page)
             {
@@ -137,7 +137,7 @@ public sealed partial class SeasonsPanel
                 DrawBadgeSettings();
             ImGui.EndTabItem();
         }
-        if (Owner && ImGui.BeginTabItem("Gathering & Hunting"))
+        if (Owner && ImGui.BeginTabItem("Adventuring"))
         {
             DrawHuntingManagement();
             ImGui.EndTabItem();

@@ -9,6 +9,7 @@ public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<Member> characterDescriptionRefresh = new(TimeSpan.FromMinutes(1));
     private Member? characterDescriptionProfile;
+    private bool editingProfile;
     private string nickname = "", savedNickname = "";
     private string memberDescription = "", savedMemberDescription = "";
     private string? descriptionEtag;
@@ -24,6 +25,7 @@ public sealed partial class SeasonsPanel
     {
         characterDescriptionRefresh.Reset();
         characterDescriptionProfile = null;
+        editingProfile = false;
         nickname = savedNickname = "";
         memberDescription = savedMemberDescription = "";
         descriptionEtag = null;
@@ -31,7 +33,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawCharacterDescription()
     {
-        DrawSectionHeading("Character description");
+        DrawSectionHeading("Character profile");
         if (session is not { } actor || community is not { } season || origin is not { } uri) return;
 
         var now = DateTimeOffset.UtcNow;
@@ -46,6 +48,12 @@ public sealed partial class SeasonsPanel
         if (SeasonGameplayUnavailable)
         {
             if (member.Description.Length > 0) Wrapped(member.Description);
+            return;
+        }
+        if (!editingProfile)
+        {
+            if (member.Description.Length > 0) Wrapped(member.Description);
+            if (ImGui.Button("Edit profile")) { ResetMemberDescription(member); editingProfile = true; }
             return;
         }
         // Background refreshes may update an untouched description, but must
@@ -67,10 +75,11 @@ public sealed partial class SeasonsPanel
         if (ActionButton("Save profile"))
             Mutate("PATCH", $"api/v2/seasons/{community!.Id}/members/{member.Character.Id}/description", new MemberDescriptionEdit(memberDescription, nickname), descriptionEtag ?? member.Etag);
         ImGui.EndDisabled();
-        if (changed)
+        ImGui.SameLine();
+        if (ImGui.Button(conflict ? "Reload description" : "Cancel edit"))
         {
-            ImGui.SameLine();
-            if (ImGui.Button(conflict ? "Reload description" : "Cancel edit")) ResetMemberDescription(member);
+            ResetMemberDescription(member);
+            editingProfile = false;
         }
     }
 
@@ -80,6 +89,7 @@ public sealed partial class SeasonsPanel
         characterDescriptionRefresh.Invalidate();
         characterDescriptionProfile = member;
         ResetMemberDescription(member);
+        editingProfile = false;
         actionResult = "Profile saved.";
     }
 }

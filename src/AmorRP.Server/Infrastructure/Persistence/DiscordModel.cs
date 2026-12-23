@@ -6,6 +6,9 @@ public sealed class DiscordPolicyRow
 {
     public Guid CommunityId { get; set; }
     public bool Enabled { get; set; }
+    public int WelcomeCoins { get; set; }
+    public Guid? WelcomeItem { get; set; }
+    public Guid? WelcomeBadge { get; set; }
     public int CoinsPerPost { get; set; }
     public int MinimumCharacters { get; set; }
     public int CooldownSeconds { get; set; }
@@ -31,12 +34,14 @@ public sealed class DiscordGuildRow
     public bool Active { get; set; }
     public bool LeaveRequested { get; set; }
     public string[] Channels { get; set; } = [];
+    public string? LinkedRole { get; set; }
     public string? Role { get; set; }
     public bool Paused { get; set; }
 }
 
 public sealed class DiscordPlayerRow
 {
+    public string? GuildId { get; set; }
     public Guid CommunityId { get; set; }
     public string UserId { get; set; } = "";
     public Guid CharacterId { get; set; }
@@ -66,6 +71,7 @@ public sealed partial class AmorDbContext
         model.Entity<DiscordPolicyRow>(e =>
         {
             e.ToTable("discord_reward_policies");
+            e.Property(x => x.WelcomeCoins).HasDefaultValue(0);
             e.HasKey(x => x.CommunityId);
             e.HasOne<CommunityRow>().WithMany().HasForeignKey(x => x.CommunityId).OnDelete(DeleteBehavior.Restrict);
         });

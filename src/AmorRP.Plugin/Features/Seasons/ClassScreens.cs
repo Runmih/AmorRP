@@ -1,4 +1,5 @@
 using Dalamud.Interface;
+using Dalamud.Interface.Textures;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
@@ -27,17 +28,17 @@ public sealed partial class SeasonsPanel
         classState = null;
         classDraft = null;
         editingClass = null;
-        choosingClasses = false; viewedClass = null; classBrowserFolders.Refresh.Reset(); classBrowserFolders.Clear();
+        expandedClass = null; choosingClasses = false; viewedClass = null; classBrowserFolders.Refresh.Reset(); classBrowserFolders.Clear();
         classChoices.Clear();
         classSearch = ""; chosenClassesOnly = false;
     }
 
     private static string ClassGrantName(string grant) => grant switch
     {
-        "items.potion.create" => "Craft Alchemy items",
-        "items.cooking.create" => "Craft Cooking items",
-        CraftingTypes.GatherPermission => "Gathering and Hunting",
-        CraftingTypes.BlacksmithPermission => "Craft Blacksmithing items",
+        "items.potion.create" => "Alchemy",
+        "items.cooking.create" => "Cooking",
+        CraftingTypes.GatherPermission => "Adventuring",
+        CraftingTypes.BlacksmithPermission => "Blacksmithing",
         _ => grant
     };
 
@@ -88,41 +89,106 @@ public sealed partial class SeasonsPanel
             choosingClasses = true;
     }
 
+    private Guid? expandedClass;
+
+    private void DrawClassImage(SeasonClass entry)
+    {
+        var size = ImGui.GetFrameHeight() * 2;
+        if (entry.IconId > 0 && textures.TryGetFromGameIcon(new GameIconLookup((uint)entry.IconId), out var texture)
+            && texture != null && texture.TryGetWrap(out var wrap, out _))
+            ImGui.Image(wrap.Handle, new(size, size));
+        else UiIcons.Draw(entry.Grants.Contains(CraftingTypes.BlacksmithPermission) ? FontAwesomeIcon.Hammer : FontAwesomeIcon.IdBadge);
+    }
+
+    private static string ClassResource(SeasonClass entry, string grant)
+    {
+        var bonus = entry.Crafting ?? new();
+        var amount = grant switch
+        {
+            "items.potion.create" => bonus.Alchemy,
+            "items.cooking.create" => bonus.Cooking,
+            CraftingTypes.GatherPermission => bonus.Gathering,
+            CraftingTypes.BlacksmithPermission => bonus.Blacksmithing,
+            _ => 0
+        };
+        return ClassGrantName(grant) + (amount > 0 ? $" · {amount} points per week" : "");
+    }
+
     private void DrawSelectedClassCards(SeasonClass[] selected)
     {
-        if (selected.Length == 0) return;
-        var font = ImGui.GetFontSize();
-        if (!ImGui.BeginTable("SelectedClasses", Math.Clamp((int)(ImGui.GetContentRegionAvail().X / (font * 17)), 1, 3), ImGuiTableFlags.SizingStretchSame)) return;
-        foreach (var c in selected)
+        foreach (var entry in selected)
         {
-            ImGui.TableNextColumn();
-            ImGui.PushID(c.Id.ToString());
-            var lines = ClassDetails(c);
-            var contentWidth = Math.Max(font, ImGui.GetContentRegionAvail().X - font * 1.3f - 2);
-            var spacing = ImGui.GetStyle().ItemSpacing.Y;
-            var titleWidth = Math.Max(font, contentWidth - font * 1.5f);
-            var height = font * 1.3f + ImGui.CalcTextSize(c.Name, false, titleWidth).Y + spacing + 4;
-            height += lines.Sum(line => ImGui.CalcTextSize(line.Text, false, contentWidth).Y + spacing);
-            BeginCharacterPanel("ClassCard", height);
-            UiIcons.Draw(FontAwesomeIcon.IdBadge);
-            ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-            Wrapped(c.Name);
-            ImGui.PopStyleColor();
-            foreach (var line in lines) DrawClassDetail(line);
-            EndCharacterPanel();
+            ImGui.PushID(entry.Id.ToString());
+            if (ImGui.BeginTable("ClassRow", 3))
+            {
+                ImGui.TableSetupColumn("Image", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight() * 2);
+                ImGui.TableSetupColumn("Summary", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Details").X + ImGui.GetFrameHeight());
+                ImGui.TableNextColumn();
+                DrawClassImage(entry);
+                ImGui.TableNextColumn();
+                ImGui.TextColored(InventoryGold, entry.Name);
+                foreach (var grant in entry.Grants) Wrapped(ClassResource(entry, grant));
+                if (entry.PotionSlots > 0) ImGui.TextDisabled($"Potion slots · {entry.PotionSlots}");
+                var skills = (classState?.Abilities ?? []).Where(a => entry.SkillIds?.Contains(a.Id) == true).Select(a => a.Name);
+                if (skills.Any()) Wrapped(string.Join(" · ", skills));
+                ImGui.TableNextColumn();
+                if (ImGui.Button(expandedClass == entry.Id ? "Close" : "Details"))
+                    expandedClass = expandedClass == entry.Id ? null : entry.Id;
+                ImGui.EndTable();
+            }
+            if (expandedClass == entry.Id)
+            {
+                BeginContentCard("Details", entry.Name);
+                DrawClassInfo(entry);
+                EndContentCard();
+            }
+            ImGui.Separator();
             ImGui.PopID();
         }
-        ImGui.EndTable();
+    }
+
+    private void DrawClassInfo(SeasonClass entry)
+    {
+        if (entry.Description.Length > 0) Wrapped(entry.Description);
+        if (entry.Grants.Length > 0)
+        {
+            DrawSectionHeading("Professions");
+            foreach (var grant in entry.Grants) Wrapped(ClassResource(entry, grant));
+            if (entry.Grants.Any(g => g != CraftingTypes.GatherPermission))
+                Wrapped("Spend weekly points to craft items from your unlocked recipes.");
+            if (entry.Grants.Contains(CraftingTypes.GatherPermission))
+                Wrapped("Spend points on adventures to earn rewards and risk injury.");
+        }
+        if (entry.WeaponProficiencies is { Length: > 0 } weapons)
+        {
+            DrawSectionHeading("Weapon proficiency");
+            Wrapped(string.Join(", ", weapons.Select(w => w == "Blunt" ? "Blunt weapons" : w)));
+        }
+        if (entry.PotionSlots > 0) Wrapped($"Potion slots · {entry.PotionSlots}");
+        if (entry.MovementModifier != 0) Wrapped($"Movement {Signed(entry.MovementModifier)}");
+        if (entry.DownedBehavior == "stay_standing") Wrapped("Stay Standing · Once per week");
+        foreach (var group in (classState?.Abilities ?? []).Where(skill => entry.SkillIds?.Contains(skill.Id) == true)
+            .GroupBy(skill => skill.Kind == "spell" ? "Spells" : "Skills"))
+        {
+            DrawSectionHeading(group.Key);
+            foreach (var ability in group)
+            {
+                ImGui.TextColored(InventoryGold, ability.Name);
+                ImGui.SameLine();
+                ImGui.TextDisabled(ability.AlwaysActive ? "Always active" : $"{ability.ApCost} AP");
+                if (ability.Description.Length > 0) Wrapped(ability.Description);
+            }
+        }
     }
 
     private (string Text, bool Muted)[] ClassDetails(SeasonClass c)
     {
         var rows = new List<(string, bool)>();
         if (!string.IsNullOrWhiteSpace(c.Description)) rows.Add((c.Description, false));
-        if (c.Grants.Length > 0) rows.Add((string.Join(" · ", c.Grants.Select(ClassGrantName)), true));
+        if (c.Grants.Length > 0) rows.Add((string.Join(" · ", c.Grants.Select(g => ClassResource(c, g))), true));
         if (c.DownedBehavior == "stay_standing") rows.Add(("Stay Standing · Once per week", true));
-        rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
+        if (c.PotionSlots > 0) rows.Add(($"{c.PotionSlots} potion {(c.PotionSlots == 1 ? "slot" : "slots")}", true));
         if (c.MovementModifier != 0) rows.Add(($"Movement {Signed(c.MovementModifier)}", true));
         if (c.WeaponProficiencies is { Length: > 0 } types)
             rows.Add(($"Weapon proficiency · {string.Join(", ", types)}", false));
@@ -133,13 +199,6 @@ public sealed partial class SeasonsPanel
             rows.Add(($"{kind.Key}: {names}", false));
         }
         return rows.ToArray();
-    }
-
-    private static void DrawClassDetail((string Text, bool Muted) line)
-    {
-        if (line.Muted) ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled));
-        Wrapped(line.Text);
-        if (line.Muted) ImGui.PopStyleColor();
     }
 
     private void DrawClassSelection(ClassSelection state)
@@ -185,25 +244,8 @@ public sealed partial class SeasonsPanel
             if (ImGui.BeginChild("ClassPreview", new(0, 0)) && shown.FirstOrDefault(c => c.Id == viewedClass) is { } entry)
             {
                 BeginContentCard("ClassDetails", entry.Name);
-                if (entry.Description.Length > 0) Wrapped(entry.Description);
-                DrawSectionHeading("Loadout");
-                Wrapped($"{entry.PotionSlots} potion slots   ·   Movement {Signed(entry.MovementModifier)}");
-                if (entry.WeaponProficiencies is { Length: > 0 } weapons)
-                    Wrapped("Weapon proficiency · " + string.Join(", ", weapons));
-                if (entry.Grants.Length > 0) Wrapped(string.Join(" · ", entry.Grants.Select(ClassGrantName)));
-                if (entry.DownedBehavior == "stay_standing") Wrapped("Stay Standing · Once per week");
-                foreach (var group in (state.Abilities ?? []).Where(skill => entry.SkillIds?.Contains(skill.Id) == true)
-                    .GroupBy(skill => skill.Kind == "spell" ? "Spells" : "Skills"))
-                {
-                    DrawSectionHeading(group.Key);
-                    foreach (var ability in group)
-                    {
-                        ImGui.TextColored(InventoryGold, ability.Name);
-                        ImGui.SameLine();
-                        ImGui.TextDisabled(ability.AlwaysActive ? "Always active" : $"{ability.ApCost} AP");
-                        if (ability.Description.Length > 0) Wrapped(ability.Description);
-                    }
-                }
+                DrawClassImage(entry);
+                DrawClassInfo(entry);
                 ImGui.Separator();
                 var chosen = classChoices.Contains(entry.Id);
                 ImGui.BeginDisabled(!chosen && classChoices.Count >= state.Policy.Slots);
@@ -260,7 +302,7 @@ public sealed partial class SeasonsPanel
         var cooking = grants.Contains("items.cooking.create")
             ? DrawClassAllowance("Cooking points", bonus.Cooking) : 0;
         var gatheringPoints = grants.Contains(CraftingTypes.GatherPermission)
-            ? DrawClassAllowance("Gathering and Hunting points", bonus.Gathering) : 0;
+            ? DrawClassAllowance("Adventuring points", bonus.Gathering) : 0;
         var blacksmithing = grants.Contains(CraftingTypes.BlacksmithPermission)
             ? DrawClassAllowance("Blacksmithing points", bonus.Blacksmithing) : 0;
         var updated = new ClassCraftingBonuses(alchemy, cooking, gatheringPoints, blacksmithing);
@@ -393,6 +435,12 @@ public sealed partial class SeasonsPanel
                 if (ImGui.InputText("Class name", ref name, 321)) c = c with { Name = name };
                 if (ImGui.InputTextMultiline("Description", ref description, 1201, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3)))
                     c = c with { Description = description };
+                DrawClassImage(c);
+                ImGui.SameLine();
+                var image = c.IconId;
+                if (ImGui.InputInt("Class image (game icon ID)", ref image))
+                    c = c with { IconId = Math.Clamp(image, 0, 999999) };
+                if (ImGui.IsItemHovered()) UiTooltip.Show("Enter an FFXIV icon ID. Use 0 for the default emblem.");
                 c = DrawClassAccess(c);
                 ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
                 var potionSlots = c.PotionSlots;

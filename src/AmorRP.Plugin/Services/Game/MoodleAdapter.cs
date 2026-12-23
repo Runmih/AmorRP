@@ -22,13 +22,13 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
     private string? characterScope, lastAvailability, lastReadError, lastRemoval;
     private DateTimeOffset nextProbe;
     private bool ready;
-    public bool ApplicationVerified { get; private set; }
+    public bool? ApplicationVerified { get; private set; }
 
     public bool IsReady(string scope, DateTimeOffset now, Action<string, string, bool> report)
     {
         if (characterScope != scope)
         {
-            ApplicationVerified = false;
+            ApplicationVerified = null;
             attempts.Clear();
             characterScope = scope;
             lastAvailability = lastReadError = lastRemoval = null;
@@ -91,6 +91,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         else lastRemoval = null;
         foreach (var id in attempts.Keys.Where(id => !active.Contains(id)).ToArray()) attempts.Remove(id);
 
+        if (grants.Active.Length == 0) ApplicationVerified = null;
         foreach (var grant in grants.Active)
         {
             var effect = grant.Effect;

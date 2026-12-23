@@ -863,6 +863,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<bool>("LeaveRequested")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("LinkedRole")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("boolean");
 
@@ -913,6 +916,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("GuildId")
+                        .HasColumnType("text");
+
                     b.HasKey("CommunityId", "UserId");
 
                     b.HasIndex("CommunityId", "CharacterId")
@@ -946,6 +952,17 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("WeeklyLimit")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("WelcomeBadge")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("WelcomeCoins")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("WelcomeItem")
+                        .HasColumnType("uuid");
 
                     b.HasKey("CommunityId");
 

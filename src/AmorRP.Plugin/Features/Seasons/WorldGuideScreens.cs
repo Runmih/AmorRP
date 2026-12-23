@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Globalization;
 using System.Text.Json;
 using AmorRP.Contracts.Seasons;
@@ -107,11 +108,7 @@ public sealed partial class SeasonsPanel
                 }
                 if (location.Description.Length > 0 && ImGui.IsItemHovered())
                 {
-                    ImGui.BeginTooltip();
-                    ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * 28);
-                    ImGui.TextUnformatted(location.Description);
-                    ImGui.PopTextWrapPos();
-                    ImGui.EndTooltip();
+                    UiTooltip.Show(location.Description);
                 }
             }
             ImGui.Separator();

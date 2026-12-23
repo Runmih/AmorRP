@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Json;
 using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.Discord;
@@ -126,12 +127,32 @@ public sealed partial class FoundationTests
         Assert.Equal("15", (await seller.GetFromJsonAsync<TreasuryBalance>(TreasuryPath(season, sellerGroup), ct))!.Owned);
     }
 
+    private sealed class DiscordHttp : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("discord.com", request.RequestUri!.Host);
+            var json = request.RequestUri.AbsolutePath switch
+            {
+                "/api/v10/oauth2/token" => """{"access_token":"test"}""",
+                "/api/v10/users/@me" => """{"id":"1234567890123458"}""",
+                "/api/v10/users/@me/guilds/1234567890123456/member" => """{"pending":false}""",
+                _ => throw new InvalidOperationException()
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") });
+        }
+    }
+
     [Fact]
     public async Task Discord_opt_in_channel_policy_and_message_replay_bound_coin_awards()
     {
         var ct = TestContext.Current.CancellationToken;
         const string botKey = "disposable-integration-test-service-key";
-        using var factory = Factory().WithWebHostBuilder(builder => builder.UseSetting("DiscordRewards:ServiceKey", botKey));
+        using var factory = Factory().WithWebHostBuilder(builder => builder.UseSetting("DiscordRewards:ServiceKey", botKey)
+            .UseSetting("DiscordRewards:ClientId", "1234567890123456")
+            .UseSetting("DiscordRewards:ClientSecret", "test-secret")
+            .UseSetting("DiscordRewards:Callback", "https://localhost/auth/discord/callback")
+            .ConfigureServices(s => s.AddHttpClient("DiscordLink").ConfigurePrimaryHttpMessageHandler(() => new DiscordHttp())));
         await Migrate(factory);
         using var owner = factory.CreateClient();
         await Login(owner, "21630");
@@ -179,6 +200,27 @@ public sealed partial class FoundationTests
         Assert.Equal("15", (await OwnBalance(player, season)).Owned);
         await Command<bool>(player, HttpMethod.Delete, config + "/link");
         Assert.False((await player.GetFromJsonAsync<DiscordPlayerState>(config, ct))!.Linked);
+        await Command<DiscordRewardPolicy>(owner, HttpMethod.Put, config + "/policy",
+            new DiscordRewardPolicy(true, 10, 20, 10, 15, 30, 100, WelcomeCoins: 3));
+        using var browser = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var browserCode = await Command<DiscordCode>(player, HttpMethod.Post, config + "/link");
+        var start = "/auth/discord/start?ticket=" + browserCode.BrowserTicket;
+        var page = await browser.GetStringAsync(start, ct);
+        var state = System.Text.RegularExpressions.Regex.Match(page, "state=([a-zA-Z0-9_-]+)").Groups[1].Value;
+        Assert.Equal(43, state.Length);
+        const string callback = "/auth/discord/callback?code=sample&state=";
+        Assert.Contains("could not be verified", await browser.GetStringAsync(callback + "wrong", ct));
+        Assert.Contains("Discord linked", await browser.GetStringAsync(callback + state, ct));
+        Assert.Contains("expired", await browser.GetStringAsync(start, ct));
+        Assert.Equal("18", (await OwnBalance(player, season)).Owned);
+        var status = await player.GetFromJsonAsync<DiscordPlayerState>(config, ct);
+        Assert.True(status!.Linked);
+        Assert.Equal(15, status.Earned);
+        await Command<bool>(player, HttpMethod.Delete, config + "/link");
+        var again = await Command<DiscordCode>(player, HttpMethod.Post, config + "/link");
+        using (var relink = await bot.PostAsJsonAsync(root + "/players/redeem", new DiscordRedeem(again.Code, guild, writer), ct))
+            Assert.Equal(HttpStatusCode.OK, relink.StatusCode);
+        Assert.Equal("18", (await OwnBalance(player, season)).Owned);
         await Command<bool>(owner, HttpMethod.Delete, groupPath + "/discord/link");
         Assert.Equal(guild, Assert.Single((await bot.GetFromJsonAsync<DiscordGuilds>(root + "/guilds", ct))!.Leave));
     }

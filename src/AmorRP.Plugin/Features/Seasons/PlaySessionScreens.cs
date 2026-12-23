@@ -327,10 +327,11 @@ public sealed partial class SeasonsPanel
                     ImGui.TextColored(InventoryGold, $"AC {person.ArmorClass} · Hover for stats");
                     if (ImGui.IsItemHovered())
                     {
-                        ImGui.BeginTooltip();
-                        ImGui.TextUnformatted($"STR {scores[0]}    DEX {scores[1]}    CON {scores[2]}");
-                        ImGui.TextUnformatted($"INT {scores[3]}    WIS {scores[4]}    CHA {scores[5]}");
-                        ImGui.EndTooltip();
+                        using (UiTooltip.Begin())
+                        {
+                            ImGui.TextUnformatted($"STR {scores[0]}    DEX {scores[1]}    CON {scores[2]}");
+                            ImGui.TextUnformatted($"INT {scores[3]}    WIS {scores[4]}    CHA {scores[5]}");
+                        }
                     }
                 }
             }
@@ -558,16 +559,17 @@ public sealed partial class SeasonsPanel
             var edit = ImGui.IsItemClicked(ImGuiMouseButton.Right);
             if (ImGui.IsItemHovered() && (figure != null || cell?.Text.Length > 0 || cell?.Color > 0))
             {
-                ImGui.BeginTooltip();
-                if (figure != null)
+                using (UiTooltip.Begin())
                 {
-                    var owner = room.Players.FirstOrDefault(player => player.Id == figure.OwnerId)?.Name;
-                    ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
-                    if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
+                    if (figure != null)
+                    {
+                        var owner = room.Players.FirstOrDefault(player => player.Id == figure.OwnerId)?.Name;
+                        ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
+                        if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
+                    }
+                    if (cell?.Color > 0) ImGui.TextUnformatted(TerrainName(room, cell.Color) + " · " + room.Palette?.ElementAtOrDefault(cell.Color)?.Description);
+                    if (cell?.Text.Length > 0) ImGui.TextUnformatted(cell.Text);
                 }
-                if (cell?.Color > 0) Wrapped(TerrainName(room, cell.Color) + " · " + room.Palette?.ElementAtOrDefault(cell.Color)?.Description);
-                if (cell?.Text.Length > 0) Wrapped(cell.Text);
-                ImGui.EndTooltip();
             }
             if (!painting && figure != null) DrawFigurineDrag(room, figure, host);
             if (!painting) AcceptBoardDrop(room, index, cell, figure, host);

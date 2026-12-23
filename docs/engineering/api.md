@@ -73,6 +73,8 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/auth/login-attempts/{attemptId}` | Poll login status without session secrets | LoginAttempt |
 | DELETE | `/api/v2/auth/login-attempts/{attemptId}` | Cancel own pending login attempt | LoginAttempt |
 | POST | `/api/v2/auth/login-attempts/{attemptId}/exchange` | Pair verified browser approval and redeem once for session | LoginAttempt |
+| GET | `/auth/discord/start` | Preview the character and start Discord consent | Expiring player ticket |
+| GET | `/auth/discord/callback` | Verify Discord membership and consume the link | Browser cookie, state and authorization code |
 | GET | `/auth/xivauth/callback` | Registered browser OAuth callback | Exact callback; one-use state; provider exchange |
 | GET | `/auth/assets/login-background-{contentHash}.jpg` | Bundled public login wallpaper | Public; exact current image hash only |
 | POST | `/api/v2/auth/sessions/refresh` | Rotate refresh credentials and revalidate identity | Valid refresh credential; replay key protected |
