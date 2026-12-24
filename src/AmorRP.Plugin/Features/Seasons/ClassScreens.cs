@@ -94,20 +94,25 @@ public sealed partial class SeasonsPanel
 
     private Guid? expandedClass;
 
-    private void DrawClassImage(SeasonClass entry)
+    private void DrawClassImage(SeasonClass entry, float? portrait = null)
     {
-        var size = ImGui.GetFrameHeight() * 2;
-        if (entry.ArtworkId is { } asset && DrawUploadedClassImage(entry.Id, asset, size)) return;
+        var size = portrait ?? ImGui.GetFrameHeight() * 2;
+        if (entry.ArtworkId is { } asset && DrawUploadedClassImage(entry.Id, asset, size))
+        {
+            if (portrait.HasValue)
+                ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImGui.GetColorU32(InventoryGold), 4);
+            return;
+        }
         if (entry.IconId > 0 && textures.TryGetFromGameIcon(new GameIconLookup((uint)entry.IconId), out var texture)
             && texture != null && texture.TryGetWrap(out var wrap, out _))
             ImGui.Image(wrap.Handle, new(size, size));
         else UiIcons.Draw(entry.Grants.Contains(CraftingTypes.BlacksmithPermission) ? FontAwesomeIcon.Hammer : FontAwesomeIcon.IdBadge);
     }
 
-    private static string ClassResource(SeasonClass entry, string grant)
+    private static int ClassPoints(SeasonClass entry, string grant)
     {
         var bonus = entry.Crafting ?? new();
-        var amount = grant switch
+        return grant switch
         {
             "items.potion.create" => bonus.Alchemy,
             "items.cooking.create" => bonus.Cooking,
@@ -115,6 +120,11 @@ public sealed partial class SeasonsPanel
             CraftingTypes.BlacksmithPermission => bonus.Blacksmithing,
             _ => 0
         };
+    }
+
+    private static string ClassResource(SeasonClass entry, string grant)
+    {
+        var amount = ClassPoints(entry, grant);
         return ClassGrantName(grant) + (amount > 0 ? $" · {amount} points per week" : "");
     }
 
@@ -134,11 +144,10 @@ public sealed partial class SeasonsPanel
                 DrawClassImage(entry);
                 ImGui.TableNextColumn();
                 ImGui.BeginGroup();
-                ImGui.TextColored(InventoryGold, entry.Name);
-                if (entry.Grants.Length > 0) Wrapped(string.Join(" · ", entry.Grants.Select(grant => ClassResource(entry, grant))));
-                if (entry.PotionSlots > 0) ImGui.TextDisabled($"Potion slots · {entry.PotionSlots}");
-                var skills = (classState?.Abilities ?? []).Where(a => entry.SkillIds?.Contains(a.Id) == true).Select(a => a.Name);
-                if (skills.Any()) Wrapped(string.Join(" · ", skills));
+                ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+                Wrapped(entry.Name);
+                ImGui.PopStyleColor();
+                if (entry.Grants.Length > 0) Wrapped(string.Join(" · ", entry.Grants.Select(ClassGrantName)));
                 ImGui.EndGroup();
                 var height = Math.Max(ImGui.GetItemRectSize().Y, ImGui.GetFrameHeight() * 2);
                 ImGui.TableNextColumn();
@@ -150,49 +159,152 @@ public sealed partial class SeasonsPanel
                     expandedClass = expandedClass == entry.Id ? null : entry.Id;
                 ImGui.EndTable();
             }
-            if (expandedClass == entry.Id)
-            {
-                BeginContentCard("Details", entry.Name);
-                DrawClassInfo(entry);
-                EndContentCard();
-            }
+            if (expandedClass == entry.Id) DrawClassCard(entry);
             ImGui.Separator();
             ImGui.PopID();
         }
     }
 
-    private void DrawClassInfo(SeasonClass entry)
+    private void DrawClassCard(SeasonClass entry, int? selectionLimit = null)
     {
-        if (entry.Description.Length > 0) Wrapped(entry.Description);
-        if (entry.Grants.Length > 0)
+        BeginContentCard(selectionLimit.HasValue ? "ClassDetails" : "Details", null);
+        ImGui.PushID(entry.Id.ToString());
+        var font = ImGui.GetFontSize();
+        var width = ImGui.GetContentRegionAvail().X - font;
+        var hasArt = entry.ArtworkId != null || entry.IconId > 0;
+        var columns = hasArt && width >= font * 30 && ImGui.BeginTable("ClassPortrait", 2);
+        if (hasArt)
         {
-            DrawSectionHeading("Professions");
-            foreach (var grant in entry.Grants) Wrapped(ClassResource(entry, grant));
-            if (entry.Grants.Any(g => g != CraftingTypes.GatherPermission))
-                Wrapped("Spend weekly points to craft items from your unlocked recipes.");
-            if (entry.Grants.Contains(CraftingTypes.GatherPermission))
-                Wrapped("Spend points on adventures to earn rewards and risk injury.");
+            var side = Math.Min(font * 16, width * (columns ? .4f : .8f));
+            if (columns)
+            {
+                ImGui.TableSetupColumn("Artwork", ImGuiTableColumnFlags.WidthFixed, side + font * .6f);
+                ImGui.TableSetupColumn("Overview", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableNextColumn();
+            }
+            else ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - side) / 2);
+            DrawClassImage(entry, side);
+            if (columns) ImGui.TableNextColumn();
+        }
+        var scale = ImGui.CalcTextSize(entry.Name).X * 1.5f <= ImGui.GetContentRegionAvail().X ? 1.5f : 1f;
+        if (scale > 1)
+        {
+            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), font * scale, ImGui.GetCursorScreenPos(),
+                ImGui.GetColorU32(InventoryGold), entry.Name);
+            ImGui.Dummy(new(0, font * scale));
+        }
+        else
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+            Wrapped(entry.Name);
+            ImGui.PopStyleColor();
+        }
+        if (!string.IsNullOrWhiteSpace(entry.Description))
+        {
+            DrawSectionHeading("Description");
+            Wrapped(entry.Description);
         }
         if (entry.WeaponProficiencies is { Length: > 0 } weapons)
         {
-            DrawSectionHeading("Weapon proficiency");
+            DrawSectionHeading("Weapon proficiencies");
             Wrapped(string.Join(", ", weapons.Select(w => w == "Blunt" ? "Blunt weapons" : w)));
         }
-        if (entry.PotionSlots > 0) Wrapped($"Potion slots · {entry.PotionSlots}");
-        if (entry.MovementModifier != 0) Wrapped($"Movement {Signed(entry.MovementModifier)}");
-        if (entry.DownedBehavior == "stay_standing") Wrapped("Stay Standing · Once per week");
-        foreach (var group in (classState?.Abilities ?? []).Where(skill => entry.SkillIds?.Contains(skill.Id) == true)
-            .GroupBy(skill => skill.Kind == "spell" ? "Spells" : "Skills"))
+        if (entry.Grants.Length > 0)
         {
-            DrawSectionHeading(group.Key);
-            foreach (var ability in group)
+            DrawSectionHeading("Professions");
+            foreach (var grant in entry.Grants)
             {
-                ImGui.TextColored(InventoryGold, ability.Name);
-                ImGui.SameLine();
-                ImGui.TextDisabled(ability.AlwaysActive ? "Always active" : $"{ability.ApCost} AP");
-                if (ability.Description.Length > 0) Wrapped(ability.Description);
+                var amount = ClassPoints(entry, grant);
+                ClassFact(ClassGrantName(grant), amount > 0 ? $"{amount} points per week" : "");
             }
         }
+        DrawSectionHeading("Loadout");
+        UiIcons.Draw(FontAwesomeIcon.Flask);
+        ImGui.SameLine();
+        ClassFact("Potion slots", entry.PotionSlots.ToString());
+        if (entry.MovementModifier != 0) ClassFact("Movement", Signed(entry.MovementModifier));
+        if (entry.DownedBehavior == "stay_standing") ClassFact("Stay Standing", "Once per week");
+        if (columns) ImGui.EndTable();
+
+        var skills = (classState?.Abilities ?? []).Where(a => entry.SkillIds?.Contains(a.Id) == true).ToArray();
+        if (skills.Length > 0)
+        {
+            ImGui.Spacing();
+            DrawSectionHeading("Skills & Spells");
+            foreach (var ability in skills) DrawClassAbility(ability);
+        }
+        if (selectionLimit is { } limit)
+        {
+            ImGui.Separator();
+            var chosen = classChoices.Contains(entry.Id);
+            var label = chosen ? "Deselect class" : "Select class";
+            var size = ImGui.CalcTextSize(label).X + font * 2;
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - size - font));
+            ImGui.BeginDisabled(!chosen && classChoices.Count >= limit);
+            if (UiPanels.TintedButton(label, new(size, ImGui.GetFrameHeight() * 1.2f), new(.35f, .28f, .16f, 1)))
+            {
+                if (chosen) classChoices.Remove(entry.Id);
+                else classChoices.Add(entry.Id);
+            }
+            ImGui.EndDisabled();
+        }
+        ImGui.PopID();
+        EndContentCard();
+    }
+
+    private static void ClassFact(string label, string value)
+    {
+        var available = ImGui.GetContentRegionAvail().X;
+        var end = ImGui.GetCursorPosX() + available - ImGui.CalcTextSize(value).X;
+        Wrapped(label);
+        if (value.Length == 0) return;
+        if (ImGui.CalcTextSize(label).X + ImGui.CalcTextSize(value).X + ImGui.GetStyle().ItemSpacing.X < available)
+            ImGui.SameLine(end);
+        Wrapped(value);
+    }
+
+    private static void DrawClassAbility(CombatSkill ability)
+    {
+        ImGui.PushID(ability.Id.ToString());
+        var cost = ability.AlwaysActive ? "Always active" : $"{ability.ApCost} AP";
+        var type = ability.Kind == "spell" ? "Spell" : "Skill";
+        var font = ImGui.GetFontSize();
+        var width = ImGui.GetContentRegionAvail().X - font;
+        var costWidth = Math.Max(ImGui.CalcTextSize(cost).X, ImGui.CalcTextSize("99 AP").X);
+        var meta = costWidth + ImGui.CalcTextSize("Spell").X + font * 2 + ImGui.GetStyle().ItemSpacing.X;
+        var compact = width < meta;
+        var stacked = width - meta < ImGui.CalcTextSize(ability.Name).X + font * 3;
+        var pos = ImGui.GetCursorPos();
+        var expandable = !string.IsNullOrWhiteSpace(ability.Description);
+        var storage = ImGui.GetStateStorage();
+        var key = ImGui.GetID("Expanded");
+        var open = expandable && storage.GetBool(key);
+        var height = ImGui.CalcTextSize(ability.Name, false, Math.Max(font, width - font * 2)).Y
+            + (compact ? 2 : stacked ? 1 : 0) * ImGui.GetTextLineHeightWithSpacing() + font * .6f;
+        if (expandable)
+        {
+            if (ImGui.Selectable("##Ability", open, ImGuiSelectableFlags.None, new(width, height)))
+                storage.SetBool(key, open = !open);
+            ImGui.SetCursorPos(pos);
+        }
+        ImGui.SetCursorPosY(pos.Y + font * .25f);
+        UiIcons.Draw(SkillIcons.Resolve(ability.Icon));
+        ImGui.SameLine();
+        Wrapped(ability.Name);
+        if (stacked) ImGui.SetCursorPosX(pos.X);
+        else ImGui.SameLine(pos.X + width - meta);
+        ImGui.TextDisabled(type);
+        if (!compact) ImGui.SameLine(pos.X + width - costWidth - font * 2);
+        ImGui.TextColored(InventoryGold, cost);
+        if (expandable && !compact)
+        {
+            ImGui.SameLine(pos.X + width - font);
+            UiIcons.Draw(open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight);
+        }
+        ImGui.SetCursorPosY(Math.Max(ImGui.GetCursorPosY(), pos.Y + height));
+        if (open) Wrapped(ability.Description);
+        ImGui.Separator();
+        ImGui.PopID();
     }
 
     private (string Text, bool Muted)[] ClassDetails(SeasonClass c)
@@ -256,19 +368,7 @@ public sealed partial class SeasonsPanel
             ImGui.SameLine();
             if (ImGui.BeginChild("ClassPreview", new(0, 0)) && shown.FirstOrDefault(c => c.Id == viewedClass) is { } entry)
             {
-                BeginContentCard("ClassDetails", entry.Name);
-                DrawClassImage(entry);
-                DrawClassInfo(entry);
-                ImGui.Separator();
-                var chosen = classChoices.Contains(entry.Id);
-                ImGui.BeginDisabled(!chosen && classChoices.Count >= state.Policy.Slots);
-                if (ImGui.Button(chosen ? "Deselect class" : "Select class"))
-                {
-                    if (chosen) classChoices.Remove(entry.Id);
-                    else classChoices.Add(entry.Id);
-                }
-                ImGui.EndDisabled();
-                EndContentCard();
+                DrawClassCard(entry, state.Policy.Slots);
             }
             ImGui.EndChild();
         }

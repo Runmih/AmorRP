@@ -15,6 +15,7 @@ public sealed partial class SeasonsPanel
     private CraftingDiscipline recipeDiscipline;
     private CombatGear? recipeGear;
     private StatusEffectReference? recipeStatus;
+    private string? useTarget;
     private StatusEffect? pinnedRecipeStatus;
     private AmorRP.Contracts.Inventory.TomeLesson? recipeLesson;
     private int recipeStackSize = 99;
@@ -38,6 +39,7 @@ public sealed partial class SeasonsPanel
         definitionGroup = recipe.GroupId;
         definitionGroupOnly = recipe.GroupId.HasValue;
         definitionPrivate = recipe.Private;
+        useTarget = recipe.Potion.Target;
         pinnedRecipeStatus = recipe.StatusEffect;
         recipeStatus = pinnedRecipeStatus?.Reference();
         recipeGear = recipe.Gear;
@@ -49,7 +51,7 @@ public sealed partial class SeasonsPanel
         definitionCategory = Math.Max(0, Array.FindIndex(categories.Where(x => !x.Retired && x.AllowedTypeIds.Contains(RecipeType)).ToArray(), x => x.Id == recipe.CategoryId));
     }
     private void NewRecipe()
-    { definitionPrivate = definitionGroupOnly = false; recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
+    { useTarget = null; definitionPrivate = definitionGroupOnly = false; recipeGear = null; recipeStackSize = 99; recipeLesson = null; recipeStatus = null; pinnedRecipeStatus = null; definitionGroup = null; definitionEditId = null; definitionEditRevision = null; definitionName = definitionDescription = definitionMessage = ""; definitionCost = 1; definitionEnabled = true; definitionCategory = definitionType = 0; }
     private string RecipeAccessLabel(Guid? groupId, bool privateRecipe = false) => privateRecipe ? "Private" : groupId is { } id
         ? communityGroups.FirstOrDefault(group => group.Id == id)?.Name ?? "Group"
         : "Global";
@@ -190,6 +192,9 @@ public sealed partial class SeasonsPanel
             else recipeStatus = DrawStatusSelector(recipeStatus, pinnedRecipeStatus);
         }
         ImGui.Spacing();
+        if (CraftingTypes.Alchemy.Contains(RecipeType))
+            useTarget = DrawUseTarget(useTarget, StatusRevision(recipeStatus, pinnedRecipeStatus));
+        else useTarget = null;
         DrawSectionHeading("Production");
         if (BeginFormColumns("RecipeProduction", 20, 1, 1))
         {
@@ -216,7 +221,7 @@ public sealed partial class SeasonsPanel
             || definitionGroupOnly && !definitionGroup.HasValue || RecipeType == CraftingTypes.Tome && recipeLesson == null || stale || editing?.Retired == true);
         if (ActionButton(definitionEditId == null ? "Define recipe" : "Save recipe revision"))
         {
-            var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage), definitionGroup,
+            var body = new DefinitionWrite(RecipeType, definitionName, choices[definitionCategory].Id, definitionDescription, definitionEnabled, new(definitionCost, isGear ? "" : definitionMessage, useTarget), definitionGroup,
                 isGear || RecipeType == CraftingTypes.Tome ? null : recipeStatus, recipeGear,
                 MaxStackSize: CraftingTypes.HasStackLimit(RecipeType) ? recipeStackSize : null,
                 TomeSkillId: RecipeType == CraftingTypes.Tome ? LessonSkill(recipeLesson) : null, Private: definitionPrivate,

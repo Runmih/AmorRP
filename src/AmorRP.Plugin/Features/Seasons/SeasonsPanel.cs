@@ -58,7 +58,6 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     private Member[] members = [];
     private SeasonPolicies? policies;
     private OwnershipTransfer? transfer;
-    private string? membersCursor;
     private Guid? selected;
     private string name = "", description = "", currencyName = "Coins", symbol = "C";
     private int initialLetters = 5;

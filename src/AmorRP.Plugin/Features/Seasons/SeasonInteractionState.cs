@@ -21,6 +21,7 @@ public sealed partial class SeasonsPanel
     private void ClearCommunityViews()
     {
         ResetCreationRoster();
+        ClearMemberSearch();
         pendingMemberSelection = null; requestedCommunityPage = null; requestedManagementMembers = false; selectedEventId = null;
         ResetCommunityRefreshes();
         ClearNestedGroups();
@@ -29,7 +30,7 @@ public sealed partial class SeasonsPanel
         ClearContextBilling();
         requests.ChangeView(); reads.Clear(); ClearTradeViews();
         icons.Clear(); logos.Clear(); community = null; members = []; policies = null; transfer = null;
-        ClearCharacterDescription(); memberSelection = null; memberDraftEtag = null; memberSearch = ""; policyDraftVersion = editCommunityVersion = editCurrencyVersion = 0; membersCursor = null;
+        ClearCharacterDescription(); memberSelection = null; memberDraftEtag = null; memberSearch = ""; policyDraftVersion = editCommunityVersion = editCurrencyVersion = 0;
         scheduledPolicyDraft = null;
         ClearHomeViews(); editDescription = editCurrencyName = ""; iconPath = "";
         ClearMemberBalance();

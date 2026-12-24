@@ -241,6 +241,10 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             ApiFault.Require(CraftingTypes.CanUse(holding.TypeId, appliesWhileCarried: false), 422, "invalid_use", "Choose a consumable item.");
             var revision = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == holding.DefinitionId && x.Revision == holding.DefinitionRevision, ct);
             ApiFault.Require(!revision.AppliesWhileCarried, 422, "carried_item", "This item's effect applies while you carry it.");
+            var recipient = use.RecipientId ?? actor;
+            ApiFault.Require(recipient == actor ? revision.UseTarget != "other" : revision.UseTarget is "other" or "either",
+                422, "invalid_target", "Choose a valid recipient for this item.");
+            if (recipient != actor) await communities.TargetAsync(communityId, recipient, true, ct);
             if (use.PotionSlot is { } slot)
                 await combat.RequirePotionSlotAsync(community, member, slot, holding.Id, ct);
             message = revision.UseMessage;
@@ -253,7 +257,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             if (revision.StatPoints > 0) await combat.GrantPointsAsync(communityId, actor, revision.StatPoints, ct);
             if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect)
             {
-                var applied = await effects.ApplyAsync(communityId, actor, effect, ct);
+                var applied = await effects.ApplyAsync(communityId, recipient, effect, ct);
                 StatusEffectService.RequireApplied(applied.Applied);
                 statusOutcome = applied.Message;
                 appliedStatus = effect;
@@ -263,7 +267,7 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         if (holding.Quantity == 0) holding.ArmorPoints = null;
         community.InventoryVersion++;
         var op = commands.New(h, scope, body, actor, communityId, body is ConsumptionRequest ? "potion.use" : body is InventoryRemoval || target != actor ? "inventory.remove" : "inventory.discard");
-        op.SubjectCharacterId = target; op.Reason = removalReason; op.Summary = statusOutcome ?? $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";
+        op.SubjectCharacterId = (body as ConsumptionRequest)?.RecipientId ?? target; op.Reason = removalReason; op.Summary = statusOutcome ?? $"{op.Kind}: {quantity} × {holding.Name} ({holding.TypeId}).";
         object payload = body is ConsumptionRequest u
             ? new ConsumptionResult(View(holding), message!, u.Destination, u.ChatConsent ? "client_action_required" : "none", appliedStatus, statusOutcome)
             : View(holding);

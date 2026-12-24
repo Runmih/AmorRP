@@ -125,14 +125,43 @@ public sealed partial class SeasonsPanel
     private bool CanPost(string message, int channel) => channel >= 0 && ChatDestination.Available(player, party, channel)
         && ChatCommand.TryCreate(message, channel, out _, ChatLimit) && DateTimeOffset.UtcNow - lastPost >= TimeSpan.FromSeconds(3);
 
+    private static string? DrawUseTarget(string? mode, StatusEffect? effect)
+    {
+        if (effect == null) return null;
+        if (effect.Modifier == StatusEffect.Resurrection)
+        {
+            ImGui.TextUnformatted("Target · Other player (resurrection)");
+            return "other";
+        }
+        var index = mode == "other" ? 1 : mode == "either" ? 2 : 0;
+        ImGui.Combo("Target", ref index, ["Self", "Other player", "Self or other"], 3);
+        return index == 1 ? "other" : index == 2 ? "either" : null;
+    }
+
+    private bool ResolveRecipient(string? mode, out Guid? recipient, out string label)
+    {
+        recipient = null;
+        label = "Self";
+        if (mode == null) return true;
+        var target = ReadActionsTarget();
+        if (target == null && mode == "either") return true;
+        var member = ResolveActionsTarget(target);
+        recipient = member?.Character.Id;
+        label = member?.Character.DisplayName ?? "Select another season player in game";
+        return recipient.HasValue;
+    }
+
     private void DrawConsumeButton(HoldingDetails item)
     {
         var sendEmote = destination >= 0 && !string.IsNullOrWhiteSpace(item.Definition!.Potion.UseMessage);
-        ImGui.BeginDisabled(item.Holding.Available < 1 || (sendEmote && !CanPost(item.Definition!.Potion.UseMessage, destination)));
+        var mode = item.Definition!.Potion.Target;
+        var validTarget = ResolveRecipient(mode, out var recipient, out var label);
+        if (mode != null) Wrapped("Target · " + label);
+        ImGui.BeginDisabled(!validTarget || item.Holding.Available < 1 || (sendEmote && !CanPost(item.Definition!.Potion.UseMessage, destination)));
         var tome = item.Definition!.Lesson != null;
         if (ActionButton(tome ? "Learn###Consume" : "Consume"))
             Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Holding.Id}/use",
-                new ConsumptionRequest(item.Holding.Version, sendEmote, sendEmote ? DestinationId(destination) : ""),
+                new ConsumptionRequest(item.Holding.Version, sendEmote, sendEmote ? DestinationId(destination) : "", RecipientId: recipient),
                 activity: tome ? $"Read {item.Holding.Name}" : $"Consume {item.Holding.Name}");
         ImGui.EndDisabled();
     }

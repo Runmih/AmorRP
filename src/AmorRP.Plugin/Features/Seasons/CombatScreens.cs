@@ -224,7 +224,7 @@ public sealed partial class SeasonsPanel
         if (sheets.Length == 0) return;
         var sheet = sheets[0];
         var scale = HealthHudScale(hud.Width);
-        DrawCombatMeter(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP",
+        DrawCombatMeter(sheet.HitPoints, sheet.MaxHitPoints, sheet.Death?.DeadUntil != null ? "Dead" : sheet.HitPoints == 0 ? "Downed" : $"{sheet.HitPoints} / {sheet.MaxHitPoints} HP",
             HealthColor, HealthHudBarHeight(scale), scale);
         DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints, HealthHudBarHeight(scale), scale);
         DrawArmorBar(sheet.Protection, HealthHudBarHeight(scale), scale);
@@ -235,7 +235,7 @@ public sealed partial class SeasonsPanel
     private static readonly Vector4 ArmorPointsColor = new(.59f, .43f, .22f, 1);
 
     private static void DrawHealthBar(CombatSheet sheet) =>
-        DrawHealthBar(sheet.HitPoints, sheet.MaxHitPoints, sheet.HitPoints == 0 ? "Downed" : null);
+        DrawHealthBar(sheet.HitPoints, sheet.MaxHitPoints, sheet.Death?.DeadUntil != null ? "Dead" : sheet.HitPoints == 0 ? "Downed" : null);
 
     private static void DrawHealthBar(int hitPoints, int maxHitPoints, string? label = null) =>
         DrawCombatMeter(hitPoints, maxHitPoints, label ?? $"{hitPoints} / {maxHitPoints} HP", HealthColor, ImGui.GetTextLineHeight());
@@ -293,21 +293,6 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
     }
 
-    private void DrawDownedMoodleSettings()
-    {
-        ReadCombatPolicy();
-        DrawRefreshState(combatPolicyRefresh, "Downed Moodle");
-        if (combatPolicy is not { } saved || combatDraft is not { } draft) return;
-        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        var effect = draft.DownedEffect;
-        var valid = DrawMoodleEditor("Downed", ref effect, ownership: true, persistentDescription: "Displayed while the character has 0 HP.");
-        combatDraft = draft with { DownedEffect = effect };
-        ImGui.BeginDisabled(!valid || effect == saved.DownedEffect);
-        if (ActionButton("Save Downed Moodle")) Mutate("PUT", CombatPolicyPath, saved with { DownedEffect = effect });
-        ImGui.EndDisabled();
-        ImGui.EndDisabled();
-    }
-
     private void AcceptCombatPolicySave(CombatPolicy updated, CombatPolicy submitted)
     {
         var draft = combatDraft ?? submitted;
@@ -316,6 +301,7 @@ public sealed partial class SeasonsPanel
         {
             StatPoints = draft.StatPoints == submitted.StatPoints ? updated.StatPoints : draft.StatPoints,
             BaseMovement = draft.BaseMovement == submitted.BaseMovement ? updated.BaseMovement : draft.BaseMovement,
+            Death = draft.Death == submitted.Death ? updated.Death : draft.Death,
             DownedEffect = draft.DownedEffect == submitted.DownedEffect ? updated.DownedEffect : draft.DownedEffect
         };
         combatPolicyRefresh.Invalidate();
@@ -336,6 +322,12 @@ public sealed partial class SeasonsPanel
     {
         switch (request.Operation.Kind)
         {
+            case CommandKind.DeathSave:
+                var death = ReadCommand<DeathResult>(response.Json);
+                combatSheet = death.Sheet;
+                combatFeedback = actionResult = $"Death save {death.Die} vs DC {death.Dc} · {death.Outcome}";
+                playSessionRefresh.Invalidate();
+                break;
             case CommandKind.RollStatCheck:
                 var roll = ReadCommand<CombatRoll>(response.Json);
                 var check = JsonSerializer.Deserialize<CombatCheck>(request.Json!, FoundationClient.Json)!;

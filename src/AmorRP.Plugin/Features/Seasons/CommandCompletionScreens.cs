@@ -74,7 +74,6 @@ public sealed partial class SeasonsPanel
             case CommandHandler.Member:
                 var updated = JsonSerializer.Deserialize<CommandResult<Member>>(response.Json, FoundationClient.Json)!;
                 members = members.Select(x => x.Character.Id == updated.Result.Character.Id ? updated.Result : x).ToArray();
-                memberSearchResults = memberSearchResults.Select(x => x.Character.Id == updated.Result.Character.Id ? updated.Result : x).ToArray();
                 if (memberSelection == updated.Result.Character.Id) memberDraftEtag = updated.Result.Etag;
                 AcceptAuthorizationSave(request, updated); AcceptMemberDescriptionSave(request, updated.Result);
                 break;

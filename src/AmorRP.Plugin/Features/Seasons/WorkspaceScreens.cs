@@ -128,9 +128,8 @@ public sealed partial class SeasonsPanel
                 if (ImGui.CollapsingHeader("Global Moodles"))
                 {
                     DrawOwnershipEffect();
-                    ImGui.Spacing();
-                    DrawDownedMoodleSettings();
                 }
+                if (ImGui.CollapsingHeader("Death and revival")) DrawDeathSettings();
                 if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
                 if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
             }
@@ -190,6 +189,7 @@ public sealed partial class SeasonsPanel
         {
             if (ImGui.BeginTabBar("TestingPages"))
             {
+                if (ImGui.BeginTabItem("Death modes")) { DrawHellTest(); ImGui.EndTabItem(); }
                 if (ImGui.BeginTabItem("Tools"))
                 {
                     if (ImGui.Button("Test onboarding")) StartOnboardingPreview();

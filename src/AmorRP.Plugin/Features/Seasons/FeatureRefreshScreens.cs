@@ -99,8 +99,8 @@ public sealed partial class SeasonsPanel
         if (inventoryRefresh.TryCollect(now, dataGeneration, out var inventory)) AcceptInventoryState(inventory);
         if (rosterRefresh.TryCollect(now, dataGeneration, out var roster))
         {
-            members = roster.Items; membersCursor = roster.NextCursor;
-            if (!members.Concat(memberSearchResults).Any(x => x.Character.Id == memberSelection)) memberSelection = null;
+            members = roster.Items;
+            if (!members.Any(x => x.Character.Id == memberSelection)) memberSelection = null;
         }
         if (policyRefresh.TryCollect(now, dataGeneration, out var policy))
         {

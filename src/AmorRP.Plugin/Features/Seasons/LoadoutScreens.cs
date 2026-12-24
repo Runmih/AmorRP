@@ -148,16 +148,18 @@ public sealed partial class SeasonsPanel
             if (hudIconSize.HasValue && item == null) continue;
             StartTradeCell(drawn++, columns);
             ImGui.PushID(index);
-            var canConsume = item is { Available: > 0 } && !WriteBlocked && !SeasonGameplayUnavailable;
+            var targetOk = ResolveRecipient(item?.UseTarget, out var recipient, out var targetLabel);
+            var canConsume = targetOk && item is { Available: > 0 } && !WriteBlocked && !SeasonGameplayUnavailable;
             ImGui.BeginDisabled(!editLoadout && !canConsume);
             float? glyphScale = hudIconSize.HasValue ? cell / (ImGui.GetFrameHeight() * 1.65f) : null;
             if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell, glyphScale) && canConsume && item != null)
                 Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/use",
-                    new ConsumptionRequest(item.Version, false, "", index), activity: $"Consume {item.Name}");
+                    new ConsumptionRequest(item.Version, false, "", index, recipient), activity: $"Consume {item.Name}");
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             {
                 var label = item == null ? $"Potion {index + 1} · Empty" : $"{item.Name} · {item.Available} doses";
+                if (item?.UseTarget != null) label += "\nTarget · " + targetLabel;
                 if (editLoadout && CanEditLoadout) label += item == null ? "\nDrop a potion here to equip it." : "\nRight-click to unequip or drop a potion to replace it.";
                 ImGui.SetTooltip(label);
             }

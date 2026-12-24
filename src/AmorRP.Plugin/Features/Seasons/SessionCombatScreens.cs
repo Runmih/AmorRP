@@ -111,6 +111,11 @@ public sealed partial class SeasonsPanel
     private void DrawSessionActions(PlaySessionView room)
     {
         var battle = room.Encounter;
+        if (combatSheet is { HitPoints: 0 } downed)
+        {
+            DrawDeathActions(downed, room.Id);
+            return;
+        }
         var target = sessionTarget;
         var targetName = target is { } selected ? SessionTargetName(room, selected) : null;
         var targetPawn = room.Figurines?.FirstOrDefault(f => FigurineTarget(f) == target);

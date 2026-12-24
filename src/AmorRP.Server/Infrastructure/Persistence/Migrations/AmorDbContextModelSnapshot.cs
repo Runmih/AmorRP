@@ -378,6 +378,15 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("BonusPoints")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("DeadUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DeathFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DeathSuccesses")
+                        .HasColumnType("integer");
+
                     b.PrimitiveCollection<Guid?[]>("EquippedPotionIds")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -416,6 +425,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Version")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("WeakUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Weakness")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid?>("WeaponId")
                         .HasColumnType("uuid");
@@ -524,6 +539,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("CurrentPotionPoints")
                         .HasColumnType("integer");
+
+                    b.Property<string>("DeathPolicyJson")
+                        .HasColumnType("text");
 
                     b.Property<bool>("Deleted")
                         .HasColumnType("boolean");
@@ -760,6 +778,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("UseMessage")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UseTarget")
                         .HasColumnType("text");
 
                     b.HasKey("CommunityId", "DefinitionId", "Revision");

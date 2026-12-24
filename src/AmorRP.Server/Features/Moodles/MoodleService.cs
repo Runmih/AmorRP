@@ -88,11 +88,19 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         }
         var downedEffect = DownedEffect(season?.DownedEffectJson);
         var combatStates = await db.CombatSheets.AsNoTracking().Where(x => x.CharacterId == actor)
-            .Select(x => new { x.CommunityId, x.HitPoints }).ToArrayAsync(ct);
+            .Select(x => new { x.CommunityId, x.HitPoints, x.DeadUntil, x.WeakUntil, x.Weakness }).ToArrayAsync(ct);
         foreach (var state in combatStates)
         {
             var id = EffectId(state.CommunityId, actor, "combat", "downed");
-            if (state.CommunityId == season?.Id && state.HitPoints == 0)
+            var dead = EffectId(state.CommunityId, actor, "combat", "dead");
+            var weak = EffectId(state.CommunityId, actor, "combat", "weakness");
+            if (state.CommunityId == season?.Id && state.DeadUntil.HasValue)
+                active.Add(new(dead, Combat.CombatService.DeathRules(season!).DeadMoodle(), state.DeadUntil));
+            else remove.Add(dead);
+            if (state.CommunityId == season?.Id && !state.DeadUntil.HasValue && state.WeakUntil > now)
+                active.Add(new(weak, new("Weakness", $"Death save DC +{state.Weakness}", 200001, 90, true), state.WeakUntil));
+            else remove.Add(weak);
+            if (state.CommunityId == season?.Id && state.HitPoints == 0 && !state.DeadUntil.HasValue)
                 active.Add(new(id, downedEffect, null));
             else remove.Add(id);
         }

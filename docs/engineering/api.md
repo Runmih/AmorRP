@@ -61,6 +61,9 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/badges/awards` | Give a copy for the active season | Design owner and active-season recipient |
 | GET | `/api/v2/seasons/{seasonId}/badges/settings` | Read the global design limit and edit access | Verified season member |
 | PUT | `/api/v2/seasons/{seasonId}/badges/settings` | Set the global lifetime design limit | Active-season moderator or configured administrator |
+| GET | `/api/v2/seasons/{seasonId}/directory` | Read member names, connection states and voluntary RP details | Verified season member |
+| GET | `/api/v2/seasons/{seasonId}/availability` | Read own RP availability | Verified active season member |
+| POST | `/api/v2/seasons/{seasonId}/availability` | Set or clear temporary RP availability for this login | Verified active season member |
 | POST | `/api/v2/seasons/{seasonId}/play-session/presence` | Refresh presence, optionally report proximity for passive spells, and read your session or invitations | Verified character; room data limited to joined members |
 | POST | `/api/v2/seasons/{seasonId}/play-session/commands` | Start or manage a session, edit terrain or move figurines | Host manages roster, terrain and enemies. Players can place and control their own figurine. |
 | GET | `/api/v2/seasons/context` | Active season and authenticated administrator capabilities | Verified character session; lifecycle summaries are administrator-only |
@@ -278,8 +281,19 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/combat/equipment` | Equip or clear an available item | Holding owner |
 | POST | `/api/v2/seasons/{seasonId}/combat/attacks` | Roll a weapon or unarmed attack and apply damage atomically | Season character with combat permission |
 | POST | `/api/v2/seasons/{seasonId}/combat/checks` | Roll one ability check | Verified season character |
+| POST | `/api/v2/seasons/{seasonId}/combat/death-saves` | Roll a death save | Verified season character |
 | PUT | `/api/v2/seasons/{seasonId}/combat/health/{characterId}` | Set a member’s hit points | Authorized season moderator |
 | GET | `/api/v2/seasons/{seasonId}/shop/reset-potion` | Read the built-in reset potion and your purchase count | Verified season character |
 | PUT | `/api/v2/seasons/{seasonId}/shop/reset-potion` | Set the fixed product price and per-character limit | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/shop/reset-potion/purchases` | Buy a reset potion | Verified season character with available funds and purchase capacity |
 | POST | `/api/v2/seasons/{seasonId}/combat/reset` | Consume one potion to refund stats and clear classes | Reset potion owner |
+
+### Death and resurrection
+
+At zero HP, submit the current sheet version and, during combat, the current session and turn IDs. Each save ends that turn. Outside combat, saves can be made immediately. Three successes or a natural 20 restore 1 HP. A natural 1 gives two failures. Three failures start the death timer. Healing from zero or surviving adds the configured increment to subsequent DCs and refreshes weakness. The DC has no gameplay cap.
+
+Citadel revival and resurrection restore full HP and AP, clear weakness and retain inventory. Resurrection consumables require another character. Omit recipientId for self use. A failed target check consumes nothing.
+
+### RP availability
+
+The directory returns no connection times. After 30 days without a connection, characters appear only in authorized management requests (`management=true`). Membership and progress are unchanged. Availability is temporary presence data, so setting it replaces the previous value without creating a command receipt. The server drops availability after 45 seconds without authenticated traffic or a server restart. Locations and messages are optional and manually entered.

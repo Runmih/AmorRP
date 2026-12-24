@@ -68,12 +68,17 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
         db.ChangeTracker.Clear();
         // Another replica may have committed the same key while this request expired trades.
         replay = await commands.ReplayAsync(h, scope, body, ct); if (replay != null) return commands.Replay(replay);
+        if (kind != "cancel")
+            ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == communityId && x.CharacterId == actor && x.DeadUntil != null, ct),
+                409, "dead", "You cannot trade while dead.");
         TradeRow row;
         if (kind == "create")
         {
             var (g, m) = await communities.RequireAsync(communityId, actor, ct);
             var recipient = ((TradeCreate)body).RecipientCharacterId;
             ApiFault.Require(recipient != actor, 422, "invalid_target", "Choose another season member.");
+            ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == communityId && x.CharacterId == recipient && x.DeadUntil != null, ct),
+                409, "dead", "Both traders must be alive.");
             var other = await communities.TargetAsync(communityId, recipient, true, ct);
             ApiFault.Require(!m.TradingRestricted && !other.TradingRestricted, 403, "trading_restricted", "Trading is restricted for one participant.");
             ApiFault.Require(!await db.TradeSlots.AnyAsync(x => x.CommunityId == communityId && (x.CharacterId == actor || x.CharacterId == recipient), ct),
@@ -95,6 +100,8 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
             {
                 ApiFault.Require(expected == row.Revision, 409, "trade_changed", "Offer changed. Review the current trade before acting.");
                 await communities.RequireAsync(communityId, actor, ct);
+                ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == communityId && (x.CharacterId == row.InitiatorId || x.CharacterId == row.RecipientId) && x.DeadUntil != null, ct),
+                    409, "dead", "Both traders must be alive.");
                 var a = await communities.TargetAsync(communityId, row.InitiatorId, true, ct); var b = await communities.TargetAsync(communityId, row.RecipientId, true, ct);
                 ApiFault.Require(!a.TradingRestricted && !b.TradingRestricted, 403, "trading_restricted", "Trading is restricted for one participant.");
                 if (kind == "accept")

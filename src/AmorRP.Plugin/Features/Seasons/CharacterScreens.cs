@@ -50,6 +50,9 @@ public sealed partial class SeasonsPanel
         if (combatSheet is { } sheet)
         {
             DrawHealthBar(sheet);
+            if (sheet.Death?.DeadUntil is { } until) Wrapped($"Revival · {DeathTime(until)}");
+            else if (sheet.Death is { WeakUntil: { } expires } state)
+                Wrapped($"Weakness · Death DC +{state.Penalty} until {expires.LocalDateTime:g}");
             DrawAbilityPointsBar(sheet.AbilityPoints, sheet.MaxAbilityPoints);
             DrawArmorBar(sheet.Protection);
         }
@@ -117,6 +120,7 @@ public sealed partial class SeasonsPanel
         if (wide) ImGui.TableSetupColumn("Inventory", ImGuiTableColumnFlags.WidthStretch, .6f);
         ImGui.TableNextColumn();
         var summaryHeight = frame * (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 25 ? 17.5f : 23f);
+        if (combatSheet?.Death != null) summaryHeight += frame * 2;
         if (combatSheet?.Protection != null) summaryHeight += frame;
         if (combatSheet?.Potions is { Length: > 5 }) summaryHeight += ImGui.GetFrameHeight() * 1.65f + ImGui.GetStyle().ItemSpacing.Y;
         BeginCharacterPanel("CharacterEquipment", summaryHeight);

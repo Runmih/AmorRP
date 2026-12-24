@@ -1,3 +1,4 @@
+using AmorRP.Server.Features.Authentication;
 using AmorRP.Contracts.Auth;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Contracts.Currency;
@@ -17,6 +18,9 @@ public static class SeasonResourceEndpoints
         app.MapPatch("/api/v2/seasons/{seasonId}", (HttpContext h, Guid seasonId, SeasonEdit b, SeasonResourceService s, CancellationToken ct) => s.EditAsync(h, seasonId, b, "edit", ct));
         app.MapGet("/api/v2/seasons/{seasonId}/policies", (HttpContext h, Guid seasonId, SeasonResourceService s, CancellationToken ct) => s.ReadAsync(h, seasonId, "policies", ct));
         app.MapPut("/api/v2/seasons/{seasonId}/policies", (HttpContext h, Guid seasonId, PolicyEdit b, SeasonResourceService s, CancellationToken ct) => s.EditAsync(h, seasonId, b, "policies", ct));
+        app.MapGet("/api/v2/seasons/{seasonId}/directory", (HttpContext h, Guid seasonId, SeasonResourceService s, PlayerPresence p, CancellationToken ct) => s.DirectoryAsync(h, seasonId, p, ct));
+        app.MapGet("/api/v2/seasons/{seasonId}/availability", (HttpContext h, Guid seasonId, SeasonResourceService s, PlayerPresence p, CancellationToken ct) => s.AvailabilityAsync(h, seasonId, null, p, ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/availability", (HttpContext h, Guid seasonId, RpAvailability b, SeasonResourceService s, PlayerPresence p, CancellationToken ct) => s.AvailabilityAsync(h, seasonId, b, p, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/members", (HttpContext h, Guid seasonId, SeasonResourceService s, CancellationToken ct) => s.MembersAsync(h, seasonId, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/members/{characterId}/capabilities", (HttpContext h, Guid seasonId, Guid characterId, MemberCapabilities b, SeasonResourceService s, CancellationToken ct) => s.MemberCommandAsync(h, seasonId, characterId, b, "capabilities", ct));
         app.MapPut("/api/v2/seasons/{seasonId}/members/{characterId}/crafting-limits", (HttpContext h, Guid seasonId, Guid characterId, MemberCraftingLimits b, SeasonResourceService s, CancellationToken ct) => s.MemberCommandAsync(h, seasonId, characterId, b, "crafting-limits", ct));

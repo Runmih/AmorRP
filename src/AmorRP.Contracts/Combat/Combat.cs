@@ -17,7 +17,7 @@ public sealed record CombatSheet(int Version, int[] Scores, int AvailablePoints,
     EquippedItem? OffHand = null, Holding?[]? Potions = null, CombatAttackProfile? Attack = null, int Movement = CombatPolicy.DefaultBaseMovement,
     int AbilityPoints = CharacterVitals.DefaultAbilityPoints, int MaxAbilityPoints = CharacterVitals.DefaultAbilityPoints,
     int[]? PermanentScores = null, ActiveCombatEffect[]? ActiveEffects = null,
-    EquippedItem? TempArmor = null, int TempArmorQuantity = 0, ArmorProtection? Protection = null);
+    EquippedItem? TempArmor = null, int TempArmorQuantity = 0, ArmorProtection? Protection = null, DeathState? Death = null);
 public sealed record ArmorProtection(int ItemPoints, int ItemMaximum, int SpellPoints, int SpellMaximum)
 {
     public const int MaximumLayer = 200;
@@ -26,7 +26,8 @@ public sealed record ArmorProtection(int ItemPoints, int ItemMaximum, int SpellP
 }
 public sealed record ArmorDamage(int Absorbed, bool Shattered = false);
 public sealed record CombatPolicy(int Version, int StatPoints, MoodleEffect? DownedEffect,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? BaseMovement = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? BaseMovement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeathPolicy? Death = null)
 {
     public const int DefaultBaseMovement = 6;
     public const int MaximumBaseMovement = 24;

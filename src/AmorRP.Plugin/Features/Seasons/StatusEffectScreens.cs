@@ -14,8 +14,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun, StatusEffect.Resurrection];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun", "Resurrection"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -108,7 +108,7 @@ public sealed partial class SeasonsPanel
 
                 var type = StatusModifierIds[modifier];
                 var isDispel = type == "dispel";
-                var instant = type is "upgrade" or "recover";
+                var instant = type is "upgrade" or "recover" or StatusEffect.Resurrection;
                 var isArmor = type == StatusEffect.ArmorHp;
                 var isKill = type == StatusEffect.KillTrigger;
                 var usesAbility = type is "check" or "stat";
@@ -119,7 +119,9 @@ public sealed partial class SeasonsPanel
                 StatusProximity? proximity = null;
                 StatusEffectReference[]? onKill = null;
                 var valid = true;
-                if (instant)
+                if (type == StatusEffect.Resurrection)
+                    Wrapped("Revives a dead character with full HP and AP and clears weakness. Choose a targeted spell or consumable.");
+                else if (instant)
                 {
                     resource = DrawInstantEffect(type, draft.Resource, ref amount, ref restoreFull, ref allowOverflow);
                 }
@@ -163,6 +165,7 @@ public sealed partial class SeasonsPanel
                 var savedAmount = type switch
                 {
                     "display" or "dispel" or StatusEffect.KillTrigger => 0,
+                    StatusEffect.Resurrection => 0,
                     "recover" or "upgrade" => restoreFull ? 0 : amount,
                     StatusEffect.ArmorHp => Math.Clamp(amount, 1, ArmorProtection.MaximumLayer),
                     "hunting-risk" => Math.Clamp(amount, -100, 100),
@@ -321,6 +324,7 @@ public sealed partial class SeasonsPanel
                 _ => "Instant · Removes a specific effect"
             };
         if (effect.Modifier == StatusEffect.Stun) return $"Stun · {effect.Amount} turn(s) / {effect.DurationSeconds}s outside combat";
+        if (effect.Modifier == StatusEffect.Resurrection) return "Resurrection · Full HP and AP";
         if (effect.Modifier == "upgrade") return $"Permanent · +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";
         if (effect.Modifier == "recover") return effect.RestoreFull
             ? $"Instant · Restores full {ProgressionRules.ResourceName(effect.Resource)}"

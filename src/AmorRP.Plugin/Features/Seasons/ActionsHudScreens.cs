@@ -88,6 +88,7 @@ public sealed partial class SeasonsPanel
     public int ActionsHudFrameRows(CombatSheet[] sheets)
     {
         if (sheets.Length == 0) return 2;
+        if (sheets[0].HitPoints == 0) return 6;
         var shown = OrderedCombatButtons(sheets[0]).Where(CombatButtonVisible).ToArray();
         var checks = shown.Count(IsAbilityCheck);
         var combat = shown.Length - checks;
@@ -106,6 +107,7 @@ public sealed partial class SeasonsPanel
             else DrawRefreshState(combatRefresh, "Combat actions");
             return;
         }
+        if (sheets[0].HitPoints == 0) { DrawDeathActions(sheets[0]); return; }
         var shown = OrderedCombatButtons(sheets[0]).Where(CombatButtonVisible).ToArray();
         if (shown.Length == 0) ImGui.TextWrapped("Choose buttons in Settings → Interface → Actions.");
         else

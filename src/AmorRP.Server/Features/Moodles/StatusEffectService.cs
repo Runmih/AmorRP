@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AmorRP.Server.Features.Combat;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Inventory;
@@ -159,6 +160,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                 && outcomes.All(x => x is { Revision: > 0 } && x.Id != Guid.Empty)
                 && outcomes.Select(x => x.Id).Distinct().Count() == outcomes.Length;
         if (effect.OnKill != null) return false;
+        if (effect.Modifier == StatusEffect.Resurrection)
+            return effect.DurationSeconds == 0 && effect.Amount == 0 && effect.Ability == null && effect.Resource == null
+                && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null && effect.Proximity == null && effect.Moodle == null;
         if (effect.Proximity is { } rule)
             return (rule.Mode is "pack" or "aura") && (rule.GroupId.HasValue != rule.ClassId.HasValue)
                 && rule.Radius is >= 1 and <= StatusProximity.MaximumRadius
@@ -210,6 +214,13 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
     {
+        if (effect.Modifier == StatusEffect.Resurrection)
+        {
+            var sheet = await CharacterProgression.SheetAsync(db, season, character, false, ct);
+            ApiFault.Require(sheet.DeadUntil.HasValue, 409, "not_dead", "Resurrection requires a dead character.");
+            CombatService.Revive(sheet, await ModifierAsync(season, character, "stat", ct, "CON"));
+            return (true, "Resurrected with full HP and AP.");
+        }
         if (effect.Modifier is "upgrade" or "recover")
         {
             var constitution = effect is { Modifier: "recover", Resource: ProgressionRules.Health }

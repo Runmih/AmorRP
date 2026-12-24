@@ -50,16 +50,21 @@ public sealed partial class PlaySessionService
             units.Add(new(figure.Id, figure.OwnerId, RandomNumberGenerator.GetInt32(1, 21) + dex, movement));
         }
         var order = units.OrderByDescending(unit => unit.Initiative).ThenBy(unit => unit.Pawn).ToArray();
-        var first = Array.FindIndex(order, unit => unit.Player is { } id ? vitals[id].HitPoints > 0 :
+        var dead = await db.CombatSheets.Where(x => x.CommunityId == season.Id && x.DeadUntil != null)
+            .Select(x => x.CharacterId).ToArrayAsync(ct);
+        var first = Array.FindIndex(order, unit => unit.Player is { } id ? !dead.Contains(id) :
             figures.Single(f => f.Id == unit.Pawn).Enemy!.HitPoints > 0);
         ApiFault.Require(first >= 0, 409, "no_units", "No standing units.");
         Store(room, new(Guid.NewGuid(), order, first));
     }
 
-    private async Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct)
+    private Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct) =>
+        AdvanceTurn(db, room, battle, ct);
+
+    internal static async Task AdvanceTurn(AmorDbContext db, PlaySessionRow room, SessionEncounter battle, CancellationToken ct)
     {
         var figures = ReadFigurines(room);
-        var down = await db.CombatSheets.Where(s => s.CommunityId == room.SeasonId && s.HitPoints <= 0)
+        var down = await db.CombatSheets.Where(s => s.CommunityId == room.SeasonId && s.DeadUntil != null)
             .Select(s => s.CharacterId).ToArrayAsync(ct);
         var standing = figures.Where(f => f.OwnerId is { } id ? !down.Contains(id) : f.Enemy!.HitPoints > 0)
             .Select(f => f.Id).ToHashSet();

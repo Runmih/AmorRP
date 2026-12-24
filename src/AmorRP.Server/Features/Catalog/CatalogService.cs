@@ -19,7 +19,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
 {
     public static Category View(CategoryRow row) => new(row.Id, row.CommunityId, row.Name, row.AllowedTypeIds, row.Retired, row.Version);
     public static Definition View(DefinitionRow row, DefinitionRevisionRow rev) => new(row.Id, row.CommunityId, row.TypeId,
-        rev.Revision, rev.TypeDataVersion, rev.Name, rev.CategoryId, rev.Description, rev.Enabled, row.Retired, new(rev.CreationCost, rev.UseMessage), rev.BonusPoints, row.GroupId, StatusEffectService.Decode(rev.StatusEffectJson), CombatService.Gear(rev.GearJson), rev.StatPoints, rev.MaxStackSize,
+        rev.Revision, rev.TypeDataVersion, rev.Name, rev.CategoryId, rev.Description, rev.Enabled, row.Retired, new(rev.CreationCost, rev.UseMessage, rev.UseTarget), rev.BonusPoints, row.GroupId, StatusEffectService.Decode(rev.StatusEffectJson), CombatService.Gear(rev.GearJson), rev.StatPoints, rev.MaxStackSize,
         rev.TomeUnlockJson != null ? JsonSerializer.Deserialize<TomeLesson>(rev.TomeUnlockJson)
             : rev.TomeSkillId is { } skill ? new(skill, rev.TomeSkillName ?? rev.Name) : null, row.Private,
         CanCraft: !CraftingTypes.IsRewardItem(row.TypeId), AppliesWhileCarried: rev.AppliesWhileCarried);
@@ -165,6 +165,12 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             var previousStackSize = CraftingTypes.HasStackLimit(body.TypeId) ? previous?.MaxStackSize : null;
             if (body.TypeId == CraftingTypes.TempArmor) previousStackSize ??= 1;
             var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
+            var targeting = body.Potion!.Target;
+            ApiFault.Require(targeting == null || targeting is "other" or "either" &&
+                (CraftingTypes.Alchemy.Contains(body.TypeId) || rewardItem) && !body.AppliesWhileCarried && effect != null,
+                422, "invalid_target", "Targeting requires an Alchemy or Other consumable with an effect.");
+            ApiFault.Require(effect?.Modifier != StatusEffect.Resurrection || targeting == "other",
+                422, "invalid_target", "Resurrection items must target another character.");
             ApiFault.Require(!rewardItem || effect != null, 422, "reward_effect_required", "Choose a status effect for this item.");
             ApiFault.Require(!body.AppliesWhileCarried || effect is { CanApplyWhileCarried: true },
                 422, "invalid_carried_effect", "Choose an ongoing modifier for an item that applies while carried.");
@@ -176,14 +182,14 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             row.Private = rewardItem || body.Private;
             row.TypeId = body.TypeId;
             if (id.HasValue) row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = rewardItem ? 1 : body.Potion!.CreationCost, UseMessage = optionalMessage ? "" : body.Potion!.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), AppliesWhileCarried = body.AppliesWhileCarried, GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = rewardItem ? 1 : body.Potion!.CreationCost, UseTarget = targeting, UseMessage = optionalMessage ? "" : body.Potion!.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), AppliesWhileCarried = body.AppliesWhileCarried, GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
             db.DefinitionRevisions.Add(rev); if (!id.HasValue) db.Definitions.Add(row);
         }
         else
         {
             var previous = await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId && x.DefinitionId == row.Id && x.Revision == row.Revision, ct);
             row.Retired = true; row.Revision++;
-            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, AppliesWhileCarried = previous.AppliesWhileCarried, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName, TomeUnlockJson = previous.TomeUnlockJson };
+            rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = previous.Name, CategoryId = previous.CategoryId, Description = previous.Description, Enabled = false, CreationCost = previous.CreationCost, UseTarget = previous.UseTarget, UseMessage = previous.UseMessage, StatusEffectJson = previous.StatusEffectJson, AppliesWhileCarried = previous.AppliesWhileCarried, GearJson = previous.GearJson, StatPoints = previous.StatPoints, MaxStackSize = previous.MaxStackSize, TomeSkillId = previous.TomeSkillId, TomeSkillName = previous.TomeSkillName, TomeUnlockJson = previous.TomeUnlockJson };
             db.DefinitionRevisions.Add(rev);
         }
         community.InventoryVersion++;

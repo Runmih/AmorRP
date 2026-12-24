@@ -38,6 +38,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         app.MapPost("/api/v2/seasons/{seasonId}/combat/stats", (HttpContext h, Guid seasonId, CombatAllocation body, CombatService s, CancellationToken ct) => s.AllocateAsync(h, seasonId, body, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/combat/equipment", (HttpContext h, Guid seasonId, CombatEquip body, CombatService s, CancellationToken ct) => s.EquipAsync(h, seasonId, body, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/combat/attacks", (HttpContext h, Guid seasonId, CombatAttack body, CombatService s, CancellationToken ct) => s.AttackAsync(h, seasonId, body, ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/combat/death-saves", (HttpContext h, Guid seasonId, DeathSave body, CombatService s, CancellationToken ct) => s.DeathRoll(h, seasonId, body, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/combat/checks", (HttpContext h, Guid seasonId, CombatCheck body, CombatService s, CancellationToken ct) => s.CheckAsync(h, seasonId, body, ct));
         app.MapPut("/api/v2/seasons/{seasonId}/combat/health/{characterId}", (HttpContext h, Guid seasonId, Guid characterId, CombatHealthEdit body, CombatService s, CancellationToken ct) => s.HealthAsync(h, seasonId, characterId, body, ct));
         app.MapGet("/api/v2/seasons/{seasonId}/shop/reset-potion", (HttpContext h, Guid seasonId, CombatService s, CancellationToken ct) => s.ReadPotionAsync(h, seasonId, ct));
@@ -165,7 +166,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         if (ids.Length == 0) return new Holding?[capacity];
         var rows = await db.Holdings.Where(x => x.CommunityId == sheet.CommunityId && x.CharacterId == sheet.CharacterId
             && ids.Contains(x.Id) && CraftingTypes.Alchemy.Contains(x.TypeId) && x.Quantity > 0).ToDictionaryAsync(x => x.Id, ct);
-        return slots.Select(id => id.HasValue && rows.TryGetValue(id.Value, out var row) ? InventoryService.View(row) : null).ToArray();
+        var definitions = rows.Values.Select(x => x.DefinitionId).ToArray();
+        var targets = await db.DefinitionRevisions.Where(x => x.CommunityId == sheet.CommunityId &&
+            definitions.Contains(x.DefinitionId) && x.UseTarget != null)
+            .Select(x => new { x.DefinitionId, x.Revision, x.UseTarget }).ToArrayAsync(ct);
+        return slots.Select(id => id.HasValue && rows.TryGetValue(id.Value, out var row) ? InventoryService.View(row) with { UseTarget = targets.FirstOrDefault(x => x.DefinitionId == row.DefinitionId && x.Revision == row.DefinitionRevision)?.UseTarget } : null).ToArray();
     }
 
     internal static void TrimPotionSlots(CombatSheetRow sheet, int capacity)
@@ -198,7 +203,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), AttackProfile(season, member, sheet, weapon, active), vitals.Movement,
             vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, active, reinforcement == null ? null
                 : new(reinforcement.Holding.Id, reinforcement.Holding.Name, new(CraftingTypes.TempArmor, null, reinforcement.Maximum)),
-            reinforcement?.Available ?? 0, protection);
+            reinforcement?.Available ?? 0, protection, await DeathView(season, sheet, ct));
     }
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid id, CancellationToken ct)
@@ -209,7 +214,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private static CombatPolicy ViewPolicy(CommunityRow season) => new(season.CombatPolicyVersion,
-        season.StatPointAllowance, MoodleService.DownedEffect(season.DownedEffectJson), season.BaseMovement);
+        season.StatPointAllowance, MoodleService.DownedEffect(season.DownedEffectJson), season.BaseMovement, DeathRules(season));
 
     private async Task<IResult> PolicyAsync(HttpContext h, Guid id, CancellationToken ct)
     {
@@ -231,6 +236,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             season.BaseMovement = body.BaseMovement ?? season.BaseMovement;
             season.StatPointAllowance = body.StatPoints;
             season.DownedEffectJson = MoodleService.Encode(body.DownedEffect ?? MoodleService.DownedEffect(null), ownership: true);
+            if (body.Death is { } rules)
+            {
+                ApiFault.Require(rules.BaseDc > 0 && rules.Increment >= 0 &&
+                    rules.DeathMinutes is >= 1 and <= DeathPolicy.MaxMinutes && rules.WeaknessMinutes is >= 1 and <= DeathPolicy.MaxMinutes,
+                    422, "death_settings", "Choose a positive DC, nonnegative increase and durations from one minute to one year.");
+                MoodleService.Encode(rules.DeadMoodle(), ownership: true);
+                season.DeathPolicyJson = JsonSerializer.Serialize(rules);
+            }
             season.CombatPolicyVersion++;
             operation.Summary = "Updated combat rules and the Downed effect.";
             return Task.FromResult(ViewPolicy(season));
@@ -395,6 +408,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var maximum = CharacterProgression.MaximumHp(sheet, await ConstitutionEffectAsync(id, character, ct));
             var hp = body.RestoreFull ? maximum : body.HitPoints;
             ApiFault.Require(hp >= 0 && hp <= maximum, 422, "invalid_health", $"Choose HP from 0 to {maximum}.");
+            if (sheet.HitPoints == 0 && hp > 0) Survive(sheet, season, operation.OccurredAt);
             sheet.HitPoints = hp;
             sheet.Version++;
             operation.SubjectCharacterId = character;
@@ -474,9 +488,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         if (replay != null) return commands.Replay(replay);
         var op = commands.New(h, scope, body, actor, seasonId, kind);
         op.SubjectCharacterId = actor;
-        var sessionId = body switch { CombatAttack attack => attack.SessionId, SkillUse skill => skill.SessionId, _ => null };
+        var sessionId = body switch { DeathSave save => save.SessionId, CombatAttack attack => attack.SessionId, SkillUse skill => skill.SessionId, _ => null };
         if (body is CombatAttack or SkillUse or CombatCheck)
         {
+            ApiFault.Require((await SheetAsync(seasonId, actor, false, ct)).HitPoints > 0,
+                409, "downed", "You cannot act at 0 HP.");
             var token = body switch { CombatAttack attack => attack.TurnId, SkillUse skill => skill.TurnId, CombatCheck check => check.TurnId, _ => null };
             var battleRoom = await PlaySessionService.BattleFor(db, seasonId, actor, ct);
             if (battleRoom != null)

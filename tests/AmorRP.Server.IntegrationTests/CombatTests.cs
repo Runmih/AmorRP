@@ -17,6 +17,86 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Resurrection_consumes_only_on_a_dead_target_and_timer_also_revives()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        await Login(owner, "21720");
+        var season = await Create(owner);
+        using var target = factory.CreateClient();
+        var actor = (await Login(target, "21721")).Character.Id;
+        var root = $"/api/v2/seasons/{season.Id}";
+        var category = (await Recipe(owner, season)).CategoryId;
+        var effect = new StatusEffect(Guid.NewGuid(), 0, "Revive", 0, StatusEffect.Resurrection, 0, null, null);
+        var saved = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + effect.Id, effect);
+        var write = new DefinitionWrite("potion", "Phoenix", category, "", true, new(1, "uses a phoenix potion.", "other"), StatusEffect: saved.Reference());
+        var definition = await Command<Definition>(owner, HttpMethod.Post, root + "/item-definitions", write);
+        var item = (await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions",
+            new PotionCreate(definition.Id, definition.Revision, 1))).Holding;
+        var url = root + $"/inventory/{item.Id}/use";
+        var use = new ConsumptionRequest(item.Version, false, "", RecipientId: actor);
+        using (var req = Request(HttpMethod.Post, url, use))
+        using (var response = await owner.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await Command<CombatSheet>(owner, HttpMethod.Put, root + "/combat/health/" + actor, new CombatHealthEdit(0));
+        foreach (var early in new[] { true, false })
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
+            var row = await db.CombatSheets.SingleAsync(x => x.CharacterId == actor, ct);
+            row.HitPoints = row.AbilityPoints = 0;
+            row.DeadUntil = clock.UtcNow.AddHours(early ? 1 : -1);
+            await db.SaveChangesAsync(ct);
+            if (early) await Command<ConsumptionResult>(owner, HttpMethod.Post, url, use);
+            else await scope.ServiceProvider.GetRequiredService<AmorRP.Server.Features.Combat.CombatService>().ReviveExpired(ct);
+            var sheet = (await target.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+            Assert.Null(sheet.Death);
+            Assert.Equal(sheet.MaxHitPoints, sheet.HitPoints);
+            Assert.Equal(sheet.MaxAbilityPoints, sheet.AbilityPoints);
+        }
+    }
+
+    [Fact]
+    public async Task Death_saves_stack_weakness_without_a_dc_cap_and_resolve_within_five_rolls()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        var actor = (await Login(owner, "21710")).Character.Id;
+        var path = $"/api/v2/seasons/{(await Create(owner)).Id}/combat";
+        var health = path + "/health/" + actor;
+        var policy = (await owner.GetFromJsonAsync<CombatPolicy>(path + "/policy", ct))!;
+        await Command<CombatPolicy>(owner, HttpMethod.Put, path + "/policy", policy with { Death = new(10, 8) });
+        for (int i = 0; i < 2; i++)
+        {
+            await Command<CombatSheet>(owner, HttpMethod.Put, health, new CombatHealthEdit(0));
+            await Command<CombatSheet>(owner, HttpMethod.Put, health, new CombatHealthEdit(1));
+        }
+        var sheet = await Command<CombatSheet>(owner, HttpMethod.Put, health, new CombatHealthEdit(0));
+        Assert.Equal(26, sheet.Death!.Dc);
+        var failures = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            var roll = await Command<DeathResult>(owner, HttpMethod.Post, path + "/death-saves", new DeathSave(sheet.Version));
+            sheet = roll.Sheet;
+            Assert.Equal(26, roll.Dc);
+            if (roll.Die == 20)
+            {
+                Assert.Equal(1, sheet.HitPoints);
+                Assert.Equal(34, sheet.Death!.Dc);
+                return;
+            }
+            failures += roll.Die == 1 ? 2 : 1;
+            Assert.Equal(failures, roll.Failures);
+            Assert.Equal(failures >= 3, sheet.Death!.DeadUntil.HasValue);
+            if (failures >= 3) return;
+        }
+        Assert.Fail("Death saves did not resolve.");
+    }
+
+    [Fact]
     public async Task Potion_points_are_pinned_to_the_holding_and_reset_preserves_the_earned_budget()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -225,7 +305,7 @@ public sealed partial class FoundationTests
         await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/health/" + targetId, new CombatHealthEdit(0, RestoreFull: true));
         var cleared = (await target.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!;
         Assert.Contains(granted.Id, cleared.Remove);
-        Assert.Empty(cleared.Active);
+        Assert.Equal("Weakness", Assert.Single(cleared.Active).Effect.Name);
         await Command<CombatSheet>(attacker, HttpMethod.Put, path + "/health/" + attackerId, new CombatHealthEdit(0));
         using var downedAttack = Request(HttpMethod.Post, path + "/attacks", new CombatAttack(targetId));
         using var deniedDowned = await attacker.SendAsync(downedAttack, ct);

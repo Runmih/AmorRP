@@ -280,6 +280,9 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 (edit.Action == "place_figurine" && edit.Figurine?.Enemy == true ||
                  edit.Action == "remove_figurine" ||
                  edit.Action == "move_figurine" && edit.Figurine?.Id != battle.Current.Pawn);
+            if (battle != null && !managing && edit.Action == "move_figurine" && battle.Current.Player is { } moving)
+                ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == room.SeasonId && x.CharacterId == moving && x.HitPoints == 0, ct),
+                    409, "downed", "Downed characters cannot move.");
             if (battle != null && !managing && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
             EnemyDesign? design = null;
             if (edit.Action == "place_figurine" && edit.Figurine?.DesignId is { } designId)
@@ -505,6 +508,8 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
     {
         var (action, roll, detail) = result switch
         {
+            DeathResult save => ("Death save", new CombatRoll("Death", save.Die, 0, 0, save.Die),
+                $"DC {save.Dc} · {save.Outcome} · {save.Successes} successes, {save.Failures} failures"),
             CombatRoll check => (check.Ability + " check", check, ""),
             CombatHit hit => (hit.Weapon + " → " + hit.Target, hit.Roll, HitDetail(hit)),
             SkillResult skill => (skill.Skill + " → " + skill.Target, skill.Roll, skill.RollDetail ?? skill.EffectSummary ?? ""),

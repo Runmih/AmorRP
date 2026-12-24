@@ -7,6 +7,7 @@ public sealed class CommunityRow
     public int StatPointAllowance { get; set; } = AmorRP.Core.Combat.CombatRules.DefaultStatPoints;
     public int BlacksmithingPoints { get; set; } = 10;
     public int CombatPolicyVersion { get; set; } = 1;
+    public string? DeathPolicyJson { get; set; }
     public string? DownedEffectJson { get; set; }
     public int ResetPotionLimit { get; set; } = 1;
     public int ResetPotionVersion { get; set; } = 1;

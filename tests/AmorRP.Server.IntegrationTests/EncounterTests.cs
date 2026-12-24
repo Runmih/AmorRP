@@ -11,6 +11,47 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Death_save_requires_current_session_turn_and_advances_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        var id = (await Login(host, "61531")).Character.Id;
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var path = root + "/play-session";
+        Task<Guid> Edit(PlaySessionEdit edit) => Command<Guid>(host, HttpMethod.Post, path + "/commands", edit);
+        async Task<PlaySessionView> View()
+        {
+            using var response = await host.PostAsync(path + "/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        async Task Reject(string endpoint, object body, HttpStatusCode code = HttpStatusCode.Conflict)
+        {
+            using var req = Request(HttpMethod.Post, endpoint, body);
+            using var response = await host.SendAsync(req, ct);
+            Assert.Equal(code, response.StatusCode);
+        }
+        var room = await Edit(new("start", Title: "Trials"));
+        await Edit(new("place_figurine", room, Figurine: new(Index: 0, Label: "P")));
+        await Edit(new("place_figurine", room, Figurine: new(Index: 1, Label: "A", Enemy: true)));
+        var sheet = await Command<CombatSheet>(host, HttpMethod.Put, root + "/combat/health/" + id, new CombatHealthEdit(0));
+        await Edit(new("begin_combat", room));
+        var turn = (await View()).Encounter!;
+        if (turn.Current.Player != id) await Edit(new("end_turn", room, TurnId: turn.TurnId));
+        sheet = (await host.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        var url = root + "/combat/death-saves";
+        Assert.NotNull(sheet.Death!.TurnId);
+        await Reject(url, new DeathSave(sheet.Version));
+        var save = new DeathSave(sheet.Version, room, sheet.Death.TurnId);
+        await Command<DeathResult>(host, HttpMethod.Post, url, save);
+        Assert.Null((await View()).Encounter!.Current.Player);
+        await Reject(url, save);
+    }
+
+    [Fact]
     public async Task Encounter_limits_turns_checks_area_preview_and_skips_stunned_pawns()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -106,6 +106,7 @@ public sealed partial class SeasonsPanel
         var selected = StatusRevision(effect, editing?.StatusEffect);
         var effectValid = selected != null && (consumable || selected.CanApplyWhileCarried);
         if (!effectValid) DrawRecipeNote(consumable ? "Choose an effect." : "Choose an ongoing modifier.");
+        var targeting = consumable ? DrawUseTarget(draft.Potion.Target, selected) : null;
         var message = draft.Potion.UseMessage;
         string? messageError = null;
         if (consumable)
@@ -120,7 +121,7 @@ public sealed partial class SeasonsPanel
         var body = draft with
         {
             Name = name, Description = description, CategoryId = category?.Id ?? Guid.Empty,
-            Potion = new(1, consumable && !string.IsNullOrWhiteSpace(message) ? message : ""),
+            Potion = new(1, consumable && !string.IsNullOrWhiteSpace(message) ? message : "", targeting),
             StatusEffect = effect, AppliesWhileCarried = !consumable
         };
         if (!stale) rewardItemDraft = body;

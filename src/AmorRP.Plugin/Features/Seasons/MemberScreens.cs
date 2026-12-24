@@ -13,11 +13,9 @@ public sealed partial class SeasonsPanel
     private enum MemberView { Directory, Management }
     private Guid? pendingMemberSelection;
     private string memberSearch = "", appliedMemberSearch = "";
-    private Member[] memberSearchResults = [];
-    private string? memberSearchCursor;
     private bool grantDraftPreview;
     private readonly HashSet<string> blockedGameplayGrants = [];
-    private Member? SelectedMember => members.Concat(memberSearchResults).FirstOrDefault(x => x.Character.Id == memberSelection);
+    private Member? SelectedMember => members.FirstOrDefault(x => x.Character.Id == memberSelection);
     private void SelectMember(Member row)
     {
         if (!members.Any(x => x.Character.Id == row.Character.Id)) members = [..members, row];
@@ -49,45 +47,47 @@ public sealed partial class SeasonsPanel
         var globalRoster = community == null && view == MemberView.Management && IsSeasonAdministrator;
         if (community == null && !globalRoster) { DrawNoSeason(); return; }
         if (globalRoster) ReadCreationRoster();
-        else DrawRefreshState(rosterRefresh, "Members");
+        else
+        {
+            ReadDirectory();
+            if (view == MemberView.Directory) DrawAvailabilityButton();
+        }
         var narrow = ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize("Character description and private notes").X * 1.7f;
         if (!ImGui.BeginTable("MemberLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
         ImGui.TableSetupColumn("Members", ImGuiTableColumnFlags.WidthStretch, .38f); if (!narrow) ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthStretch, .62f);
         ImGui.TableNextColumn(); ImGui.BeginChild("MemberRoster", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 9 : 0), true);
         UiIcons.SearchLabel();
         ImGui.SetNextItemWidth(Math.Max(70, ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() * 1.6f));
-        var searchNow = ImGui.InputTextWithHint("##MemberSearch", "Search all members (Enter)…", ref memberSearch, 201, ImGuiInputTextFlags.EnterReturnsTrue);
+        var searchNow = ImGui.InputTextWithHint("##MemberSearch", "Search members…", ref memberSearch, 201, ImGuiInputTextFlags.EnterReturnsTrue);
         if (searchNow || ImGui.IsItemDeactivatedAfterEdit()) SearchRoster();
         ImGui.SameLine();
         ImGui.BeginDisabled(memberSearch.Length == 0 && appliedMemberSearch.Length == 0);
         if (UiIcons.ClearButton("Clear member search")) { memberSearch = ""; SearchRoster(); }
         ImGui.EndDisabled();
-        var visibleMembers = globalRoster ? creationRoster.Items.Select(row => row.Character).ToArray()
-            : (appliedMemberSearch.Length > 0 ? memberSearchResults : members)
-                .Where(row => view != MemberView.Directory || row.Status == "active").Select(row => row.Nickname == null ? row.Character
-                    : row.Character with { DisplayName = $"{row.Nickname} ({row.Character.DisplayName})" }).ToArray();
-        if (appliedMemberSearch.Length > 0 && visibleMembers.Length == 0) Wrapped("No members found.");
         Guid? clicked = null;
-        if (ImGui.BeginTable("MemberRows", 1, ListRows))
+        if (globalRoster)
         {
-            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-            foreach (var row in visibleMembers)
+            if (ImGui.BeginTable("MemberRows", 1, ListRows))
             {
-                ImGui.PushID(row.Id.ToString());
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                if (SelectListRow(row.DisplayName + "###Member", memberSelection == row.Id)) clicked = row.Id;
-                ImGui.PopID();
+                foreach (var item in creationRoster.Items)
+                {
+                    var row = item.Character;
+                    ImGui.TableNextColumn();
+                    if (SelectListRow(row.DisplayName + "###Member" + row.Id, memberSelection == row.Id))
+                        clicked = row.Id;
+                }
+                ImGui.EndTable();
             }
-            ImGui.EndTable();
+            if (creationRoster.NextCursor != null && ActionButton("More members", mutation: false)) SearchRoster(more: true);
         }
+        else clicked = DrawDirectory(view);
         if (clicked is { } selectedCharacter) RequestMemberSelection(selectedCharacter);
         DrawMemberSwitchDialog();
-        var next = globalRoster ? creationRoster.NextCursor : appliedMemberSearch.Length > 0 ? memberSearchCursor : membersCursor;
-        if (next != null && ActionButton("More members", mutation: false)) SearchRoster(more: true);
         ImGui.EndChild(); ImGui.TableNextColumn(); ImGui.BeginChild("SelectedMember", Vector2.Zero, true); ImGui.PushItemWidth(-1);
         var target = SelectedMember;
-        if (view == MemberView.Directory && target?.Status != "active") target = null;
+        var listed = directory.FirstOrDefault(x => x.Id == memberSelection);
+        if (view == MemberView.Directory && (target?.Status != "active" || listed == null || listed.State == "inactive"
+            || availableOnly && listed.State != "available")) target = null;
         if (target == null)
         {
             if (globalRoster && globalRosterSelection is { } character)
@@ -100,6 +100,14 @@ public sealed partial class SeasonsPanel
         else
         {
             ImGui.TextUnformatted(target.Character.DisplayName);
+            if (listed?.Availability is { } info)
+            {
+                BeginContentCard("MemberAvailability", null);
+                ImGui.PushTextWrapPos();
+                DrawAvailabilityText(info);
+                ImGui.PopTextWrapPos();
+                EndContentCard();
+            }
             if (view != MemberView.Management)
             {
                 if (target.Description.Length > 0) Wrapped(target.Description);
@@ -139,7 +147,7 @@ public sealed partial class SeasonsPanel
         void SearchRoster(bool more = false)
         {
             if (globalRoster) ReadCreationRoster(search: true, more: more);
-            else SearchMembers(more);
+            else appliedMemberSearch = memberSearch.Trim();
         }
     }
     private bool HasMemberDrafts()
@@ -180,8 +188,17 @@ public sealed partial class SeasonsPanel
             globalRosterSelection = creationRoster.Items.FirstOrDefault(row => row.Character.Id == characterId)?.Character;
             ResetCreationPermissionEditor();
         }
-        else if (members.Concat(memberSearchResults).FirstOrDefault(row => row.Character.Id == characterId) is { } member)
+        else if (members.FirstOrDefault(row => row.Character.Id == characterId) is { } member)
             SelectMember(member);
+        else if (session is { } actor && origin is { } uri)
+        {
+            var id = community.Id;
+            Start(async ct =>
+            {
+                var loaded = await client.GetAsync<Member>(uri, $"api/v2/seasons/{id}/members/{characterId}", actor.AccessToken, ct);
+                return () => { if (community?.Id == id) SelectMember(loaded); };
+            }, "Loading member…");
+        }
     }
     private void DrawMemberSwitchDialog()
     {

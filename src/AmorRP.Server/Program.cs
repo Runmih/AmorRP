@@ -48,6 +48,7 @@ builder.Services.AddOptions<SecretVaultOptions>().BindConfiguration("SecretVault
 builder.Services.AddScoped<CommandStore>();
 builder.Services.AddScoped<PageCursor>();
 builder.Services.AddScoped<SessionAccess>();
+builder.Services.AddSingleton<PlayerPresence>();
 builder.Services.AddScoped<AuthenticationService>();
 builder.Services.AddScoped<LoginAdmission>();
 builder.Services.AddHostedService<LoginOriginCleanupWorker>();
@@ -94,6 +95,7 @@ builder.Services.AddScoped<HistoryService>();
 builder.Services.AddScoped<TradeService>();
 builder.Services.AddScoped<TradeReservations>();
 builder.Services.AddHostedService<TradeExpiryWorker>();
+builder.Services.AddHostedService<AmorRP.Server.Features.Combat.RevivalWorker>();
 builder.Services.AddHttpClient<IDurableIdentityProvider, DurableXivAuthProvider>(client => {
     client.Timeout = TimeSpan.FromSeconds(15); client.MaxResponseContentBufferSize = 65536;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

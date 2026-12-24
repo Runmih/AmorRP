@@ -351,6 +351,87 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BadgeLimitEdit'
+  /api/v2/seasons/{seasonId}/directory:
+    get:
+      operationId: readRpDirectory
+      summary: Read member connection states without timestamps
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: management
+        in: query
+        schema: {type: boolean}
+        description: Includes inactive members for authorized managers.
+      x-authorization-policy: Verified season member
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/RpDirectoryEntry'}
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v2/seasons/{seasonId}/availability:
+    get:
+      operationId: readRpAvailability
+      summary: Read current RP availability for this login
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Verified season member
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RpAvailability'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: setRpAvailability
+      summary: Replace temporary RP availability for this login
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-authorization-policy: Verified season member
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RpAvailability'
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RpAvailability'}
   /api/v2/seasons/{seasonId}/play-session/presence:
     post:
       operationId: heartbeatPlaySession
@@ -11850,6 +11931,58 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Season character with combat permission
       x-implementation-status: implemented
+  /api/v2/seasons/{seasonId}/combat/death-saves:
+    post:
+      operationId: rollDeathSave
+      summary: Roll a death save
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeathSave'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeathSaveResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Verified season character
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/checks:
     post:
       operationId: rollStatCheck
@@ -13286,6 +13419,7 @@ components:
           - hunting-risk
           - dispel
           - upgrade
+          - resurrection
           - recover
           - armor-hp
           - stun
@@ -13771,9 +13905,66 @@ components:
           readOnly: true
           description: Add this value to the damage dice total, then clamp to zero. Unarmed attacks have no dice.
       required: [weapon, ability, abilityModifier, proficiency, statusModifier, baseDamage, damageDiceCount, damageDiceSides, accuracy, damageBonus]
+    RpAvailability:
+      type: object
+      required: [available]
+      properties:
+        available: {type: boolean}
+        location: {type: string, maxLength: 60}
+        message: {type: string, maxLength: 150}
+    RpDirectoryEntry:
+      type: object
+      required: [id, name, world, state]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        world: {type: string}
+        state: {type: string, enum: [available, online, offline, inactive]}
+        availability: {$ref: '#/components/schemas/RpAvailability'}
+    DeathPolicy:
+      type: object
+      properties:
+        baseDc: {type: integer, minimum: 1}
+        increment: {type: integer, minimum: 0}
+        weaknessMinutes: {type: integer, minimum: 1, maximum: 525600}
+        deathMinutes: {type: integer, minimum: 1, maximum: 525600}
+        deadEffect: {$ref: '#/components/schemas/MoodleEffect'}
+    DeathState:
+      type: object
+      properties:
+        dc: {type: integer, format: int64}
+        penalty: {type: integer, format: int64}
+        successes: {type: integer}
+        failures: {type: integer}
+        deadUntil: {type: string, format: date-time}
+        weakUntil: {type: string, format: date-time}
+        battleId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+    DeathSave:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer}
+        sessionId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+    DeathSaveResult:
+      type: object
+      required: [operationId, result]
+      properties:
+        operationId: {type: string, format: uuid}
+        result:
+          type: object
+          properties:
+            die: {type: integer}
+            dc: {type: integer, format: int64}
+            successes: {type: integer}
+            failures: {type: integer}
+            outcome: {type: string}
+            sheet: {$ref: '#/components/schemas/CombatSheet'}
     CombatSheet:
       type: object
       properties:
+        death: {$ref: '#/components/schemas/DeathState'}
         tempArmor:
           allOf:
           - $ref: '#/components/schemas/EquippedItem'
@@ -13905,6 +14096,7 @@ components:
     CombatPolicy:
       type: object
       properties:
+        death: {$ref: '#/components/schemas/DeathPolicy'}
         version:
           type: integer
           format: int32
@@ -16236,6 +16428,7 @@ components:
     PotionData:
       type: object
       properties:
+        target: {type: string, enum: [other, either]}
         creationCost:
           type: integer
           format: int32
@@ -16329,6 +16522,7 @@ components:
     PotionDataWrite:
       type: object
       properties:
+        target: {type: string, enum: [other, either]}
         creationCost:
           type: integer
           format: int32
@@ -16412,6 +16606,7 @@ components:
     Holding:
       type: object
       properties:
+        useTarget: {type: string, enum: [other, either]}
         armorPoints:
           type: integer
           minimum: 1
@@ -16633,6 +16828,7 @@ components:
     ConsumptionRequest:
       type: object
       properties:
+        recipientId: {type: string, format: uuid}
         potionSlot:
           type: integer
           minimum: 0

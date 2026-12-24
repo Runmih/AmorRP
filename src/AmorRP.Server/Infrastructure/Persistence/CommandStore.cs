@@ -46,6 +46,12 @@ public sealed class CommandStore(AmorDbContext db, SecretVault vault, TimeProvid
         // Replays bypass this gate and recover their original receipt without changing assets.
         if (operation.CommunityId is { } id && operation.Kind is not ("season.create" or "season.activate" or "season.archive"))
         {
+            if (operation.ActorCharacterId is { } actor && operation.Kind is
+                "potion.create" or "potion.use" or "gathering.create" or "gathering.use" or "hunting.run" or
+                "shop.purchase" or "combat.reset_potion.buy" or "combat.reset" or "permit.purchase" or "permit.private_purchase" or
+                "letter.create" or "letter.edit" or "combat.equipment")
+                ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == id && x.CharacterId == actor && x.DeadUntil != null, ct),
+                    409, "dead", "You must be revived before doing that.");
             var community = await db.Seasons.SingleAsync(x => x.Id == id, ct);
             ApiFault.Require(community.SeasonState == "active" || community.SeasonState == "draft" && AllowsDraftEdit(operation.Kind),
                 409, "season_read_only", "This action requires the live season. Draft previews accept setup changes only.");

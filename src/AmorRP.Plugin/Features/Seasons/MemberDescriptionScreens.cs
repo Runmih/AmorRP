@@ -45,6 +45,10 @@ public sealed partial class SeasonsPanel
         else DrawSectionHeading("Character profile");
         if (session is not { } actor || community is not { } season || origin is not { } uri) return;
 
+        if (!editingProfile && !SeasonGameplayUnavailable)
+        {
+            DrawProfileAvailability();
+        }
         var now = DateTimeOffset.UtcNow;
         if (characterDescriptionRefresh.TryCollect(now, dataGeneration, out var loaded))
             characterDescriptionProfile = loaded;

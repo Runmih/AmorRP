@@ -11,6 +11,11 @@ public sealed class CombatSheetRow
     public int Version { get; set; } = 1;
     public int[] Allocated { get; set; } = new int[6];
     public int BonusPoints { get; set; }
+    public DateTimeOffset? DeadUntil { get; set; }
+    public DateTimeOffset? WeakUntil { get; set; }
+    public long Weakness { get; set; }
+    public int DeathSuccesses { get; set; }
+    public int DeathFailures { get; set; }
     public int HitPoints { get; set; } = CombatRules.StartingHitPoints;
     public int AbilityPoints { get; set; } = CharacterVitals.DefaultAbilityPoints;
     public int BonusAbilityPoints { get; set; }

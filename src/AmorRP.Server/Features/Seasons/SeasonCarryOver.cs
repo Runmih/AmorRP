@@ -37,10 +37,10 @@ internal static class SeasonCarryOver
             SELECT {to}, "Id", "Private", "GroupId", "TypeId", "Revision", "Retired" FROM item_definitions WHERE "CommunityId" = {from};
 
             INSERT INTO definition_revisions ("CommunityId", "DefinitionId", "Revision", "TypeDataVersion", "Name", "CategoryId",
-                "Description", "Enabled", "CreationCost", "BonusPoints", "UseMessage", "GearJson", "MaxStackSize", "StatPoints",
+                "Description", "Enabled", "CreationCost", "BonusPoints", "UseTarget", "UseMessage", "GearJson", "MaxStackSize", "StatPoints",
                 "TomeUnlockJson", "TomeSkillId", "TomeSkillName", "StatusEffectJson", "AppliesWhileCarried")
             SELECT {to}, "DefinitionId", "Revision", "TypeDataVersion", "Name", "CategoryId",
-                "Description", "Enabled", "CreationCost", "BonusPoints", "UseMessage", "GearJson", "MaxStackSize", "StatPoints",
+                "Description", "Enabled", "CreationCost", "BonusPoints", "UseTarget", "UseMessage", "GearJson", "MaxStackSize", "StatPoints",
                 "TomeUnlockJson", "TomeSkillId", "TomeSkillName", "StatusEffectJson", "AppliesWhileCarried"
             FROM definition_revisions WHERE "CommunityId" = {from};
 
@@ -93,6 +93,7 @@ internal static class SeasonCarryOver
         draft.BaseMovement = source.BaseMovement;
         draft.StatPointAllowance = source.StatPointAllowance;
         draft.BlacksmithingPoints = source.BlacksmithingPoints;
+        draft.DeathPolicyJson = source.DeathPolicyJson;
         draft.DownedEffectJson = source.DownedEffectJson;
         draft.OwnershipEffectJson = source.OwnershipEffectJson;
         draft.ResetPotionLimit = source.ResetPotionLimit;

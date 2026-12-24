@@ -79,6 +79,8 @@ public sealed class CharacterProgression(AmorDbContext db, TimeProvider time)
             var current = hp ? sheet.HitPoints : sheet.AbilityPoints;
             var maximum = hp ? MaximumHp(sheet, constitutionEffect) : MaximumAp(sheet);
             restored = ProgressionRules.RecoveryAmount(current, maximum, effect.Amount, effect.RestoreFull, effect.AllowOverflow);
+            if (hp && current == 0 && restored > 0)
+                CombatService.Survive(sheet, await db.Seasons.SingleAsync(x => x.Id == season, ct), time.GetUtcNow());
             if (hp) sheet.HitPoints += restored;
             else sheet.AbilityPoints += restored;
             if (restored > 0) sheet.Version++;

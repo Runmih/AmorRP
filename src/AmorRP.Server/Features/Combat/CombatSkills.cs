@@ -175,6 +175,13 @@ public sealed partial class CombatService
                 var enemy = await GetSessionTargetAsync(season, member.CharacterId, request.SessionId, request.TargetId, request.EnemyId, ct);
                 var targetMember = request.TargetId is { } other && other != member.CharacterId ? await seasons.TargetAsync(id, other, true, ct) : enemy == null ? member : null;
                 var target = targetMember == null ? null : targetMember == member ? actor : await SheetAsync(id, targetMember.CharacterId, true, ct);
+                if (target?.DeadUntil != null)
+                {
+                    var canRevive = false;
+                    foreach (var step in skill.Effects.Where(x => x.Kind == "status"))
+                        if ((await effects.FindAsync(id, step.Status, ct))?.Modifier == StatusEffect.Resurrection) canRevive = true;
+                    ApiFault.Require(canRevive, 409, "dead", "A dead character requires resurrection.");
+                }
                 int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
                 var targetWasStanding = TargetHp() > 0;
                 ApiFault.Require(TargetHp() > 0 || skill.Effects.Any(effect => effect.Kind is not ("damage" or "weapon")), 409, "target_downed", "That unit is already Downed.");
@@ -222,7 +229,7 @@ public sealed partial class CombatService
                         if (effect.Kind == "status")
                         {
                             var status = (await effects.FindAsync(id, effect.Status, ct))!;
-                            if (enemy != null && (status.Proximity != null || status.Modifier is "stat" or StatusEffect.KillTrigger))
+                            if (enemy != null && (status.Modifier == StatusEffect.Resurrection || status.Proximity != null || status.Modifier is "stat" or StatusEffect.KillTrigger))
                             {
                                 failures.Add($"{status.Name} requires a player character target.");
                                 continue;
@@ -280,6 +287,7 @@ public sealed partial class CombatService
                             if (target != null)
                             {
                                 var maximum = CharacterProgression.MaximumHp(target, await ConstitutionEffectAsync(id, target.CharacterId, ct));
+                                if (target.HitPoints == 0 && points > 0) Survive(target, season, operation.OccurredAt);
                                 SetHitPoints(target, target.HitPoints + ProgressionRules.RecoveryAmount(target.HitPoints, maximum, points));
                             }
                             healing += TargetHp() - before;
