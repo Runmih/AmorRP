@@ -74,15 +74,13 @@ public sealed partial class SeasonsPanel
             else if (community == null) DrawNoSeason();
             else
             {
-                if (page != CommunityBrowserPage.Character) choosingClasses = false;
+                if (choosingClasses && (page != CommunityBrowserPage.Character || SeasonGameplayUnavailable)) CloseClassPicker();
                 switch (page)
                 {
                     case CommunityBrowserPage.Overview:
                         DrawHomeOverview(); DrawOwnPermitNotice(); DrawOwnershipOffer(); break;
                     case CommunityBrowserPage.Character when choosingClasses:
-                        if (ImGui.Button("Back to character")) choosingClasses = false;
-                        if (classState == null) DrawRefreshState(classRefresh, "Classes");
-                        else if (SeasonGameplayUnavailable) DrawSelectedClassCards(classState.Policy.Classes.Where(c => classState.Selected.Contains(c.Id)).ToArray());
+                        if (classState == null) CloseClassPicker();
                         else DrawClassSelection(classState);
                         break;
                     case CommunityBrowserPage.Character: DrawCharacterPage(); break;
@@ -98,133 +96,120 @@ public sealed partial class SeasonsPanel
         ImGui.EndTabBar();
     }
 
+    private const string DeathManagementPage = "Death & revival";
+    private string managementPage = "Overview";
+
     private void DrawCommunityManagementWorkspace()
     {
-        if (!ImGui.BeginTabBar("CommunityManagementTabs", ImGuiTabBarFlags.FittingPolicyScroll)) return;
-        if ((CanCreateSeasons || CanSelectSeason || CanAnnounce || CanGeneralModerate) && ImGui.BeginTabItem("Season###Seasons"))
+        var pages = new List<(string Group, string Name, Action Draw)>();
+        void Add(string group, string name, bool allowed, Action draw)
         {
-            DrawSeasonAdministration();
-            ImGui.EndTabItem();
+            if (allowed) pages.Add((group, name, draw));
         }
-        if (CanGeneralModerate && ImGui.BeginTabItem("World guide"))
+        Add("Season", "Overview", CanCreateSeasons || CanSelectSeason || CanGeneralModerate, DrawSeasonAdministration);
+        Add("Season", "World guide", CanGeneralModerate, DrawWorldGuideEditor);
+        Add("Season", "Announcements", community != null && CanAnnounce, () => DrawAnnouncements());
+        Add("Community", "Members", CanManageCommunityMembers || IsSeasonAdministrator, () => DrawMembers(MemberView.Management));
+        Add("Community", Owner ? "Group access" : "Groups", CanManageGroups, () => DrawCommunityGroups(administration: true));
+        Add("Community", "GM rewards", CanGiveItemRewards, () => DrawMembers(MemberView.Management, rewardsOnly: true));
+        Add("Community", "Badges", (CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active", DrawBadgeSettings);
+        Add("Rules", "Character & combat", Owner, DrawStatPointSettings);
+        Add("Rules", DeathManagementPage, Owner, DrawDeathSettings);
+        Add("Rules", "Global Moodles", Owner, DrawOwnershipEffect);
+        Add("Rules", "Adventuring", Owner, DrawHuntingManagement);
+        Add("Libraries", "Classes", Owner, DrawClassPolicy);
+        Add("Libraries", "Skills & spells", Owner, DrawSkillLibrary);
+        Add("Libraries", "Status effects", Owner, DrawStatusEffects);
+        Add("Libraries", "Recipes & items", CanOpenRecipeCreation && community != null, DrawRecipeCreationTabs);
+        Add("Session", "Enemies", Owner, DrawEnemyLibrary);
+        Add("Session", "Terrain", Owner, DrawTerrainLibrary);
+        Add("Economy", Owner ? "Currency & shop" : "Currency", CanGeneralModerate, DrawManagementCurrency);
+        Add("Economy", "Writing & billing", Owner, DrawManagementWriting);
+        Add("Economy", "Discord rewards", Owner, () => { LoadHomeDrafts(); DrawDiscordPolicy(); });
+        Add("Developer", "Testing", IsSeasonAdministrator, DrawManagementTesting);
+        if (pages.Count == 0) { DrawNoSeason(); return; }
+        if (requestedManagementMembers)
         {
-            DrawWorldGuideEditor();
-            ImGui.EndTabItem();
-        }
-        var membersFlags = requestedManagementMembers ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-        if ((CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.BeginTabItem("Members", membersFlags))
-        {
+            managementPage = "Members";
             requestedManagementMembers = false;
-            DrawMembers(MemberView.Management);
-            ImGui.EndTabItem();
         }
-        if (CanManageGroups && ImGui.BeginTabItem(Owner ? "Group access" : "Groups"))
-        { DrawCommunityGroups(administration: true); ImGui.EndTabItem(); }
-        var canManageBadges = (CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active";
-        if ((Owner || canManageBadges) && ImGui.BeginTabItem("Gameplay"))
+        if (!pages.Exists(p => p.Name == managementPage)) managementPage = pages[0].Name;
+
+        var font = ImGui.GetFontSize();
+        var narrow = ImGui.GetContentRegionAvail().X < 41 * font;
+        if (narrow) ImGui.SetNextItemWidth(-1);
+        var visible = narrow ? ImGui.BeginCombo("##ManagementPage", managementPage) :
+            ImGui.BeginChild("ManagementNavigation", new(12 * font, 0), true);
+        if (visible)
         {
-            if (Owner)
+            string? last = null;
+            foreach (var page in pages)
             {
-                if (ImGui.CollapsingHeader("Global Moodles"))
+                if (last != page.Group)
                 {
-                    DrawOwnershipEffect();
+                    if (last != null) ImGui.Spacing();
+                    DrawSectionHeading(page.Group.ToUpperInvariant());
+                    last = page.Group;
                 }
-                if (ImGui.CollapsingHeader("Death and revival")) DrawDeathSettings();
-                if (ImGui.CollapsingHeader("Character settings")) DrawStatPointSettings();
-                if (ImGui.CollapsingHeader("Writing allowance")) DrawWritingAllowance();
+                if (ImGui.Selectable(page.Name, managementPage == page.Name))
+                    managementPage = page.Name;
             }
-            if (canManageBadges && ImGui.CollapsingHeader("Badges", Owner ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen))
-                DrawBadgeSettings();
-            ImGui.EndTabItem();
         }
-        if (Owner && ImGui.BeginTabItem("Adventuring"))
+        if (narrow) { if (visible) ImGui.EndCombo(); }
+        else { ImGui.EndChild(); ImGui.SameLine(); }
+
+        var selectedPage = pages.First(p => p.Name == managementPage);
+        if (ImGui.BeginChild("ManagementContent", new(0, 0)))
         {
-            DrawHuntingManagement();
-            ImGui.EndTabItem();
+            ImGui.TextDisabled(selectedPage.Group);
+            DrawSectionHeading(selectedPage.Name);
+            if (ImGui.BeginChild("ManagementPage###Management_" + managementPage, new(0, 0)))
+                selectedPage.Draw();
+            ImGui.EndChild();
         }
-        if (Owner && ImGui.BeginTabItem("Session"))
+        ImGui.EndChild();
+    }
+
+    private void DrawManagementCurrency()
+    {
+        LoadHomeDrafts();
+        BeginContentCard("EconomyCurrency", "Currency");
+        DrawCurrencyNameEditor();
+        if (Owner) DrawCurrencyIconEditor();
+        EndContentCard();
+        if (Owner) DrawShop(management: true);
+    }
+
+    private void DrawManagementWriting()
+    {
+        LoadHomeDrafts();
+        BeginContentCard("WritingSettings", "Writing");
+        DrawWritingAllowance();
+        EndContentCard();
+        DrawSectionHeading("Billing");
+        DrawBillingPolicy();
+    }
+
+    private void DrawManagementTesting()
+    {
+        if (ImGui.BeginTabBar("TestingPages"))
         {
-            if (ImGui.BeginTabBar("SessionLibrary"))
+            if (ImGui.BeginTabItem("Death modes")) { DrawHellTest(); ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Tools"))
             {
-                if (ImGui.BeginTabItem("Enemies")) { DrawEnemyLibrary(); ImGui.EndTabItem(); }
-                if (ImGui.BeginTabItem("Terrain")) { DrawTerrainLibrary(); ImGui.EndTabItem(); }
-                ImGui.EndTabBar();
+                if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
+                DrawHeightTest();
+                ImGui.EndTabItem();
             }
-            ImGui.EndTabItem();
+            if (ImGui.BeginTabItem("Rankings configuration")) { DrawRankingsDemo(true); ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Rankings player view")) { DrawRankingsDemo(false); ImGui.EndTabItem(); }
+            ImGui.EndTabBar();
         }
-        if (Owner && ImGui.BeginTabItem("Classes"))
-        {
-            DrawClassPolicy();
-            ImGui.EndTabItem();
-        }
-        if (Owner && ImGui.BeginTabItem("Status Effects"))
-        {
-            DrawStatusEffects();
-            ImGui.EndTabItem();
-        }
-        if (Owner && ImGui.BeginTabItem("Skills & Spells"))
-        {
-            DrawSkillLibrary();
-            ImGui.EndTabItem();
-        }
-        if (CanGeneralModerate && ImGui.BeginTabItem("Economy"))
-        {
-            LoadHomeDrafts();
-            BeginContentCard("EconomyCurrency", "Currency");
-            DrawCurrencyNameEditor();
-            if (Owner) DrawCurrencyIconEditor();
-            EndContentCard();
-            if (Owner)
-            {
-                ImGui.Spacing();
-                DrawSectionHeading("Billing");
-                DrawBillingPolicy();
-                ImGui.Spacing();
-                DrawSectionHeading("Discord rewards");
-                DrawDiscordPolicy();
-            }
-            ImGui.EndTabItem();
-        }
-        if (IsSeasonAdministrator && ImGui.BeginTabItem("Testing"))
-        {
-            if (ImGui.BeginTabBar("TestingPages"))
-            {
-                if (ImGui.BeginTabItem("Death modes")) { DrawHellTest(); ImGui.EndTabItem(); }
-                if (ImGui.BeginTabItem("Tools"))
-                {
-                    if (ImGui.Button("Test onboarding")) StartOnboardingPreview();
-                    DrawHeightTest();
-                    ImGui.EndTabItem();
-                }
-                if (ImGui.BeginTabItem("Rankings configuration")) { DrawRankingsDemo(true); ImGui.EndTabItem(); }
-                if (ImGui.BeginTabItem("Rankings player view")) { DrawRankingsDemo(false); ImGui.EndTabItem(); }
-                ImGui.EndTabBar();
-            }
-            ImGui.EndTabItem();
-        }
-        ImGui.EndTabBar();
     }
 
     private void DrawSeasonAdministration()
     {
-        var profile = community != null && CanGeneralModerate;
-        var announcements = community != null && CanAnnounce;
-        if (profile && announcements && ImGui.GetContentRegionAvail().X >= 40 * ImGui.GetFontSize())
-        {
-            if (ImGui.BeginTable("SeasonAdministration", 2, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV))
-            {
-                ImGui.TableNextColumn();
-                DrawSeasonAdministrationProfile();
-                ImGui.TableNextColumn();
-                DrawAnnouncements();
-                ImGui.EndTable();
-            }
-        }
-        else
-        {
-            if (profile) DrawSeasonAdministrationProfile();
-            if (announcements) DrawAnnouncements();
-        }
+        if (community != null && CanGeneralModerate) DrawSeasonAdministrationProfile();
         if (!CanCreateSeasons && !CanSelectSeason) return;
         ImGui.Spacing();
         DrawSectionHeading("Season list");

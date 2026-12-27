@@ -34,7 +34,7 @@ public sealed partial class SeasonsPanel
         LoadShopDraft(null);
     }
 
-    private void DrawShop()
+    private void DrawShop(bool management = false)
     {
         var now = DateTimeOffset.UtcNow;
         if (shopRefresh.TryCollect(now, dataGeneration, out var loaded)) shopProducts = loaded.Products;
@@ -46,6 +46,15 @@ public sealed partial class SeasonsPanel
         }
         DrawRefreshState(shopRefresh, "Shop");
         if (shopReceipt.Length > 0) Wrapped(shopReceipt);
+        if (management)
+        {
+            if (Owner)
+            {
+                DrawSectionHeading("Shop products");
+                DrawShopManagement(now);
+            }
+            return;
+        }
         if (!ImGui.BeginTabBar("SeasonShopTabs")) return;
         if (ImGui.BeginTabItem("Products"))
         {
@@ -61,9 +70,7 @@ public sealed partial class SeasonsPanel
         }
         if (Owner && ImGui.BeginTabItem("Manage products"))
         {
-            RefreshResetPotion(now);
-            DrawResetPotionSettings();
-            DrawShopEditor();
+            DrawShopManagement(now);
             ImGui.EndTabItem();
         }
         ImGui.EndTabBar();
@@ -249,6 +256,13 @@ public sealed partial class SeasonsPanel
         shopLimitedBuyer = product?.BuyerLimit != null;
         shopListed = product?.Listed ?? true;
         shopBuyer = product?.Buyer switch { "group" => 1, "either" => 2, _ => 0 };
+    }
+
+    private void DrawShopManagement(DateTimeOffset now)
+    {
+        RefreshResetPotion(now);
+        DrawResetPotionSettings();
+        DrawShopEditor();
     }
 
     private void DrawShopEditor()

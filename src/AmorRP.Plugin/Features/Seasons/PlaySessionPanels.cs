@@ -16,8 +16,6 @@ public sealed partial class SeasonsPanel
     private SessionTarget? sessionTarget;
     private readonly SideDrawer sessionDrawer = new();
     private PanelSlide boardSettingsSlide;
-    private int enemyStatsVersion;
-    private PlaySessionEnemyStats? enemyStats, savedEnemyStats;
     private PlaySessionDice enemyHitDice = new(1, 20, 0), enemyDamageDice = new(1, 6, 0);
 
     private void ResetSessionPanels()
@@ -36,7 +34,7 @@ public sealed partial class SeasonsPanel
         sessionTarget = null;
         boardSettingsSlide = default;
         boardMode = 0; stroke.Clear(); undoStroke = null;
-        enemyStats = savedEnemyStats = null;
+        enemySlide = default;
     }
 
     private void PrepareSessionPanels(PlaySessionView room)
@@ -47,24 +45,6 @@ public sealed partial class SeasonsPanel
             sessionPanelRoom = room.Id;
         }
         if (sessionTarget is { } target && SessionTargetName(room, target) == null) sessionTarget = null;
-    }
-
-    private void DrawSessionEnemyWindow(PlaySessionView room, bool host)
-    {
-        if (sessionDrawer.Open) controlledEnemyId = null;
-        if (!host || controlledEnemyId == null) return;
-        var enemy = (room.Figurines ?? []).FirstOrDefault(figure => figure.Id == controlledEnemyId && figure.Enemy != null);
-        if (enemy == null) { controlledEnemyId = null; return; }
-        var viewport = ImGui.GetMainViewport();
-        var mainPosition = ImGui.GetWindowPos();
-        var mainSize = ImGui.GetWindowSize();
-        var width = Math.Min(ImGui.GetFontSize() * 19, viewport.WorkSize.X * .65f);
-        var height = Math.Min(mainSize.Y, ImGui.GetFrameHeightWithSpacing() * 22);
-        var right = mainPosition.X + mainSize.X;
-        var outside = right + width <= viewport.WorkPos.X + viewport.WorkSize.X;
-        var position = new Vector2(outside ? right : right - width, mainPosition.Y + ImGui.GetFrameHeight());
-        SideDrawer.DrawFloating("PlaySessionEnemyWindow", position, new(width, height), width, true,
-            () => DrawEnemyControls(room, enemy));
     }
 
     private static SessionTarget FigurineTarget(PlaySessionFigurine figure) =>
@@ -81,7 +61,7 @@ public sealed partial class SeasonsPanel
             sessionTarget = selected ? null : target;
     }
 
-    private void DrawSessionEnemies(PlaySessionView room, bool host)
+    private void DrawSessionEnemies(PlaySessionView room)
     {
         DrawSectionHeading("Enemies");
         var enemies = (room.Figurines ?? []).Where(figure => figure.Enemy != null).OrderBy(figure => figure.Label).ToArray();
@@ -96,11 +76,6 @@ public sealed partial class SeasonsPanel
                 pools.Sum(pool => pool.ArmorPoints!.Value), pools.Sum(pool => pool.Definition.Amount));
             DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement, Protection: protection), stats.ArmorClass);
             DrawSessionTargetButton(new(null, figure.Id));
-            if (host)
-            {
-                UiPanels.ContinueLine(ImGui.CalcTextSize("Control").X + ImGui.GetStyle().FramePadding.X * 2);
-                if (ImGui.Button("Control")) OpenEnemyControls(figure);
-            }
             EndContentCard(SessionEnemyOutline);
             ImGui.PopID();
         }
@@ -109,8 +84,7 @@ public sealed partial class SeasonsPanel
     private void OpenEnemyControls(PlaySessionFigurine figure)
     {
         controlledEnemyId = figure.Id;
-        sessionDrawer.Open = false;
-        LoadEnemyStats(figure);
+        enemySlide.Open = false;
         enemyHitDice = figure.Design?.Hit ?? new(1, 20, 0);
         enemyDamageDice = figure.Design?.Damage ?? new(1, 6, 0);
         bossPattern = figure.Design?.Pattern;
@@ -119,24 +93,20 @@ public sealed partial class SeasonsPanel
         areaSkill = null;
     }
 
-    private void LoadEnemyStats(PlaySessionFigurine figure)
-    {
-        enemyStats = savedEnemyStats = figure.Enemy;
-        enemyStatsVersion = figure.Version;
-    }
-
     private void DrawEnemyControls(PlaySessionView room, PlaySessionFigurine figure)
     {
         ImGui.PushID(figure.Id.ToString());
         var name = figure.Enemy!.Name;
-        if (UiPanels.HeadingButton(name, "Close", "Close")) controlledEnemyId = null;
+        DrawSectionHeading($"{figure.Label} · {name}");
+        var stats = figure.Enemy!;
+        DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement), stats.ArmorClass);
+        DrawSectionHeading("Enemy actions · " + (room.Encounter!.Acted ? "0 actions" : "1 action"));
         var target = sessionTarget;
         var targetName = target is { } selected ? SessionTargetName(room, selected) : null;
         Wrapped(targetName == null ? "Select a target on the board or in the roster." : $"Target: {targetName}");
-        enemyHitDice = DrawEnemyDice("To hit", enemyHitDice);
-        enemyDamageDice = DrawEnemyDice("Damage on hit", enemyDamageDice);
+        static string Dice(PlaySessionDice d) => $"{d.Count}d{d.Sides}{d.Bonus:+0;-0;''}";
+        Wrapped($"Hit {Dice(enemyHitDice)} · Damage {Dice(enemyDamageDice)}");
         var blocked = room.Encounter is { } battle && (battle.Acted || battle.Current.Pawn != figure.Id);
-        bossPattern = PaintPattern(bossPattern);
         if (bossPattern != null)
         {
             Wrapped("Choose an anchor on the board. Red cells affect players.");
@@ -162,29 +132,6 @@ public sealed partial class SeasonsPanel
                     $"Roll {name}’s attack");
             ImGui.EndDisabled();
         }
-        ImGui.Separator();
-        DrawSectionHeading("Enemy stats");
-        if (enemyStats == null || enemyStatsVersion != figure.Version && enemyStats == savedEnemyStats) LoadEnemyStats(figure);
-        var draft = enemyStats!;
-        var (enemyName, hp, maxHp, movement, ac) = draft;
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##EnemyName", "Enemy name", ref enemyName, PlaySessionEdit.MaximumEnemyName * 4 + 1);
-        ImGui.InputInt("HP", ref hp);
-        ImGui.InputInt("Maximum HP", ref maxHp);
-        ImGui.InputInt("Movement", ref movement);
-        ImGui.InputInt("AC", ref ac);
-        enemyStats = new(enemyName, hp, maxHp, movement, ac);
-        if (enemyStatsVersion != figure.Version && ImGui.Button("Reload stats")) LoadEnemyStats(figure);
-        ImGui.BeginDisabled(!CanEditBoard || enemyStatsVersion != figure.Version || enemyStats == savedEnemyStats
-            || PlainText.Error(enemyName, PlaySessionEdit.MaximumEnemyName) != null || hp < 0 || hp > maxHp
-            || maxHp is < 1 or > PlaySessionEdit.MaximumEnemyHitPoints || movement is < 0 or > PlaySessionEdit.MaximumEnemyMovement
-            || ac is < 0 or > PlaySessionEdit.MaximumEnemyArmorClass);
-        if (ActionButton("Save enemy stats"))
-        {
-            ChangePlaySession(new("enemy_stats", room.Id, Figurine: new(Id: figure.Id, Version: enemyStatsVersion, Stats: enemyStats)), "Save enemy stats");
-            savedEnemyStats = enemyStats;
-        }
-        ImGui.EndDisabled();
         ImGui.PopID();
     }
 

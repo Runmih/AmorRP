@@ -13,12 +13,13 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<ClassSelection> classRefresh = new(TimeSpan.FromSeconds(20));
-    private readonly HashSet<Guid> classChoices = [];
+    private readonly List<Guid> correctionPicks = [];
+    private Guid? pendingClass;
     private ClassSelection? classState;
     private ClassPolicy? classDraft;
     private Guid? editingClass;
     private string classSearch = "";
-    private bool chosenClassesOnly, choosingClasses;
+    private bool choosingClasses;
     private Guid? viewedClass;
     private readonly FolderList classBrowserFolders = new("classBrowser", "Classes");
 
@@ -29,9 +30,10 @@ public sealed partial class SeasonsPanel
         classState = null;
         classDraft = null;
         editingClass = null;
-        expandedClass = null; choosingClasses = false; viewedClass = null; classBrowserFolders.Refresh.Reset(); classBrowserFolders.Clear();
-        classChoices.Clear();
-        classSearch = ""; chosenClassesOnly = false;
+        expandedClass = null;
+        classBrowserFolders.Refresh.Reset();
+        classBrowserFolders.Clear();
+        CloseClassPicker();
     }
 
     private static string ClassGrantName(string grant) => grant switch
@@ -57,11 +59,7 @@ public sealed partial class SeasonsPanel
             }
             if (classState?.PolicyVersion != result.PolicyVersion || classState.SelectionVersion != result.SelectionVersion)
             {
-                if (classState != null && classState.SelectionVersion != result.SelectionVersion)
-                    choosingClasses = false;
-                classChoices.Clear();
-                classChoices.UnionWith(result.Selected.Where(id => result.Policy.Classes.Any(c => c.Id == id)));
-                classSearch = ""; chosenClassesOnly = false;
+                CloseClassPicker();
             }
             classState = result;
         }
@@ -80,16 +78,54 @@ public sealed partial class SeasonsPanel
             return;
         }
 
-        var selected = state.Policy.Classes.Where(c => state.Selected.Contains(c.Id)).ToArray();
+        var available = SelectableClasses(state);
+        var selected = CurrentClasses(state, available);
         DrawSelectedClassCards(selected);
-        var canAdd = selected.Length < state.Policy.Slots && selected.Length < SelectableClasses(state).Length;
-        if (SeasonGameplayUnavailable || !(state.FreeCorrection || canAdd))
+        if (SeasonGameplayUnavailable) return;
+
+        var slots = state.Policy.Slots;
+        if (state.FreeCorrection && selected.Length >= slots)
         {
-            if (selected.Length == 0) ImGui.TextDisabled("No class selected.");
+            Wrapped("Class availability changed. Review the classes to keep.");
+            if (ImGui.Button("Review class slots")) OpenClassPicker();
             return;
         }
-        if (ImGui.Button(state.FreeCorrection ? "Correct class selection" : "Choose classes"))
-            choosingClasses = true;
+        for (var i = selected.Length; i < slots; i++)
+        {
+            ImGui.PushID(i);
+            var next = i == selected.Length;
+            var canFill = next && available.Length > selected.Length;
+            if (UiPanels.HeadingButton($"Slot {i + 1} · Empty", "Choose class", "FillSlot", !canFill))
+                OpenClassPicker();
+            ImGui.PopID();
+        }
+        if (selected.Length < slots && available.Length == selected.Length)
+            ImGui.TextDisabled("No more classes available.");
+        if (state.FreeCorrection && available.Length == selected.Length && ActionButton("Remove unavailable classes"))
+            SaveClassSlots(state, selected.Select(c => c.Id).ToArray());
+    }
+
+    private static SeasonClass[] CurrentClasses(ClassSelection state, SeasonClass[] available) =>
+        state.Selected.Join(available, id => id, entry => entry.Id, (_, entry) => entry).ToArray();
+
+    private void OpenClassPicker()
+    {
+        CloseClassPicker();
+        choosingClasses = true;
+        ImGui.SetScrollY(0);
+    }
+
+    private void CloseClassPicker()
+    {
+        choosingClasses = false;
+        correctionPicks.Clear();
+        ResetClassPreview();
+    }
+
+    private void ResetClassPreview()
+    {
+        classSearch = "";
+        pendingClass = viewedClass = classBrowserFolders.SelectedEntry = null;
     }
 
     private Guid? expandedClass;
@@ -130,8 +166,9 @@ public sealed partial class SeasonsPanel
 
     private void DrawSelectedClassCards(SeasonClass[] selected)
     {
-        foreach (var entry in selected)
+        for (var slot = 0; slot < selected.Length; slot++)
         {
+            var entry = selected[slot];
             ImGui.PushID(entry.Id.ToString());
             if (ImGui.BeginTable("ClassRow", 3))
             {
@@ -145,7 +182,7 @@ public sealed partial class SeasonsPanel
                 ImGui.TableNextColumn();
                 ImGui.BeginGroup();
                 ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-                Wrapped(entry.Name);
+                Wrapped($"Slot {slot + 1} · {entry.Name}");
                 ImGui.PopStyleColor();
                 if (entry.Grants.Length > 0) Wrapped(string.Join(" · ", entry.Grants.Select(ClassGrantName)));
                 ImGui.EndGroup();
@@ -165,9 +202,9 @@ public sealed partial class SeasonsPanel
         }
     }
 
-    private void DrawClassCard(SeasonClass entry, int? selectionLimit = null)
+    private void DrawClassCard(SeasonClass entry, bool preview = false)
     {
-        BeginContentCard(selectionLimit.HasValue ? "ClassDetails" : "Details", null);
+        BeginContentCard(preview ? "ClassDetails" : "Details", null);
         ImGui.PushID(entry.Id.ToString());
         var font = ImGui.GetFontSize();
         var width = ImGui.GetContentRegionAvail().X - font;
@@ -212,11 +249,7 @@ public sealed partial class SeasonsPanel
         if (entry.Grants.Length > 0)
         {
             DrawSectionHeading("Professions");
-            foreach (var grant in entry.Grants)
-            {
-                var amount = ClassPoints(entry, grant);
-                ClassFact(ClassGrantName(grant), amount > 0 ? $"{amount} points per week" : "");
-            }
+            foreach (var grant in entry.Grants) Wrapped(ClassResource(entry, grant));
         }
         DrawSectionHeading("Loadout");
         UiIcons.Draw(FontAwesomeIcon.Flask);
@@ -233,35 +266,12 @@ public sealed partial class SeasonsPanel
             DrawSectionHeading("Skills & Spells");
             foreach (var ability in skills) DrawClassAbility(ability);
         }
-        if (selectionLimit is { } limit)
-        {
-            ImGui.Separator();
-            var chosen = classChoices.Contains(entry.Id);
-            var label = chosen ? "Deselect class" : "Select class";
-            var size = ImGui.CalcTextSize(label).X + font * 2;
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - size - font));
-            ImGui.BeginDisabled(!chosen && classChoices.Count >= limit);
-            if (UiPanels.TintedButton(label, new(size, ImGui.GetFrameHeight() * 1.2f), new(.35f, .28f, .16f, 1)))
-            {
-                if (chosen) classChoices.Remove(entry.Id);
-                else classChoices.Add(entry.Id);
-            }
-            ImGui.EndDisabled();
-        }
         ImGui.PopID();
         EndContentCard();
     }
 
-    private static void ClassFact(string label, string value)
-    {
-        var available = ImGui.GetContentRegionAvail().X;
-        var end = ImGui.GetCursorPosX() + available - ImGui.CalcTextSize(value).X;
-        Wrapped(label);
-        if (value.Length == 0) return;
-        if (ImGui.CalcTextSize(label).X + ImGui.CalcTextSize(value).X + ImGui.GetStyle().ItemSpacing.X < available)
-            ImGui.SameLine(end);
-        Wrapped(value);
-    }
+    // A window-relative SameLine offset overflows the portrait table's right column.
+    private static void ClassFact(string label, string value) => Wrapped($"{label} · {value}");
 
     private static void DrawClassAbility(CombatSkill ability)
     {
@@ -329,21 +339,35 @@ public sealed partial class SeasonsPanel
     private void DrawClassSelection(ClassSelection state)
     {
         if (community is not { } season) return;
-        ImGui.TextUnformatted($"{classChoices.Count} / {state.Policy.Slots} class slots selected");
-        if (state.FreeCorrection) Wrapped("The owner changed the class options. You can correct your selection for free.");
         var available = SelectableClasses(state);
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * .64f);
-        ImGui.InputTextWithHint("##ClassSearch", "Search classes, abilities, crafting or weapons", ref classSearch, 128);
-        ImGui.SameLine();
-        ImGui.Checkbox("Selected only", ref chosenClassesOnly);
+        var current = CurrentClasses(state, available);
+        var correcting = state.FreeCorrection && current.Length >= state.Policy.Slots;
+        var retained = correcting ? correctionPicks.ToArray() : current.Select(c => c.Id).ToArray();
+        var slot = retained.Length + 1;
+        if (slot > state.Policy.Slots || retained.Any(id => !available.Any(c => c.Id == id)))
+        {
+            CloseClassPicker();
+            return;
+        }
+        DrawSectionHeading($"Class slot {slot} of {state.Policy.Slots}");
+        if (correcting)
+            Wrapped("The class rules changed. Choose which existing classes to keep, one slot at a time.");
+        else Wrapped("Changing a confirmed class requires a Character Reset Potion.");
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.InputTextWithHint("##ClassSearch", "Search classes, abilities, crafting or weapons", ref classSearch, 128))
+            pendingClass = null;
         var query = classSearch.Trim();
-        var shown = available.Where(c => (!chosenClassesOnly || classChoices.Contains(c.Id)) &&
+        var shown = (correcting ? current : available).Where(c => !retained.Contains(c.Id) &&
             (query.Length == 0 || c.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              ClassDetails(c).Any(line => line.Text.Contains(query, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        Wrapped("Selected: " + (classChoices.Count == 0 ? "None" : string.Join(", ", available.Where(c => classChoices.Contains(c.Id)).Select(c => c.Name))));
-        if (ImGui.BeginChild("AvailableClasses", new(0, Math.Max(ImGui.GetFrameHeight() * 6,
-                ImGui.GetContentRegionAvail().Y - ImGui.GetFrameHeightWithSpacing() * 3))))
+        if (!shown.Any(c => c.Id == viewedClass))
+        {
+            pendingClass = null;
+            viewedClass = classBrowserFolders.SelectedEntry = shown.FirstOrDefault()?.Id;
+        }
+        var footer = ImGui.GetFrameHeightWithSpacing() * 1.5f;
+        if (ImGui.BeginChild("AvailableClasses", new(0, Math.Max(ImGui.GetFrameHeight() * 4, ImGui.GetContentRegionAvail().Y - footer))))
         {
             if (shown.Length == 0) ImGui.TextDisabled("No matching classes.");
             var folders = classBrowserFolders;
@@ -352,37 +376,66 @@ public sealed partial class SeasonsPanel
             if (origin is { } uri && session is { } actor)
                 folders.Refresh.Start(now, dataGeneration, requests.Token, ct =>
                     client.GetAsync<EditorFolders>(uri, $"api/v2/seasons/{season.Id}/editor-folders/classes", actor.AccessToken, ct));
-            if (!shown.Any(c => c.Id == viewedClass)) viewedClass = shown.FirstOrDefault()?.Id;
             if (ImGui.BeginChild("ClassTree", new(ImGui.GetContentRegionAvail().X * .34f, 0)) &&
                 ImGui.BeginTable("ClassList", 1, ListRows))
             {
                 DrawEditorFolderRows(folders, shown, c => c.Id, (c, branch) =>
                 {
-                    var name = (classChoices.Contains(c.Id) ? "[+] " : "") + c.Name.Replace("##", "# #");
+                    var name = c.Name.Replace("##", "# #");
                     if (SelectEditorTreeEntry(folders, branch, c.Id, name + "###" + c.Id, viewedClass == c.Id, false, false))
+                    {
+                        if (viewedClass != c.Id) pendingClass = null;
                         viewedClass = c.Id;
-                }, searching: query.Length > 0 || chosenClassesOnly);
+                    }
+                    folders.SelectedEntry = viewedClass;
+                }, searching: query.Length > 0);
                 ImGui.EndTable();
             }
             ImGui.EndChild();
             ImGui.SameLine();
             if (ImGui.BeginChild("ClassPreview", new(0, 0)) && shown.FirstOrDefault(c => c.Id == viewedClass) is { } entry)
             {
-                DrawClassCard(entry, state.Policy.Slots);
+                DrawClassCard(entry, preview: true);
             }
             ImGui.EndChild();
         }
         ImGui.EndChild();
-        classChoices.IntersectWith(available.Select(c => c.Id));
-        var existing = state.Selected.Where(id => available.Any(c => c.Id == id)).ToArray();
-        var preservesClasses = classChoices.Intersect(existing).Count() >= Math.Min(state.Policy.Slots, existing.Length);
-        if (!preservesClasses) Wrapped("Use a Character Reset Potion before replacing chosen classes.");
-        var canSave = preservesClasses && classChoices.Count <= state.Policy.Slots && !classChoices.SetEquals(state.Selected);
-        ImGui.BeginDisabled(!canSave);
-        if (ActionButton("Confirm class selection"))
-            Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/selection",
-                new ClassSelectionEdit(state.PolicyVersion, state.SelectionVersion, classChoices.Order().ToArray(), 0));
+        var candidate = shown.FirstOrDefault(c => c.Id == viewedClass);
+        var confirming = candidate != null && pendingClass == candidate.Id;
+        var width = Math.Max(1, (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2);
+        var height = ImGui.GetFrameHeight() * 1.2f;
+        if (ImGui.Button("Cancel", new(width, height)))
+        {
+            CloseClassPicker();
+            return;
+        }
+        ImGui.SameLine();
+        ImGui.BeginDisabled(candidate == null || WriteBlocked || SeasonReadOnly);
+        var label = confirming ? "Confirm" : "Select class";
+        var color = confirming ? new System.Numerics.Vector4(.17f, .43f, .29f, 1) : PluginTheme.SelectedButton;
+        if (UiPanels.TintedButton(label + "###PickClass", new(width, height), color) && candidate != null)
+        {
+            if (!confirming) pendingClass = candidate.Id;
+            else if (correcting && slot < state.Policy.Slots)
+            {
+                // A reduced slot limit must be corrected in a single server transaction.
+                correctionPicks.Add(candidate.Id);
+                ResetClassPreview();
+            }
+            else
+            {
+                pendingClass = null;
+                SaveClassSlots(state, [.. retained, candidate.Id]);
+            }
+        }
         ImGui.EndDisabled();
+    }
+
+    private void SaveClassSlots(ClassSelection state, Guid[] selected)
+    {
+        if (community is not { } season) return;
+        Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/selection",
+            new ClassSelectionEdit(state.PolicyVersion, state.SelectionVersion, selected, 0));
     }
 
     private static SeasonClass[] SelectableClasses(ClassSelection selection) =>

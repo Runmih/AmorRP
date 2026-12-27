@@ -77,9 +77,26 @@ public sealed partial class PlaySessionService
         ReadFigurines(room).FirstOrDefault(figure => figure.Id == id && figure.Enemy != null)
         ?? throw new ApiFault(404, "session_enemy_not_found", "That enemy is no longer on the board.");
 
-    internal static void UpdateEnemy(PlaySessionRow room, PlaySessionFigurine figure) =>
-        room.Figurines = JsonSerializer.Serialize(ReadFigurines(room).Select(existing => existing.Id == figure.Id
+    internal static void UpdateEnemy(PlaySessionRow room, PlaySessionFigurine figure)
+    {
+        var figures = ReadFigurines(room);
+        if (figure.Enemy is { HitPoints: 0 })
+        {
+            room.Figurines = JsonSerializer.Serialize(figures.Where(f => f.Id != figure.Id).ToArray());
+            if (Turns(room) is { } battle)
+            {
+                var remaining = battle.Order.Where(u => u.Pawn != figure.Id).ToArray();
+                var index = Array.FindIndex(remaining, u => u.Pawn == battle.Current.Pawn);
+                if (remaining.Length == 0) room.Encounter = null;
+                else if (index >= 0) Store(room, battle with { Order = remaining, Index = index });
+                else Store(room, battle with { Order = remaining, Index = battle.Index % remaining.Length,
+                    TurnId = Guid.NewGuid(), Acted = false, Moved = 0, Round = battle.Round + (battle.Index == remaining.Length ? 1 : 0) });
+            }
+            return;
+        }
+        room.Figurines = JsonSerializer.Serialize(figures.Select(existing => existing.Id == figure.Id
             ? figure with { Version = figure.Version + 1 } : existing).ToArray());
+    }
 
     private static void ChangeEnemy(PlaySessionRow room, PlaySessionFigurineEdit? change)
     {

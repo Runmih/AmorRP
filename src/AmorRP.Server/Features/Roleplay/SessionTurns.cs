@@ -59,9 +59,9 @@ public sealed partial class PlaySessionService
     }
 
     private Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct) =>
-        AdvanceTurn(db, room, battle, ct);
+        AdvanceTurn(db, room, battle, time.GetUtcNow(), ct);
 
-    internal static async Task AdvanceTurn(AmorDbContext db, PlaySessionRow room, SessionEncounter battle, CancellationToken ct)
+    internal static async Task AdvanceTurn(AmorDbContext db, PlaySessionRow room, SessionEncounter battle, DateTimeOffset now, CancellationToken ct)
     {
         var figures = ReadFigurines(room);
         var down = await db.CombatSheets.Where(s => s.CommunityId == room.SeasonId && s.DeadUntil != null)
@@ -69,7 +69,14 @@ public sealed partial class PlaySessionService
         var standing = figures.Where(f => f.OwnerId is { } id ? !down.Contains(id) : f.Enemy!.HitPoints > 0)
             .Select(f => f.Id).ToHashSet();
         if (standing.Count == 0) room.Encounter = null;
-        else Store(room, battle.Advance(standing, figures));
+        else
+        {
+            var next = battle.Advance(standing, figures);
+            Store(room, next);
+            if (next.Skipped.Length > 0)
+                await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), next.Skipped,
+                    "Skipped turn · Stunned", null, "", now), ct);
+        }
     }
 
     internal static void CheckTurn(SessionEncounter battle, Guid? turnId, Guid? player, Guid? pawn = null)

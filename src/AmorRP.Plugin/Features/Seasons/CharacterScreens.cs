@@ -88,13 +88,20 @@ public sealed partial class SeasonsPanel
         DrawCombatRating("AC", sheet?.ArmorClass.ToString() ?? "—", "Armor class", active.Where(effect => effect.Kind == "ac").ToArray());
         var attack = sheet?.Attack;
         DrawCombatRating("Accuracy", attack == null ? "—" : Signed(attack.Accuracy), attack == null ? null
-            : $"{attack.Weapon} · d20 {Signed(attack.Accuracy)} against the target’s AC.\n{attack.Ability} {Signed(attack.AbilityModifier)}, proficiency {Signed(attack.Proficiency)}, effects {Signed(attack.StatusModifier)}.",
+            : AttackHint(attack),
             active.Where(effect => effect.Kind == "attack").ToArray());
         DrawCombatRating("Damage", attack == null ? "—" : AttackDamageLabel(attack), attack == null ? null
             : $"{attack.Weapon} · Damage on a hit. Minimum 0.\nCritical hits double any damage dice.");
         DrawCombatRating("Movement", sheet == null ? "—" : sheet.Movement.ToString(), "Movement per turn. Class modifiers apply to the season's base value.");
         ImGui.EndTable();
     }
+
+    private static string AttackHint(CombatAttackProfile attack) =>
+        $"{attack.Weapon} · d20 {Signed(attack.Accuracy)} against the target’s AC.\n" +
+        RollBonuses(attack.Ability, attack.AbilityModifier, attack.Proficiency, attack.StatusModifier);
+
+    private static string RollBonuses(string ability, int modifier, int proficiency, int effects) =>
+        $"{ability} {Signed(modifier)}, proficiency {Signed(proficiency)}, effects {Signed(effects)}.";
 
     private static void DrawCombatRating(string label, string value, string? tooltip, ActiveCombatEffect[]? active = null)
     {

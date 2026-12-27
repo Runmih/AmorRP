@@ -117,20 +117,32 @@ public sealed partial class SeasonsPanel
         if (!ownership) ImGui.Checkbox("Debuff", ref debuff);
         draft = new(name, description, icon, duration, debuff);
 
-        var iconInRange = icon is >= 200000 and <= 299999;
-        ISharedImmediateTexture? texture = null;
-        var hasIcon = iconInRange && textures.TryGetFromGameIcon(new GameIconLookup((uint)icon), out texture);
-        if (hasIcon && texture != null && texture.TryGetWrap(out var wrap, out _))
+        var valid = DrawMoodlePreview(draft);
+        ImGui.PopID();
+        return valid;
+    }
+
+    private bool ValidMoodle(MoodleEffect effect, out ISharedImmediateTexture? texture)
+    {
+        var (name, description, icon, duration, _) = effect;
+        texture = null;
+        return PlainText.Error(name, 80) == null && PlainText.Error(description, 300, multiline: true, required: false) == null &&
+            !name.Contains('[') && !description.Contains('[') && duration is >= 15 and <= 86400 &&
+            icon is >= 200000 and <= 299999 && textures.TryGetFromGameIcon(new GameIconLookup((uint)icon), out texture);
+    }
+
+    private bool DrawMoodlePreview(MoodleEffect effect)
+    {
+        var (name, description, _, _, _) = effect;
+        var valid = ValidMoodle(effect, out var texture);
+        if (texture != null && texture.TryGetWrap(out var wrap, out _))
         {
             ImGui.Image(wrap.Handle, new(24, 32));
             ImGui.SameLine();
         }
-        ImGui.TextUnformatted(string.IsNullOrWhiteSpace(name) ? "Effect preview" : name);
+        Wrapped(string.IsNullOrWhiteSpace(name) ? "Effect preview" : name);
         if (description.Length > 0) Wrapped(description);
-        var valid = PlainText.Error(name, 80) == null && PlainText.Error(description, 300, multiline: true, required: false) == null &&
-            !name.Contains('[') && !description.Contains('[') && hasIcon && duration >= 15 && duration <= 86400;
-        if (!valid) ImGui.TextDisabled("Use plain text, a current status icon, and a duration from 15 to 86,400 seconds.");
-        ImGui.PopID();
+        if (!valid) Wrapped("Use plain text, a current status icon and a duration from 15 to 86,400 seconds.");
         return valid;
     }
 }

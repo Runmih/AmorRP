@@ -1,3 +1,6 @@
+using AmorRP.Server.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using AmorRP.Contracts.Combat;
@@ -10,6 +13,121 @@ namespace AmorRP.Server.IntegrationTests;
 
 public sealed partial class FoundationTests
 {
+    [Theory]
+    [InlineData("Bow", false)]
+    [InlineData("Dagger", true)]
+    public async Task Session_dex_weapon_uses_sheet_accuracy_in_hit_and_log(string weapon, bool asGuest)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        var id = (await Login(host, "61531")).Character.Id;
+        var season = await Create(host);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var path = root + "/play-session";
+        using var guest = factory.CreateClient();
+        var attacker = asGuest ? guest : host;
+        if (asGuest)
+        {
+            id = (await Login(guest, "61532")).Character.Id;
+            var member = await Member(host, season, id);
+            await Command<Member>(host, HttpMethod.Put, root + $"/members/{id}/capabilities",
+                new MemberCapabilities(["items.blacksmith.create"]), member.Etag);
+        }
+        Task<Guid> Edit(PlaySessionEdit edit) => Command<Guid>(host, HttpMethod.Post, path + "/commands", edit);
+        async Task<PlaySessionView> View(HttpClient client)
+        {
+            using var response = await client.PostAsync(path + "/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        var room = await Edit(new("start", Title: "Trials"));
+        if (asGuest)
+        {
+            await Edit(new("invite", room, id));
+            await Command<Guid>(guest, HttpMethod.Post, path + "/commands", new PlaySessionEdit("accept", room));
+        }
+        await Command<Guid>(attacker, HttpMethod.Post, path + "/commands",
+            new PlaySessionEdit("place_figurine", room, Figurine: new(Index: 0, Label: "P")));
+        await Edit(new("place_figurine", room, Figurine: new(Index: 1, Label: "A", Enemy: true)));
+        await Edit(new("begin_combat", room));
+        Assert.Equal(1, (await View(attacker)).Attack!.Accuracy);
+        var category = Assert.Single((await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
+            c => c.AllowedTypeIds.Contains("weapon"));
+        var gear = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions",
+            new DefinitionWrite("weapon", "Training " + weapon, category.Id, "", true, new(1, ""), Gear: new("melee", "DEX", 0, 2, 1, WeaponType: weapon)));
+        var made = await Command<ProductionResult>(attacker, HttpMethod.Post, root + "/inventory/potions", new PotionCreate(gear.Id, gear.Revision, 1));
+        await Command<CombatSheet>(attacker, HttpMethod.Put, root + "/combat/equipment", new CombatEquip(1, "weapon", made.Holding.Id));
+        var training = new SeasonClass(Guid.NewGuid(), "Training", "", [], WeaponProficiencies: [weapon]);
+        var classes = await Command<ClassSelection>(host, HttpMethod.Put, root + "/classes/policy", new ClassPolicyEdit(1, new(1, 0, [training])));
+        await Command<ClassSelection>(attacker, HttpMethod.Put, root + "/classes/selection", new ClassSelectionEdit(classes.PolicyVersion, 1, [training.Id], 0));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>();
+        var sheet = await db.CombatSheets.SingleAsync(x => x.CharacterId == id, ct);
+        sheet.PermanentScores = [0, 1, 0, 0, 0, 0];
+        await db.SaveChangesAsync(ct);
+        // Point buy stops at 15. One permanent point brings the final DEX to 16.
+        Assert.Equal(1, (await View(attacker)).Attack!.Accuracy);
+        var allocated = await Command<CombatSheet>(attacker, HttpMethod.Post, root + "/combat/stats",
+            new CombatAllocation(sheet.Version, [0, 7, 0, 0, 0, 0]));
+        Assert.Equal(16, allocated.Scores[1]);
+        var profile = (await attacker.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.Attack!;
+        Assert.Equal(5, profile.Accuracy);
+        var view = await View(attacker);
+        if (view.Encounter!.Current.Player != id)
+        {
+            await Edit(new("end_turn", room, TurnId: view.Encounter.TurnId));
+            view = await View(attacker);
+        }
+        Assert.Equal(profile, view.Attack);
+        var enemy = view.Figurines!.Single(pawn => pawn.Enemy != null);
+        var attack = new CombatAttack(Guid.Empty, SessionId: room, EnemyId: enemy.Id, TurnId: view.Encounter!.TurnId);
+        var hit = await Command<CombatHit>(attacker, HttpMethod.Post, root + "/combat/attacks", attack);
+        Assert.Equal("DEX", hit.Roll.Ability);
+        Assert.Equal(5, hit.Roll.Total - hit.Roll.Die);
+        var entry = Assert.Single((await View(host)).Rolls, r => r.Action.StartsWith("Training " + weapon, StringComparison.Ordinal));
+        Assert.Equal(hit.Roll, entry.Roll);
+        Assert.Contains($"Hit roll: {hit.Roll.Die} +5 = {hit.Roll.Total}", entry.Detail);
+    }
+
+    [Fact]
+    public async Task Session_defeat_frees_cell_and_late_placement_preserves_turn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var host = factory.CreateClient();
+        var id = (await Login(host, "61531")).Character.Id;
+        var season = await Create(host);
+        var path = $"/api/v2/seasons/{season.Id}/play-session";
+        Task<Guid> Edit(PlaySessionEdit edit) => Command<Guid>(host, HttpMethod.Post, path + "/commands", edit);
+        async Task<PlaySessionView> View()
+        {
+            using var response = await host.PostAsync(path + "/presence", null, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        var room = await Edit(new("start", Title: "Reinforcements"));
+        foreach (var index in new[] { 0, 1 })
+            await Edit(new("place_figurine", room, Figurine: new(Index: index, Enemy: true)));
+        await Edit(new("begin_combat", room));
+        var before = await View();
+        var turn = before.Encounter!;
+        var target = before.Figurines!.Single(f => f.Id != turn.Current.Pawn);
+        await Edit(new("enemy_attack", room, EnemyAttack: new(turn.Current.Pawn, new(1, 1, 40),
+            new(1, 1, 19), EnemyId: target.Id), TurnId: turn.TurnId));
+        var after = await View();
+        Assert.Equal(turn.Current.Pawn, Assert.Single(after.Figurines!).Id);
+        Assert.Equal(turn.Current, Assert.Single(after.Encounter!.Order));
+        await Edit(new("place_figurine", room, Figurine: new(Index: target.Index)));
+        var joined = (await View()).Encounter!;
+        Assert.Contains(joined.Order, unit => unit.Player == id);
+        Assert.Equal(turn.Current, joined.Current);
+        Assert.Equal(turn.TurnId, joined.TurnId);
+        Assert.True(joined.Acted);
+    }
+
     [Fact]
     public async Task Death_save_requires_current_session_turn_and_advances_once()
     {
@@ -47,8 +165,14 @@ public sealed partial class FoundationTests
         await Reject(url, new DeathSave(sheet.Version));
         var save = new DeathSave(sheet.Version, room, sheet.Death.TurnId);
         await Command<DeathResult>(host, HttpMethod.Post, url, save);
-        Assert.Null((await View()).Encounter!.Current.Player);
+        var enemy = (await View()).Encounter!;
+        Assert.Null(enemy.Current.Player);
         await Reject(url, save);
+        var pass = new PlaySessionEdit("end_turn", room, TurnId: enemy.TurnId);
+        await Edit(pass);
+        await Reject(path + "/commands", pass);
+        Assert.Single((await View()).Rolls, row => row.Roller == "A" && row.Action == "Skipped turn"
+            && row.Detail == $"Round {enemy.Round}" && row.Roll == null);
     }
 
     [Fact]
@@ -147,6 +271,9 @@ public sealed partial class FoundationTests
         Assert.Equal(turn.Round + 1, next.Round);
         Assert.Contains("A", next.Skipped);
         Assert.Contains("B", next.Skipped);
+        var log = (await View()).Rolls;
+        Assert.Contains(log, row => row.Action == "Skipped turn · Stunned" && row.Roller == next.Skipped);
+        Assert.DoesNotContain(log, row => row.Action == "Skipped turn" && row.Roller != "A" && row.Roller != "B");
         Assert.False(next.Acted);
         Assert.Equal(0, next.Moved);
         await Reject(path + "/commands", end);
@@ -162,9 +289,9 @@ public sealed partial class FoundationTests
         var extra = updated.Figurines!.Single(p => p.Index == 6);
         Assert.Equal("Wyrm", extra.Enemy!.Name);
         Assert.Equal(design.Pattern, extra.Design!.Pattern);
-        await Edit(new("enemy_stats", room, Figurine: new(Id: extra.Id, Version: extra.Version, Stats: new("Wolf", Movement: 9))));
+        await Reject(path + "/commands", new PlaySessionEdit("enemy_stats", room, Figurine: new(Id: extra.Id, Version: extra.Version, Stats: new("Wolf", Movement: 9))));
         updated = await View();
-        Assert.Equal(9, updated.Encounter!.Order.Single(u => u.Pawn == extra.Id).Movement);
+        Assert.Equal(extra.Enemy.Movement, updated.Encounter!.Order.Single(u => u.Pawn == extra.Id).Movement);
         await Edit(new("remove_figurine", room, Figurine: new(Id: extra.Id, Version: updated.Figurines!.Single(p => p.Id == extra.Id).Version)));
         Assert.Equal(3, (await View()).Encounter!.Order.Length);
         await Edit(new("end_combat", room, TurnId: next.TurnId));

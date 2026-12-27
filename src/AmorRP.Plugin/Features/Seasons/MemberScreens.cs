@@ -42,7 +42,7 @@ public sealed partial class SeasonsPanel
         memberHoldings = []; memberInventoryFor = memberInventoryRequestedFor = memberHoldingSelection = null; memberHoldingCursor = null;
         ClearMemberBalance();
     }
-    private void DrawMembers(MemberView view = MemberView.Directory)
+    private void DrawMembers(MemberView view = MemberView.Directory, bool rewardsOnly = false)
     {
         var globalRoster = community == null && view == MemberView.Management && IsSeasonAdministrator;
         if (community == null && !globalRoster) { DrawNoSeason(); return; }
@@ -88,7 +88,16 @@ public sealed partial class SeasonsPanel
         var listed = directory.FirstOrDefault(x => x.Id == memberSelection);
         if (view == MemberView.Directory && (target?.Status != "active" || listed == null || listed.State == "inactive"
             || availableOnly && listed.State != "available")) target = null;
-        if (target == null)
+        if (rewardsOnly)
+        {
+            if (target?.Status == "active" && CanGiveItemRewards)
+            {
+                ImGui.TextUnformatted(target.Character.DisplayName);
+                DrawItemReward(target);
+            }
+            else Wrapped("Select an active member to send an item.");
+        }
+        else if (target == null)
         {
             if (globalRoster && globalRosterSelection is { } character)
             {

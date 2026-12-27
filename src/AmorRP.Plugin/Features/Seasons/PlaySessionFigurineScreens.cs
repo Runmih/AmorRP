@@ -4,7 +4,6 @@ using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
@@ -55,25 +54,16 @@ public sealed partial class SeasonsPanel
 
     private bool CanEditBoard => !WriteBlocked && !SeasonGameplayUnavailable && !Busy;
 
-    private void DrawBoardTools(PlaySessionView room, bool host)
+    private void DrawPawnPlacement(PlaySessionView room)
     {
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(InventoryGold, "Pawns");
-        UiPanels.ContinueLine(RowActionWidth);
-        ImGui.BeginDisabled(room.Encounter != null || !CanEditBoard || (room.Figurines ?? []).Any(item => item.OwnerId == session?.Character.Id));
-        RowAction(FontAwesomeIcon.User, "PlayerPawn", active: true, tooltip: "Drag your pawn onto the board");
-        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.PlayerPawn), "Your pawn");
-        ImGui.EndDisabled();
-        if (!host) return;
-
-        UiPanels.ContinueLine(RowActionWidth);
-        var designId = DrawSpawnPicker();
-        ImGui.SameLine();
+        DrawSectionHeading("Place your pawn");
         ImGui.BeginDisabled(!CanEditBoard);
-        RowAction(FontAwesomeIcon.Skull, "EnemyPawn", active: true, tooltip: "Drag an enemy pawn onto the board");
-        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn, designId ?? Guid.Empty), "Enemy pawn");
-
+        var used = (room.Figurines ?? []).Where(f => f.OwnerId != null).Select(f => f.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var label = Enumerable.Range(1, used.Count + 1).Select(i => $"P{i}").First(id => !used.Contains(id));
+        UiPanels.TintedButton($"{label} · Your pawn###PlayerPawn", new Vector2(-1, 0), SessionPlayerOutline);
+        SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.PlayerPawn), label);
         ImGui.EndDisabled();
+        Wrapped("Drag your pawn onto an empty square to unlock your actions.");
     }
 
     private static void SetBoardPayload(BoardDrag data) =>
@@ -134,11 +124,6 @@ public sealed partial class SeasonsPanel
         if (figure is not { } item || !CanControlFigurine(item, host)) return;
 
         ImGui.TextUnformatted(item.OwnerId == null ? "Enemy pawn" : "Player pawn");
-        if (host && item.Enemy != null && ImGui.Button("Control enemy"))
-        {
-            OpenEnemyControls(item);
-            ImGui.CloseCurrentPopup();
-        }
         ImGui.InputTextWithHint("##FigurineLabel", "Short label (optional)", ref figurineLabel, 21);
         ImGui.BeginDisabled(item.Label == figurineLabel.Trim()
             || PlainText.Error(figurineLabel.Trim(), PlaySessionEdit.MaximumFigurineLabel, required: false) != null);

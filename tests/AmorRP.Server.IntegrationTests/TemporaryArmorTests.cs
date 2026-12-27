@@ -145,6 +145,10 @@ public sealed partial class FoundationTests
         var after = (await player.GetFromJsonAsync<CombatSheet>(path + "/combat", ct))!;
         Assert.Equal(12, after.HitPoints);
         Assert.Equal(3, after.Protection!.SpellPoints);
+        using var presence = await host.PostAsync(path + "/play-session/presence", null, ct);
+        presence.EnsureSuccessStatusCode();
+        var board = (await presence.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        Assert.DoesNotContain(board.Figurines!, f => f.Id == room.EnemyId);
     }
 
     private Task<StatusEffect> SaveEffect(HttpClient client, string path, StatusEffect effect) =>

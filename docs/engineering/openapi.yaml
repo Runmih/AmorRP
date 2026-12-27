@@ -13929,6 +13929,10 @@ components:
         weaknessMinutes: {type: integer, minimum: 1, maximum: 525600}
         deathMinutes: {type: integer, minimum: 1, maximum: 525600}
         deadEffect: {$ref: '#/components/schemas/MoodleEffect'}
+        weaknessEffect: {$ref: '#/components/schemas/MoodleEffect'}
+        showDowned: {type: boolean, default: true}
+        showWeakness: {type: boolean, default: true}
+        showDead: {type: boolean, default: true}
     DeathState:
       type: object
       properties:

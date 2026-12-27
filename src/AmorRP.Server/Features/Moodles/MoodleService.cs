@@ -86,6 +86,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
                 active.Add(new(id, ownershipEffect, null));
             else remove.Add(id);
         }
+        var rules = season == null ? null : Combat.CombatService.DeathRules(season);
         var downedEffect = DownedEffect(season?.DownedEffectJson);
         var combatStates = await db.CombatSheets.AsNoTracking().Where(x => x.CharacterId == actor)
             .Select(x => new { x.CommunityId, x.HitPoints, x.DeadUntil, x.WeakUntil, x.Weakness }).ToArrayAsync(ct);
@@ -94,13 +95,13 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
             var id = EffectId(state.CommunityId, actor, "combat", "downed");
             var dead = EffectId(state.CommunityId, actor, "combat", "dead");
             var weak = EffectId(state.CommunityId, actor, "combat", "weakness");
-            if (state.CommunityId == season?.Id && state.DeadUntil.HasValue)
-                active.Add(new(dead, Combat.CombatService.DeathRules(season!).DeadMoodle(), state.DeadUntil));
+            if (rules?.ShowDead == true && state.CommunityId == season?.Id && state.DeadUntil.HasValue)
+                active.Add(new(dead, rules.DeadMoodle(), state.DeadUntil));
             else remove.Add(dead);
-            if (state.CommunityId == season?.Id && !state.DeadUntil.HasValue && state.WeakUntil > now)
-                active.Add(new(weak, new("Weakness", $"Death save DC +{state.Weakness}", 200001, 90, true), state.WeakUntil));
+            if (rules?.ShowWeakness == true && state.CommunityId == season?.Id && !state.DeadUntil.HasValue && state.WeakUntil > now)
+                active.Add(new(weak, rules.WeaknessMoodle(state.Weakness), state.WeakUntil));
             else remove.Add(weak);
-            if (state.CommunityId == season?.Id && state.HitPoints == 0 && !state.DeadUntil.HasValue)
+            if (rules?.ShowDowned == true && state.CommunityId == season?.Id && state.HitPoints == 0 && !state.DeadUntil.HasValue)
                 active.Add(new(id, downedEffect, null));
             else remove.Add(id);
         }

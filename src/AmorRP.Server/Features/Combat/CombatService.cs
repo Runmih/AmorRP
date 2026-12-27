@@ -242,10 +242,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
                     rules.DeathMinutes is >= 1 and <= DeathPolicy.MaxMinutes && rules.WeaknessMinutes is >= 1 and <= DeathPolicy.MaxMinutes,
                     422, "death_settings", "Choose a positive DC, nonnegative increase and durations from one minute to one year.");
                 MoodleService.Encode(rules.DeadMoodle(), ownership: true);
+                MoodleService.Encode(rules.WeaknessMoodle(), ownership: true);
                 season.DeathPolicyJson = JsonSerializer.Serialize(rules);
             }
             season.CombatPolicyVersion++;
-            operation.Summary = "Updated combat rules and the Downed effect.";
+            operation.Summary = "Updated combat rules and death Moodles.";
             return Task.FromResult(ViewPolicy(season));
         }, ct);
 

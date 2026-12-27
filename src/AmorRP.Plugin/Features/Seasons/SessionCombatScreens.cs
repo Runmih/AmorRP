@@ -56,18 +56,7 @@ public sealed partial class SeasonsPanel
             return enemy.Name == figure.Label ? $"Enemy {figure.Label}" : $"Enemy {figure.Label} ({enemy.Name})";
         }
         var current = battle.Current;
-        var mine = current.Player == session?.Character.Id || current.Player == null && host;
-        ImGui.TextColored(InventoryGold, $"Round {battle.Round}   ·   {Label(current)}   ·   {(battle.Acted ? "Action used" : "1 action")}");
-        if (mine || host) ImGui.SameLine();
-        ImGui.BeginDisabled(!CanEditBoard);
-        if ((mine || host) && ImGui.Button(mine ? "End turn" : "Skip turn"))
-            ChangePlaySession(new("end_turn", room.Id, TurnId: battle.TurnId), "End turn");
-        if (host)
-        {
-            ImGui.SameLine();
-            if (ImGui.Button("End combat")) ChangePlaySession(new("end_combat", room.Id, TurnId: battle.TurnId), "End combat");
-        }
-        ImGui.EndDisabled();
+        ImGui.TextColored(InventoryGold, $"Round {battle.Round}");
         if (battle.Skipped.Length > 0) ImGui.TextDisabled("Skipped due to stun: " + battle.Skipped);
         if (queueTurn != battle.TurnId)
         {
@@ -89,15 +78,26 @@ public sealed partial class SeasonsPanel
                 ImGui.SameLine();
                 ImGui.SetCursorPosX(queueOffset);
             }
+            string Chip(SessionUnit unit) => $"{Label(unit)} · {unit.Initiative}" + (unit.Stun > 0 ? $" · stun {unit.Stun}" : "");
+            var style = ImGui.GetStyle();
+            var upcoming = battle.Order.Where(u => u.Pawn != current.Pawn)
+                .Sum(u => ImGui.CalcTextSize(Chip(u)).X + style.FramePadding.X * 2 + style.ItemSpacing.X);
+            var right = ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - upcoming + style.ItemSpacing.X;
             for (var i = 0; i < battle.Order.Length; i++)
             {
                 var unit = battle.Order[(battle.Index + i) % battle.Order.Length];
-                var text = $"{(i == 0 ? "Now · " : "")}{Label(unit)} · {unit.Initiative}" + (unit.Stun > 0 ? $" · stun {unit.Stun}" : "");
-                if (i > 0) ImGui.SameLine();
+                var text = (i == 0 ? "Now · " : "") + Chip(unit);
+                if (i > 0)
+                {
+                    ImGui.SameLine();
+                    if (i == 1) ImGui.SetCursorPosX(Math.Max(right, ImGui.GetCursorPosX() + ImGui.GetFontSize()));
+                    ImGui.PushStyleColor(ImGuiCol.Text, style.Colors[(int)ImGuiCol.TextDisabled]);
+                }
                 if (UiPanels.TintedButton(text + "###" + unit.Pawn, Vector2.Zero, i == 0 ? PluginTheme.SelectedButton :
-                    unit.Player.HasValue ? SessionPlayerOutline : SessionEnemyOutline) &&
+                    style.Colors[(int)ImGuiCol.FrameBg]) &&
                     room.Figurines?.FirstOrDefault(f => f.Id == unit.Pawn) is { } pawn)
                     sessionTarget = FigurineTarget(pawn);
+                if (i > 0) ImGui.PopStyleColor();
                 if (i == 0)
                 {
                     chipWidth = ImGui.GetItemRectSize().X + ImGui.GetStyle().ItemSpacing.X;
@@ -124,18 +124,10 @@ public sealed partial class SeasonsPanel
         bool CanReach(int range) => targetName != null && target?.Player != session?.Character.Id &&
             (range == 0 && battle == null || targetPawn != null && InRange(room, targetPawn.Index, range));
 
-        BeginContentCard("SessionActions", $"Actions   ·   {room.AbilityPoints} AP");
+        var count = battle == null ? "Free play" : battle.Current.Player != session?.Character.Id ? "Waiting" :
+            battle.Acted ? "0 actions" : "1 action";
+        BeginContentCard("SessionActions", $"Actions · {count}");
         Wrapped(targetName == null ? "Select a pawn or choose an area skill." : $"Target: {targetName}");
-        DrawSectionHeading("Ability checks");
-        ImGui.BeginDisabled(!canAct);
-        foreach (var ability in SkillAbilities)
-        {
-            UiPanels.ContinueLine(ImGui.CalcTextSize(ability).X + ImGui.GetStyle().FramePadding.X * 2);
-            if (ImGui.Button(ability + "###Check" + ability))
-                Mutate("POST", path + "/checks", new CombatCheck(ability, CombatDestination(), battle?.TurnId),
-                    activity: $"Roll {ability} check");
-        }
-        ImGui.EndDisabled();
         DrawSectionHeading("Attack");
         ImGui.BeginDisabled(!canAct || !CanReach(battle == null ? 0 : 1));
         var label = $"Attack · {(room.Attack?.Weapon ?? "Unarmed").Replace("##", "# #")}";
@@ -143,7 +135,8 @@ public sealed partial class SeasonsPanel
             Mutate("POST", path + "/attacks", new CombatAttack(target?.Player ?? Guid.Empty, CombatDestination(), room.Id, target?.Enemy, battle?.TurnId),
                 activity: $"Attack {targetName}");
         ImGui.EndDisabled();
-        if (battle != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Range 1");
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && room.Attack is { } profile)
+            UiTooltip.Show(AttackHint(profile) + (battle == null ? "" : "\nRange 1"));
         foreach (var group in (room.Skills ?? []).GroupBy(s => s.Kind))
         {
             DrawSectionHeading(group.Key == "spell" ? "Spells" : "Skills");
@@ -196,6 +189,16 @@ public sealed partial class SeasonsPanel
             }
             if (ImGui.Button("Cancel area")) areaSkill = null;
         }
+        DrawSectionHeading("Ability checks");
+        ImGui.BeginDisabled(!canAct);
+        foreach (var ability in SkillAbilities)
+        {
+            UiPanels.ContinueLine(ImGui.CalcTextSize(ability).X + ImGui.GetStyle().FramePadding.X * 2);
+            if (ImGui.Button(ability + "###Check" + ability))
+                Mutate("POST", path + "/checks", new CombatCheck(ability, CombatDestination(), battle?.TurnId),
+                    activity: $"Roll {ability} check");
+        }
+        ImGui.EndDisabled();
         EndContentCard();
     }
 }

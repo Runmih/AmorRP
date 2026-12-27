@@ -292,6 +292,10 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 
 At zero HP, submit the current sheet version and, during combat, the current session and turn IDs. Each save ends that turn. Outside combat, saves can be made immediately. Three successes or a natural 20 restore 1 HP. A natural 1 gives two failures. Three failures start the death timer. Healing from zero or surviving adds the configured increment to subsequent DCs and refreshes weakness. The DC has no gameplay cap.
 
+Death policy supports separate showDowned, showWeakness and showDead flags. Each defaults to true. The server appends the current DC penalty to weaknessEffect and uses the existing weakness expiry. Hiding a Moodle leaves its gameplay rules unchanged.
+
+During combat, players may place their own missing pawn and roll initiative without interrupting the active turn. Enemy placement requires an enabled library design. Combat locks enemy stats and the placed design’s attack. Defeated enemies leave the board and initiative order.
+
 Citadel revival and resurrection restore full HP and AP, clear weakness and retain inventory. Resurrection consumables require another character. Omit recipientId for self use. A failed target check consumes nothing.
 
 ### RP availability

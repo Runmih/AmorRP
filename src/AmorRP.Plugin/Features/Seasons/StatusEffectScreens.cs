@@ -53,6 +53,13 @@ public sealed partial class SeasonsPanel
         if (ImGui.Button("New status effect"))
             statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
         ImGui.EndDisabled();
+        const string deathLink = "Downed, Weakness & Dead Moodles";
+        AmorRP.Plugin.Services.Ui.UiPanels.ContinueLine(ImGui.CalcTextSize(deathLink).X + ImGui.GetStyle().FramePadding.X * 2);
+        if (ImGui.Button(deathLink))
+        {
+            deathMoodleIndex = 1;
+            managementPage = DeathManagementPage;
+        }
         if (BeginModeratorEditor("StatusEffectEditor"))
         {
             var folders = BeginEditorFolderTree("effects", "Effects");

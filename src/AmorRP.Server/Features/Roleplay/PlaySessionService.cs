@@ -271,11 +271,21 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             ApiFault.Require(battle != null && edit.TurnId == battle.TurnId, 409, "turn_changed", "The turn has changed.");
             ApiFault.Require(room.HostId == player.CharacterId || battle!.Current.Player == player.CharacterId,
                 403, "not_your_turn", "Only the host or active player can end this turn.");
-            await AdvanceTurn(room, battle!, ct);
+            if (!battle!.Acted)
+            {
+                var unit = battle.Current;
+                var name = unit.Player is { } id ? await LogName(db, room.SeasonId, id, ct)
+                    : ReadFigurines(room).Single(f => f.Id == unit.Pawn).Label;
+                var action = unit.Player.HasValue && unit.Player != player.CharacterId
+                    ? "Turn skipped by host" : "Skipped turn";
+                await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, name, action, null, $"Round {battle.Round}", now), ct);
+            }
+            await AdvanceTurn(room, battle, ct);
             return;
         }
         if (IsFigurineAction(edit.Action))
         {
+            var joining = battle != null && edit.Action == "place_figurine" && edit.Figurine?.Enemy == false;
             var managing = battle != null && room.HostId == player.CharacterId &&
                 (edit.Action == "place_figurine" && edit.Figurine?.Enemy == true ||
                  edit.Action == "remove_figurine" ||
@@ -283,7 +293,12 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             if (battle != null && !managing && edit.Action == "move_figurine" && battle.Current.Player is { } moving)
                 ApiFault.Require(!await db.CombatSheets.AnyAsync(x => x.CommunityId == room.SeasonId && x.CharacterId == moving && x.HitPoints == 0, ct),
                     409, "downed", "Downed characters cannot move.");
-            if (battle != null && !managing && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
+            if (battle != null && !managing && !joining && edit.Action != "label_figurine") MoveInCombat(room, battle, edit);
+            if (joining)
+                ApiFault.Require(await BattleFor(db, season.Id, player.CharacterId, ct) == null,
+                    409, "already_fighting", "You are already fighting in another session.");
+            if (managing && edit.Action == "place_figurine")
+                ApiFault.Require(edit.Figurine?.DesignId != null, 409, "enemy_required", "Choose an enemy from the library.");
             EnemyDesign? design = null;
             if (edit.Action == "place_figurine" && edit.Figurine?.DesignId is { } designId)
             {
@@ -291,10 +306,17 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 ApiFault.Require(edit.Figurine.Enemy && design != null, 409, "enemy_disabled", "Choose an enabled enemy.");
             }
             ChangeFigurine(room, player.CharacterId, edit, design);
-            if (managing && edit.Action == "place_figurine")
+            if (battle != null && edit.Action == "place_figurine")
             {
                 var added = ReadFigurines(room).Last();
-                var unit = new SessionUnit(added.Id, null, System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 21), added.Enemy!.Movement);
+                var initiative = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 21);
+                var movement = added.Enemy?.Movement ?? 0;
+                if (added.OwnerId is { } owner)
+                {
+                    initiative += await combat.InitiativeModifier(season.Id, owner, ct);
+                    movement = (await RosterVitals(season, roster, ct))[owner].Movement;
+                }
+                var unit = new SessionUnit(added.Id, added.OwnerId, initiative, movement);
                 var order = battle!.Order.Append(unit).OrderByDescending(u => u.Initiative).ToArray();
                 Store(room, battle with { Order = order, Index = Array.IndexOf(order, battle.Current) });
             }
@@ -363,24 +385,17 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 room.NotesVersion = shared.Version;
                 break;
             case "enemy_stats":
-
+                ApiFault.Require(battle == null, 409, "combat_active", "Enemy stats are locked during combat.");
                 ChangeEnemy(room, edit.Figurine);
-                if (battle != null)
-                {
-                    var updated = edit.Figurine!;
-                    var index = Array.FindIndex(battle.Order, u => u.Pawn == updated.Id);
-                    if (index >= 0)
-                    {
-                        battle.Order[index] = battle.Order[index] with { Movement = updated.Stats!.Movement };
-                        if (battle.Index == index && updated.Stats.HitPoints == 0) await AdvanceTurn(room, battle, ct);
-                        else Store(room, battle);
-                    }
-                }
                 break;
             case "enemy_attack":
                 if (battle != null)
                 {
                     CheckTurn(battle, edit.TurnId, null, edit.EnemyAttack?.AttackerId);
+                    if (edit.EnemyAttack is { } roll && RequireEnemy(room, roll.AttackerId).Design is { } design)
+                        ApiFault.Require(roll.ToHit == design.Hit && roll.Damage == design.Damage &&
+                            (roll.Pattern ?? []).SequenceEqual(design.Pattern ?? []),
+                            409, "attack_changed", "Use the placed enemy’s attack.");
                     Store(room, battle with { Acted = true });
                 }
                 else ApiFault.Require(edit.TurnId == null, 409, "combat_ended", "Combat ended.");
@@ -520,11 +535,14 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .OrderByDescending(row => row.Selected).ThenByDescending(row => row.JoinedAt).ThenBy(row => row.SessionId)
             .Select(row => (Guid?)row.SessionId).FirstOrDefaultAsync(ct);
         if (!room.HasValue) return;
-        var name = await (from profile in db.Memberships join character in db.Characters on profile.CharacterId equals character.Id
-            where profile.CommunityId == season && profile.CharacterId == actor
-            select profile.Nickname ?? character.DisplayName).SingleAsync(ct);
+        var name = await LogName(db, season, actor, ct);
         await AppendRoll(db, season, room.Value, new(operation.Id, name, action, roll, detail, operation.OccurredAt), ct);
     }
+
+    private static Task<string> LogName(AmorDbContext db, Guid season, Guid actor, CancellationToken ct) =>
+        (from profile in db.Memberships join character in db.Characters on profile.CharacterId equals character.Id
+            where profile.CommunityId == season && profile.CharacterId == actor
+            select profile.Nickname ?? character.DisplayName).SingleAsync(ct);
 
     internal static string HitText(CombatRoll roll, int ac, bool hit) =>
         $"Hit roll: {roll.Die} {roll.Total - roll.Die:+0;-0;+0} = {roll.Total} vs AC {ac}\n" +

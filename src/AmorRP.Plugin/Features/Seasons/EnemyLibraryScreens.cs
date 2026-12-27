@@ -12,7 +12,7 @@ public sealed partial class SeasonsPanel
     private EnemyLibrary? enemyLibrary;
     private EnemyDesign? enemyDraft;
     private int enemyDraftVersion;
-    private Guid? spawnDesign;
+    private PanelSlide enemySlide;
     private readonly BackgroundRefresh<EnemyLibrary> spawnRefresh = new(TimeSpan.FromSeconds(15));
     private EnemyLibrary? spawnLibrary;
     private readonly FolderList spawnFolders = new("spawn", "Enemies");
@@ -21,7 +21,7 @@ public sealed partial class SeasonsPanel
     {
         spawnRefresh.Reset();
         spawnLibrary = null;
-        spawnDesign = null;
+        enemySlide = default;
         spawnFolders.Refresh.Reset();
         spawnFolders.Clear();
     }
@@ -102,41 +102,28 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
     }
 
-    private Guid? DrawSpawnPicker()
+    private void DrawSpawnLibrary(PlaySessionView room)
     {
-        if (playSessionSeason is not { } season || origin is not { } uri || session is not { } actor) return null;
+        if (playSessionSeason is not { } season || origin is not { } uri || session is not { } actor) return;
         var now = DateTimeOffset.UtcNow;
         if (spawnRefresh.TryCollect(now, dataGeneration, out var library)) spawnLibrary = library;
         spawnRefresh.Start(now, dataGeneration, requests.Token, ct =>
             client.GetAsync<EnemyLibrary>(uri, $"api/v2/seasons/{season}/combat/enemies", actor.AccessToken, ct));
-        var selected = spawnLibrary?.Entries.FirstOrDefault(e => e.Enabled && e.Id == spawnDesign);
-        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 7);
-        ImGui.SetNextWindowSize(new(ImGui.GetFontSize() * 18, ImGui.GetFrameHeight() * 10));
-        if (ImGui.BeginCombo("##SpawnEnemy", selected?.Stats.Name ?? "Custom pawn"))
+        if (UiPanels.HeadingButton("Enemy library", "Close", "Close")) enemySlide.Open = false;
+        Wrapped("Drag a name onto an empty square.");
+        DrawRefreshState(spawnRefresh, "Enemies");
+        if (spawnLibrary == null) return;
+        var folders = spawnFolders;
+        if (folders.Refresh.TryCollect(now, dataGeneration, out var data)) folders.Apply(data);
+        folders.Refresh.Start(now, dataGeneration, requests.Token, ct =>
+            client.GetAsync<AmorRP.Contracts.Seasons.EditorFolders>(uri, $"api/v2/seasons/{season}/editor-folders/enemies", actor.AccessToken, ct));
+        if (!ImGui.BeginTable("SpawnList", 1, ListRows)) return;
+        DrawEditorFolderRows(folders, spawnLibrary.Entries.Where(e => e.Enabled).OrderBy(e => e.Stats.Name), e => e.Id, (e, branch) =>
         {
-            if (ImGui.Selectable("Custom pawn")) spawnDesign = null;
-            if (spawnLibrary != null)
-            {
-                var folders = spawnFolders;
-                if (folders.Refresh.TryCollect(now, dataGeneration, out var data)) folders.Apply(data);
-                folders.Refresh.Start(now, dataGeneration, requests.Token, ct =>
-                    client.GetAsync<AmorRP.Contracts.Seasons.EditorFolders>(uri, $"api/v2/seasons/{season}/editor-folders/enemies", actor.AccessToken, ct));
-                if (ImGui.BeginTable("SpawnList", 1, ListRows))
-                {
-                    DrawEditorFolderRows(folders, spawnLibrary.Entries.Where(e => e.Enabled).OrderBy(e => e.Stats.Name), e => e.Id, (e, branch) =>
-                    {
-                        if (SelectEditorTreeEntry(folders, branch, e.Id, e.Stats.Name + "###" + e.Id, spawnDesign == e.Id, false, false))
-                        {
-                            spawnDesign = e.Id;
-                            ImGui.CloseCurrentPopup();
-                        }
-                    });
-                    ImGui.EndTable();
-                }
-            }
-            ImGui.EndCombo();
-        }
-        return selected?.Id;
+            SelectEditorTreeEntry(folders, branch, e.Id, e.Stats.Name + "###" + e.Id, false, false, false, true);
+            if (CanEditBoard) SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn, e.Id), e.Stats.Name);
+        });
+        ImGui.EndTable();
     }
 
     private static int[]? PaintPattern(int[]? cells, bool caster = false)

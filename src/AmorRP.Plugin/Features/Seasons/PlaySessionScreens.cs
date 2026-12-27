@@ -92,17 +92,30 @@ public sealed partial class SeasonsPanel
 
         PrepareSessionPanels(room);
         var host = room.HostId == session?.Character.Id;
-        if (UiPanels.HeadingButton(room.Title, "Leave session", "Leave session", disabled: !CanEditBoard))
-            ChangePlaySession(new("leave", room.Id), "Leave session");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(InventoryGold, room.Title);
+        ImGui.BeginDisabled(!CanEditBoard);
+        if (host && room.Encounter is { } battle)
+        {
+            UiPanels.ContinueLine(ImGui.CalcTextSize("End combat").X + ImGui.GetStyle().FramePadding.X * 2);
+            if (ImGui.Button("End combat")) ChangePlaySession(new("end_combat", room.Id, TurnId: battle.TurnId), "End combat");
+        }
+        UiPanels.ContinueLine(ImGui.CalcTextSize("Leave session").X + ImGui.GetStyle().FramePadding.X * 2);
+        if (ImGui.Button("Leave session")) ChangePlaySession(new("leave", room.Id), "Leave session");
+        ImGui.EndDisabled();
         var inviteCount = playSession.Invites.Length;
         var tooltip = inviteCount == 0 ? "Sessions" : $"Sessions · {inviteCount} new";
         sessionDrawer.Draw("SessionDrawer", "Sessions", tooltip, inviteCount > 0,
             () => DrawSessionWorkspace(room, host), DrawSessionDrawer);
-        DrawSessionEnemyWindow(room, host);
+
     }
 
     private void DrawSessionWorkspace(PlaySessionView room, bool host)
     {
+        var enemy = host && room.Encounter is { Current.Player: null } encounter
+            ? room.Figurines?.FirstOrDefault(f => f.Id == encounter.Current.Pawn && f.Enemy != null) : null;
+        if (enemy == null) controlledEnemyId = null;
+        else if (controlledEnemyId != enemy.Id) OpenEnemyControls(enemy);
         DrawInitiative(room, host);
         var available = ImGui.GetContentRegionAvail();
         var height = Math.Max(ImGui.GetFrameHeight() * 6, available.Y - ImGui.GetStyle().ItemSpacing.Y);
@@ -130,25 +143,64 @@ public sealed partial class SeasonsPanel
 
     private void DrawSessionRollPanel(PlaySessionView room, float height)
     {
-        var actionHeight = Math.Max(ImGui.GetFrameHeight() * 5, height * .52f);
-        if (UiPanels.BeginSurface("SessionActionPanel", new(0, actionHeight)))
+        var reveal = enemySlide.Advance(.2f);
+        if (reveal > 0 && room.HostId == session?.Character.Id)
+        {
+            var width = ImGui.GetContentRegionAvail().X;
+            if (UiPanels.BeginSurface("EnemyDrawer", new(Math.Max(1, width * reveal), height), UiPanels.NoScroll))
+            {
+                if (ImGui.BeginChild("LibraryContents", new(Math.Max(1, width - 2 * ImGui.GetStyle().WindowPadding.X), 0)))
+                    DrawSpawnLibrary(room);
+                ImGui.EndChild();
+            }
+            UiPanels.EndSurface();
+            return;
+        }
+        var actionHeight = Math.Max(ImGui.GetFrameHeight() * 5, height * .64f);
+        if (UiPanels.BeginSurface("SessionActionPanel", new(0, actionHeight), UiPanels.NoScroll))
         {
             ImGui.PushID(room.Id.ToString());
             var me = room.Players.FirstOrDefault(p => p.Id == session?.Character.Id);
-            if (me?.Vitals is { } vitals)
+            var enemy = room.Figurines?.FirstOrDefault(f => f.Id == controlledEnemyId);
+            var mine = room.Encounter?.Current.Player == me?.Id || enemy != null;
+            var showTurn = room.Encounter != null && (mine || room.HostId == session?.Character.Id);
+            var contentHeight = showTurn ? -ImGui.GetFrameHeightWithSpacing() : 0;
+            if (ImGui.BeginChild("ActionContents", new(0, contentHeight)))
             {
-                DrawSectionHeading(me.Name);
-                DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
-                DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
-                DrawArmorBar(vitals.Protection);
-                Wrapped($"AC {me.ArmorClass}   ·   Movement {vitals.Movement}");
+                if (enemy != null) DrawEnemyControls(room, enemy);
+                else
+                {
+                    if (me?.Vitals is { } vitals)
+                    {
+                        var pawn = room.Figurines?.FirstOrDefault(f => f.OwnerId == me.Id);
+                        DrawSectionHeading(pawn == null ? me.Name : $"{pawn.Label} · {me.Name}");
+                        DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
+                        DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
+                        DrawArmorBar(vitals.Protection);
+                        Wrapped($"AC {me.ArmorClass}   ·   Movement {vitals.Movement}");
+                    }
+                    if (room.Figurines?.Any(f => f.OwnerId == me?.Id) == true) DrawSessionActions(room);
+                    else DrawPawnPlacement(room);
+                }
             }
-            DrawSessionActions(room);
+            ImGui.EndChild();
+            if (showTurn && room.Encounter is { } battle)
+            {
+                ImGui.BeginDisabled(!CanEditBoard);
+                if (ImGui.Button(mine ? "End turn" : "Skip turn", new Vector2(-1, 0)))
+                    ChangePlaySession(new("end_turn", room.Id, TurnId: battle.TurnId), "End turn");
+                ImGui.EndDisabled();
+            }
             ImGui.PopID();
         }
         UiPanels.EndSurface();
         var rollHeight = Math.Max(ImGui.GetFrameHeight() * 4, height - actionHeight - ImGui.GetStyle().ItemSpacing.Y);
-        if (UiPanels.BeginSurface("SessionRollPanel", new(0, rollHeight))) DrawSessionRolls(room);
+        if (UiPanels.BeginSurface("SessionRollPanel", new(0, rollHeight), UiPanels.NoScroll))
+        {
+            DrawSectionHeading("Action Log");
+            if (ImGui.BeginChild("ActionLogEntries", new(0, 0))) DrawSessionRolls(room);
+            ImGui.EndChild();
+        }
         UiPanels.EndSurface();
     }
 
@@ -170,7 +222,7 @@ public sealed partial class SeasonsPanel
         {
             DrawSessionPlayers(room, host);
             ImGui.Spacing();
-            DrawSessionEnemies(room, host);
+            DrawSessionEnemies(room);
             ImGui.Spacing();
             DrawSectionHeading("Private notes");
             DrawSessionNoteInput(room.Id, true, "##PrivateSessionNotes");
@@ -367,8 +419,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawSessionRolls(PlaySessionView room)
     {
-        DrawSectionHeading("Rolls");
-        if (room.Rolls.Length == 0) { ImGui.TextDisabled("Rolls from Actions appear here."); return; }
+        if (room.Rolls.Length == 0) { ImGui.TextDisabled("Actions and skipped turns appear here."); return; }
         foreach (var entry in room.Rolls)
         {
             ImGui.PushID(entry.Id.ToString());
@@ -379,7 +430,14 @@ public sealed partial class SeasonsPanel
                 var modifier = roll.Modifier + roll.Proficiency + roll.StatusModifier;
                 ImGui.TextColored(InventoryGold, $"{roll.Die} {Signed(modifier)} = {roll.Total}");
             }
-            if (entry.Detail.Length > 0) Wrapped(entry.Detail);
+            if (entry.Detail.Length > 0)
+            {
+                Wrapped(entry.Detail);
+                if (ImGui.IsItemHovered() && entry.Roll is { } hit && SkillAbilities.Contains(hit.Ability)
+                    && entry.Detail.StartsWith("Hit roll:", StringComparison.Ordinal))
+                    UiTooltip.Show($"Accuracy {Signed(hit.Total - hit.Die)}\n" +
+                        RollBonuses(hit.Ability, hit.Modifier, hit.Proficiency, hit.StatusModifier));
+            }
             EndContentCard();
             ImGui.PopID();
         }
@@ -390,11 +448,17 @@ public sealed partial class SeasonsPanel
         if (host)
         {
             if (UiPanels.HeadingButton("Board", "Board settings", "Board settings")) boardSettingsSlide.Open = !boardSettingsSlide.Open;
-            for (var mode = 0; mode < 3; mode++)
+            for (var mode = 0; mode < 2; mode++)
             {
                 if (mode > 0) ImGui.SameLine();
-                if (UiPanels.TintedButton(mode switch { 1 => "Terrain", 2 => "Pawns", _ => "Play" }, Vector2.Zero,
-                    boardMode == mode ? PluginTheme.SelectedButton : ImGui.GetStyle().Colors[(int)ImGuiCol.Button])) boardMode = mode;
+                if (UiPanels.TintedButton(mode switch { 1 => "Terrain", _ => "Play" }, Vector2.Zero,
+                    boardMode == mode ? PluginTheme.SelectedButton : ImGui.GetStyle().Colors[(int)ImGuiCol.Button])) { boardMode = mode; enemySlide.Open = false; }
+            }
+            UiPanels.ContinueLine(ImGui.CalcTextSize("Enemies").X + ImGui.GetStyle().FramePadding.X * 2);
+            if (UiPanels.TintedButton("Enemies", Vector2.Zero, enemySlide.Open ? PluginTheme.SelectedButton : ImGui.GetStyle().Colors[(int)ImGuiCol.Button]))
+            {
+                boardMode = 0;
+                enemySlide.Open = !enemySlide.Open;
             }
             DrawBoardLayout(room);
             if (boardSettingsSlide.Open) DrawBoardTransfer(room);
@@ -429,7 +493,6 @@ public sealed partial class SeasonsPanel
         if (host && boardMode == 1) DrawBrush(room);
         else
         {
-            if (host ? boardMode == 2 : room.Encounter == null) DrawBoardTools(room, host);
             DrawTerrainLegend(room);
         }
         if (boardDraftRoom != room.Id || !ImGui.BeginPopupModal("Session cell", ImGuiWindowFlags.AlwaysAutoResize)) return;
