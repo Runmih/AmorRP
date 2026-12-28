@@ -219,6 +219,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept` | Accept the private offer and register the permit | Addressed character |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}` | Withdraw a permit offer | Offer participant |
 | DELETE | `/api/v2/seasons/{seasonId}/permits/{permitId}` | Release a registered character | Owning group owner |
+| GET | `/api/v2/seasons/{seasonId}/inventory/rewards/{characterId}` | Count items owned by a member by definition ID | Season owner or GM rewards permission |
 | POST | `/api/v2/seasons/{seasonId}/inventory/rewards` | Give an item to a season member | Season owner or GM rewards permission |
 | GET | `/api/v2/seasons/{seasonId}/hunting` | Read hunting risk and cost | Gathering and Hunting permission |
 | PUT | `/api/v2/seasons/{seasonId}/hunting` | Configure hunting rewards and injuries | Season owner |
