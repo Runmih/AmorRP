@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Combat;
+using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Combat;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
@@ -17,8 +18,6 @@ public sealed partial class SeasonsPanel
 
     private void ResetSkillLibrary()
     {
-        enemyLibrary = null; enemyDraft = null; enemyRefresh.Reset();
-        terrainDraft = null; terrainRefresh.Reset(); terrainIndex = 1;
         skillLibraryRefresh.Reset();
         skillEditor.Adopt(null);
     }
@@ -236,7 +235,7 @@ public sealed partial class SeasonsPanel
         if (passive)
         {
             remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
-            var selected = DrawStatusSelector(current.Status, allowUpgrade: false, proximityOnly: true);
+            var selected = DrawStatusSelector(current.Status, EffectUse.Skill, proximityOnly: true);
             EndContentCard();
             return new("status", Status: selected);
         }
@@ -265,7 +264,7 @@ public sealed partial class SeasonsPanel
         }
         if (effect == 2)
         {
-            var status = DrawStatusSelector(current.Status, allowUpgrade: false);
+            var status = DrawStatusSelector(current.Status, EffectUse.Skill);
             EndContentCard();
             return new("status", Status: status);
         }

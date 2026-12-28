@@ -12,7 +12,7 @@ public sealed partial class CombatService
 {
     internal async Task ValidateTerrain(Guid season, TerrainTile[] tiles, CancellationToken ct)
     {
-        var checkedLinks = new HashSet<(StatusEffectReference, bool)>();
+        var checkedLinks = new HashSet<(StatusEffectReference, EffectUse)>();
         foreach (var tile in tiles)
         {
             var passive = tile.Always ?? [];
@@ -23,17 +23,16 @@ public sealed partial class CombatService
                 (tile.Mode == "trap") == (manual.Length > 0 || tile.Damage != null) &&
                 (tile.Mode == "trap" || !tile.Hidden) && (tile.Damage == null || tile.Damage.IsValid)
                 && (tile != tiles[0] || tile.Mode == "normal"), 422, "invalid_tile", "Check terrain triggers and dice.");
-            foreach (var list in new[] { passive, start, manual })
+            foreach (var (list, use) in new[] { (passive, EffectUse.TerrainAlways),
+                (start, EffectUse.TerrainTurnStart), (manual, EffectUse.TerrainTrap) })
             {
                 ApiFault.Require(list.Length <= 12 && list.All(x => x != null) && list.DistinctBy(x => x.Id).Count() == list.Length,
                     422, "invalid_effects", "Choose up to 12 distinct terrain effects per trigger.");
                 foreach (var link in list)
                 {
-                    var continuous = list == passive;
-                    if (!checkedLinks.Add((link, continuous))) continue;
+                    if (!checkedLinks.Add((link, use))) continue;
                     var effect = await effects.FindAsync(season, link, ct);
-                    ApiFault.Require(effect != null && TerrainTile.Allowed(effect, continuous) &&
-                        (effect.Modifier != "recover" || effect.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints),
+                    ApiFault.Require(effect?.Supports(use) == true,
                         422, "invalid_effect", "Choose a compatible terrain effect.");
                 }
             }

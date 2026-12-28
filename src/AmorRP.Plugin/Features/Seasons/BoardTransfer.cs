@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Features.Terrain;
 using System.Text.Json;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Plugin.Services.Ui;
@@ -26,7 +27,7 @@ public sealed partial class SeasonsPanel
             ImGui.ColorButton($"##Key{i}", TileColor(room, i), ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoDragDrop);
             if (room.Palette?.ElementAtOrDefault(i) is { } tile)
             {
-                DrawTileIcon(tile.Icon);
+                TerrainAppearance.DrawTileIcon(tile.Icon);
                 if (ImGui.IsItemHovered()) UiTooltip.Show(tile.Description);
             }
             ImGui.SameLine();

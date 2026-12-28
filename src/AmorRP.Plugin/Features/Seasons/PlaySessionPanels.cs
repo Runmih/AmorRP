@@ -197,26 +197,4 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
         ImGui.PopID();
     }
-
-    private static PlaySessionDice DrawEnemyDice(string label, PlaySessionDice dice)
-    {
-        ImGui.PushID(label);
-        ImGui.TextUnformatted(label);
-        var (count, sides, bonus) = dice;
-        if (BeginFormColumns("Dice", 10, 1, 1, 1))
-        {
-            ImGui.TableNextColumn();
-            FieldLabel("Dice");
-            ImGui.InputInt("##Count", ref count, 0);
-            ImGui.TableNextColumn();
-            FieldLabel("Sides");
-            ImGui.InputInt("##Sides", ref sides, 0);
-            ImGui.TableNextColumn();
-            FieldLabel("Bonus");
-            ImGui.InputInt("##Bonus", ref bonus, 0);
-            ImGui.EndTable();
-        }
-        ImGui.PopID();
-        return new(count, sides, bonus);
-    }
 }

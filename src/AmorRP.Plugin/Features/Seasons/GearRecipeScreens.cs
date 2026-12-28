@@ -27,9 +27,9 @@ public sealed partial class SeasonsPanel
         ImGui.TableNextColumn();
         BeginContentCard("GearBonuses", null);
         DrawSectionHeading("Effects & abilities");
-        if (CreatorEffect("+ Passive effect", e => e.CanApplyAsAuraSelf && worn.All(w => w.Id != e.Id)) is { } passive)
+        if (CreatorEffect("+ Passive effect", e => e.Supports(EffectUse.Equipment) && worn.All(w => w.Id != e.Id)) is { } passive)
             worn = [.. worn, passive.Reference()];
-        if (gear.Form == "melee" && CreatorEffect("+ On hit", e => e.CanTriggerOnHit() && hit.All(h => h.Id != e.Id)) is { } strike)
+        if (gear.Form == "melee" && CreatorEffect("+ On hit", e => e.Supports(EffectUse.WeaponHit) && hit.All(h => h.Id != e.Id)) is { } strike)
             hit = [.. hit, strike.Reference()];
         if (CreatorSlot("+ Skill or spell", "abilities", abilities.Select(a => a.Id).Except(skills)) is { } ability)
             skills = [.. skills, ability];

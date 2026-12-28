@@ -1,48 +1,29 @@
-using AmorRP.Contracts.Inventory;
-using AmorRP.Core.Combat;
 using System.Numerics;
 using AmorRP.Contracts.Roleplay;
+using AmorRP.Plugin.Features.Terrain;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
+using static AmorRP.Plugin.Features.Terrain.TerrainAppearance;
 
 namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<TerrainLibrary> terrainRefresh = new(TimeSpan.FromSeconds(30));
-    private TerrainLibrary? terrainDraft;
-    private int terrainIndex = 1, boardMode, brush = 1, strokeVersion;
-    private readonly Dictionary<int, int> stroke = [];
-    private PlaySessionEdit? undoStroke;
+    private readonly TerrainDraft terrain = new();
 
-    private static Vector3 TileRgb(TerrainTile tile)
+    private void ResetTerrainLibrary()
     {
-        var rgb = Convert.ToInt32(tile.Color, 16);
-        return new Vector3(rgb >> 16, rgb >> 8 & 255, rgb & 255) / 255;
+        terrain.Clear();
+        terrainRefresh.Reset();
     }
 
-    private static Vector4 TileColor(PlaySessionView room, int index) =>
-        room.Palette?.ElementAtOrDefault(index) is { } tile ? new(TileRgb(tile), 1) : BoardColors.ElementAtOrDefault(index);
-
-    private static FontAwesomeIcon TileIcon(string icon) => icon switch
+    private void AcceptTerrainLibrary(TerrainLibrary saved)
     {
-        "Wall" => FontAwesomeIcon.ThLarge, "Water" => FontAwesomeIcon.Water,
-        "Bridge" => FontAwesomeIcon.Road, "Forest" => FontAwesomeIcon.Tree,
-        "Fire" => FontAwesomeIcon.Fire, "Trap" => FontAwesomeIcon.ExclamationTriangle,
-        "Stairs" => FontAwesomeIcon.LevelUpAlt, "Door" => FontAwesomeIcon.DoorOpen,
-        "Skull" => FontAwesomeIcon.Skull, "Star" => FontAwesomeIcon.Star,
-        "Camp" => FontAwesomeIcon.Campground, _ => FontAwesomeIcon.Square
-    };
-
-    private static void DrawTileIcon(string icon)
-    {
-        var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
-        ImGui.PushFont(UiBuilder.IconFont);
-        var text = TileIcon(icon).ToIconString();
-        ImGui.GetWindowDrawList().AddText(center - ImGui.CalcTextSize(text) / 2, 0xBFFFFFFF, text);
-        ImGui.PopFont();
+        terrain.Adopt(saved);
+        if (editorFolders.TryGetValue("terrain", out var folders)) folders.Refresh.Invalidate();
+        terrainRefresh.Invalidate();
     }
 
     private void ReadCreatorTerrain()
@@ -50,133 +31,41 @@ public sealed partial class SeasonsPanel
         if (origin is not { } uri || session is not { } actor) return;
         var path = CombatPath + "/terrain";
         var now = DateTimeOffset.UtcNow;
-        if (terrainRefresh.TryCollect(now, dataGeneration, out var result) && terrainDraft == null)
-        {
-            terrainDraft = result;
-            savedTileCount = result.Tiles.Length;
-        }
-        if (terrainDraft == null)
-        {
-            terrainRefresh.Start(now, dataGeneration, requests.Token, ct => client.GetAsync<TerrainLibrary>(uri, path, actor.AccessToken, ct));
-            DrawRefreshState(terrainRefresh, "Terrain");
-            return;
-        }
+        if (terrainRefresh.TryCollect(now, dataGeneration, out var result) && !terrain.Loaded)
+            terrain.Adopt(result);
+        if (terrain.Loaded) return;
+        terrainRefresh.Start(now, dataGeneration, requests.Token, ct => client.GetAsync<TerrainLibrary>(uri, path, actor.AccessToken, ct));
+        DrawRefreshState(terrainRefresh, "Terrain");
     }
-
-    private int savedTileCount;
-    private bool CanAddTerrain => terrainDraft is { } d && d.Tiles.Length == savedTileCount && savedTileCount < 32;
 
     private void AddTerrain(Guid? folder)
     {
-        if (!CanAddTerrain || terrainDraft is not { } draft) return;
-        terrainIndex = draft.Tiles.Length;
-        terrainDraft = draft with { Tiles = [.. draft.Tiles, new("New terrain", "Star", "655431", "")], NewFolder = folder };
-        if (editorFolders.TryGetValue("terrain", out var state)) state.SelectedEntry = TerrainTile.FolderKey(terrainIndex);
+        if (terrain.Add(folder) && editorFolders.TryGetValue("terrain", out var state))
+            state.SelectedEntry = terrain.SelectedId;
     }
 
-    private void DrawTileEditor(TerrainLibrary draft, string path)
+    private void DrawTileEditor()
     {
-        terrainIndex = Math.Clamp(terrainIndex, 1, draft.Tiles.Length - 1);
-        ImGui.PushID(terrainIndex);
-        var current = draft.Tiles[terrainIndex];
-        var name = current.Name;
-        var description = current.Description;
-        var color = TileRgb(current);
-        var icon = current.Icon;
-        BeginContentCard("EditTerrain", "Terrain details");
-        if (BeginFormColumns("Appearance", 28, .55f, 2, 1.25f, .8f))
+        if (!terrain.Loaded) return;
+        var editor = new TerrainEditor(statusEffects, CreatorEffect, StatusSummary, FocusTreeEntryName);
+        switch (editor.Draw(terrain))
         {
-            ImGui.TableNextColumn();
-            UiPanels.TintedButton("###Sample", new(ImGui.GetFrameHeight() * 1.6f), new(color, 1));
-            DrawTileIcon(icon);
-            ImGui.TableNextColumn();
-            FieldLabel("Name");
-            FocusTreeEntryName(TerrainTile.FolderKey(terrainIndex));
-            ImGui.InputText("##Name", ref name, 129);
-            ImGui.TableNextColumn();
-            FieldLabel("Icon");
-            if (ImGui.BeginCombo("##Icon", icon))
-            {
-                foreach (var option in TerrainLibrary.Icons)
-                {
-                    UiIcons.Draw(TileIcon(option));
-                    ImGui.SameLine();
-                    if (ImGui.Selectable(option, option == icon)) icon = option;
-                }
-                ImGui.EndCombo();
-            }
-            ImGui.TableNextColumn();
-            FieldLabel("Colour");
-            ImGui.ColorEdit3("##Color", ref color, ImGuiColorEditFlags.NoInputs);
-            ImGui.EndTable();
+            case TerrainAction.Save:
+                Mutate("PUT", CombatPath + "/terrain", terrain.Snapshot(), activity: "Save terrain");
+                break;
+            case TerrainAction.Reload:
+                terrain.Clear(keepSelection: true);
+                terrainRefresh.Invalidate();
+                break;
         }
-        FieldLabel("Description");
-        ImGui.InputText("##Description", ref description, 641);
-        var hex = $"{(int)Math.Round(color.X * 255):X2}{(int)Math.Round(color.Y * 255):X2}{(int)Math.Round(color.Z * 255):X2}";
-        DrawSectionHeading("Tile behaviour");
-        var mode = current.Mode;
-        foreach (var (value, title) in new[] { ("normal", "Normal"), ("automatic", "Automatic"), ("trap", "Trap") })
-        {
-            if (value != "normal") UiPanels.ContinueLine(ImGui.CalcTextSize(title).X + ImGui.GetFrameHeight() + 12);
-            if (ImGui.RadioButton(title, mode == value)) mode = value;
-        }
-        var always = current.Always;
-        var start = current.TurnStart;
-        var manual = current.Manual;
-        var hidden = current.Hidden;
-        var dice = current.Damage;
-        if (mode == "automatic")
-        {
-            always = TileEffects("Always on", "Active while standing here. Removed on leaving.", always, true);
-            start = TileEffects("Trigger at turn start", "Applies once each time a player starts their turn here.", start);
-        }
-        else if (mode == "trap")
-        {
-            Wrapped("The host controls this trap. Movement never triggers it.");
-            ImGui.Checkbox("Hidden when placed", ref hidden);
-            var damage = dice != null;
-            ImGui.Checkbox("Enable damage roll", ref damage);
-            dice = damage ? DrawEnemyDice("Trap damage", dice ?? new(2, 6, 0)) : null;
-            manual = TileEffects("Trap effects", "Apply with damage or separately.", manual);
-        }
-        draft.Tiles[terrainIndex] = new(name, icon, hex, description, mode,
-            mode == "automatic" ? always : null, mode == "automatic" ? start : null,
-            mode == "trap" ? manual : null, mode == "trap" && hidden, mode == "trap" ? dice : null);
-        ImGui.BeginDisabled(string.IsNullOrWhiteSpace(name) || mode == "automatic" && always?.Length is not > 0 && start?.Length is not > 0 ||
-            mode == "trap" && (dice?.IsValid == false || dice == null && manual?.Length is not > 0));
-        if (ActionButton("Save terrain")) Mutate("PUT", path, draft, activity: "Save terrain");
-        ImGui.EndDisabled();
-        ImGui.SameLine();
-        if (ImGui.Button("Reload")) { terrainDraft = null; terrainRefresh.Invalidate(); }
-        EndContentCard();
-        ImGui.PopID();
     }
 
-    private StatusEffectReference[] TileEffects(string label, string help, StatusEffectReference[]? saved, bool continuous = false)
-    {
-        var links = saved ?? [];
-        ImGui.PushID(label);
-        BeginContentCard("TerrainTrigger", label);
-        Wrapped(help);
-        foreach (var link in links)
-        {
-            ImGui.PushID(link.Id.ToString());
-            if (RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true))
-                links = links.Where(x => x != link).ToArray();
-            ImGui.SameLine();
-            var match = statusEffects.FirstOrDefault(e => e.Id == link.Id);
-            Wrapped(match == null ? $"Saved effect · revision {link.Revision}" : match.Name +
-                (match.Revision == link.Revision ? " · " + StatusSummary(match, continuous) : $" · revision {link.Revision}"));
-            ImGui.PopID();
-        }
-        if (links.Length < 12 && CreatorEffect("+ Add effect", e => TerrainTile.Allowed(e, continuous) &&
-            (e.Modifier != "recover" || e.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints)
-            && links.All(l => l.Id != e.Id)) is { } added)
-            links = [.. links, added.Reference()];
-        EndContentCard();
-        ImGui.PopID();
-        return links;
-    }
+    private int boardMode, brush = 1, strokeVersion;
+    private readonly Dictionary<int, int> stroke = [];
+    private PlaySessionEdit? undoStroke;
+
+    private static Vector4 TileColor(PlaySessionView room, int index) =>
+        room.Palette?.ElementAtOrDefault(index) is { } tile ? new(TileRgb(tile), 1) : BoardColors.ElementAtOrDefault(index);
 
     private void DrawBrush(PlaySessionView room)
     {

@@ -48,9 +48,8 @@ public sealed partial class SeasonsPanel
                 skillEditor.Saved?.Skills.Any(x => x.Id == a.Id) == true);
         foreach (var e in statusEffects) yield return new("effects", "Effect", e.Id, e.Name);
         foreach (var e in enemyLibrary?.Entries ?? []) yield return new("enemies", "Enemy", e.Id, e.Stats.Name);
-        if (terrainDraft is { } tiles)
-            for (var i = 1; i < tiles.Tiles.Length; i++)
-                yield return new("terrain", "Terrain", TerrainTile.FolderKey(i), tiles.Tiles[i].Name, i < savedTileCount);
+        foreach (var tile in terrain.Entries())
+            yield return new("terrain", "Terrain", tile.Id, tile.Name, tile.Saved);
         foreach (var item in definitions)
         {
             if (CraftingTypes.IsRewardItem(item.TypeId)) yield return new("other", "Other", item.Id, item.Name);
@@ -70,7 +69,7 @@ public sealed partial class SeasonsPanel
         "Class" => classDraft is { Classes.Length: < 32 },
         "Skill" or "Spell" => skillEditor.Saved != null && skillEditor.Skills.Count < SkillLibraryRules.MaximumSkills,
         "Effect" => statusEffectRefresh.HasLoaded,
-        "Terrain" => CanAddTerrain,
+        "Terrain" => terrain.CanAdd,
         "Enemy" => enemyLibrary != null,
         _ => inventoryRefresh.HasLoaded
     };
@@ -85,8 +84,8 @@ public sealed partial class SeasonsPanel
         {
             case "Terrain":
                 if (id == null) AddTerrain(null);
-                else terrainIndex = Enumerable.Range(1, terrainDraft!.Tiles.Length - 1).First(i => TerrainTile.FolderKey(i) == id);
-                creatorId = TerrainTile.FolderKey(terrainIndex);
+                else terrain.Select(id.Value);
+                creatorId = terrain.SelectedId;
                 break;
             case "Class":
                 if (id == null && classDraft is { } draft)
@@ -241,7 +240,7 @@ public sealed partial class SeasonsPanel
                 case "Effect": DrawStatusEffects(); break;
                 case "Enemy": DrawEnemyLibrary(); break;
                 case "Terrain":
-                    if (terrainDraft is { } tiles) DrawTileEditor(tiles, CombatPath + "/terrain");
+                    DrawTileEditor();
                     break;
                 case "Other": DrawRewardItemForm(); creatorId = editingRewardItem?.Id; break;
                 default: DrawRecipeForm(); creatorId = definitionEditId; break;

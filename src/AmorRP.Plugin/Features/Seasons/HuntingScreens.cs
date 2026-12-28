@@ -183,7 +183,7 @@ public sealed partial class SeasonsPanel
         }
         if (effects.Count < HuntingPolicy.MaximumInjuryEffects && ImGui.BeginCombo("##HuntingInjuryEffect", "Add an injury effect"))
         {
-            foreach (var effect in statusEffects.Where(status => status.DurationSeconds > 0 && effects.All(existing => existing.Id != status.Id)))
+            foreach (var effect in statusEffects.Where(status => status.Supports(EffectUse.HuntingInjury) && effects.All(existing => existing.Id != status.Id)))
                 if (ImGui.Selectable(effect.Name.Replace("##", "# #") + "###injury" + effect.Id)) effects.Add(effect.Reference());
             ImGui.EndCombo();
         }

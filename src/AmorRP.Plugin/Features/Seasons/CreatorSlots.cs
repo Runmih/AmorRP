@@ -6,7 +6,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private sealed record LinkSlot(uint Control, string Label, HashSet<Guid> Allowed);
+    private sealed record LinkSlot(uint Control, string Label, CreatorLinkOptions Allowed);
     private LinkSlot? creatorSlot;
     private Guid? creatorChoice;
     private bool creatorSlotSeen;
@@ -40,14 +40,14 @@ public sealed partial class SeasonsPanel
             if (!ImGui.Button(label)) return null;
             creatorSearch = "";
         }
-        var options = ids.Distinct().ToDictionary(id => EditorFolders.CreatorKey(source, id));
+        var options = new CreatorLinkOptions(source, ids);
         return PickCreatorLink(control, label, options);
     }
 
-    private unsafe Guid? PickCreatorLink(uint control, string label, Dictionary<Guid, Guid> options)
+    private unsafe Guid? PickCreatorLink(uint control, string label, CreatorLinkOptions options)
     {
         if (creatorSlot?.Control != control) creatorChoice = null;
-        creatorSlot = new(control, label, options.Keys.ToHashSet());
+        creatorSlot = new(control, label, options);
         creatorSlotSeen = true;
         ImGui.TextColored(InventoryGold, label);
         ImGui.Button(options.Count == 0 ? "No compatible entries" : "Drop here or choose from library", new(-1, ImGui.GetFrameHeight() * 1.5f));
@@ -58,7 +58,7 @@ public sealed partial class SeasonsPanel
                 creatorChoice = *(Guid*)payload.Data;
             ImGui.EndDragDropTarget();
         }
-        if (creatorChoice is not { } key || !options.TryGetValue(key, out var selected)) return null;
+        if (creatorChoice is not { } key || !options.TryResolve(key, out var selected)) return null;
         ClearCreatorSlot();
         return selected;
     }
@@ -70,8 +70,7 @@ public sealed partial class SeasonsPanel
         bool Contains(StatusEffectReference[]? refs) => refs?.Any(r => r.Id == id) == true;
         if (entry.List == "effects")
         {
-            foreach (var tile in terrainDraft?.Tiles ?? [])
-                if (Contains(tile.Always) || Contains(tile.TurnStart) || Contains(tile.Manual)) uses.Add("Terrain · " + tile.Name);
+            foreach (var name in terrain.UsesOf(id)) uses.Add("Terrain · " + name);
             foreach (var a in skillEditor.Skills)
                 if (a.Effects.Any(e => e.Status?.Id == id)) uses.Add(a.Kind + " · " + a.Name);
             foreach (var e in statusEffects)

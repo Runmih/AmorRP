@@ -24,9 +24,6 @@ public sealed record TerrainTile(string Name, string Icon, string Color, string 
     StatusEffectReference[]? Manual = null, bool Hidden = false, PlaySessionDice? Damage = null)
 {
     public static Guid FolderKey(int index) => new(index, 0, 0, new byte[8]);
-    public static bool Allowed(StatusEffect e, bool continuous) => e.Proximity == null && (continuous
-        ? e.DurationSeconds > 0 && e.Modifier is "ac" or "attack" or "check" or "stat"
-        : e.Modifier is "damage" or "dot" or "recover" or "ac" or "stat" or "check" or "attack" or StatusEffect.Stun);
 }
 public sealed record TerrainLibrary(int Version, TerrainTile[] Tiles, Guid? NewFolder = null)
 {

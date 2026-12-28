@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Features.Terrain;
 using System.Globalization;
 using System.Numerics;
 using AmorRP.Contracts.Combat;
@@ -644,7 +645,7 @@ public sealed partial class SeasonsPanel
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
             var selected = UiPanels.TintedButton(label + "###BoardCell", new Vector2(cellSize), color);
             if (figure == null && tile > 0 && label.Length == 0 && room.Palette?.ElementAtOrDefault(tile) is { } terrain)
-                DrawTileIcon(terrain.Icon);
+                TerrainAppearance.DrawTileIcon(terrain.Icon);
             if (painting)
             {
                 if (CanEditBoard && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) &&

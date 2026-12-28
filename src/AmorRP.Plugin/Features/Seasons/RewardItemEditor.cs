@@ -72,9 +72,10 @@ public sealed partial class SeasonsPanel
 
         var consumable = !draft.AppliesWhileCarried;
         ImGui.Checkbox("Consumable", ref consumable);
-        var effect = DrawStatusSelector(draft.StatusEffect, editing?.StatusEffect, whileCarried: !consumable);
+        var use = consumable ? EffectUse.Consumable : EffectUse.Carried;
+        var effect = DrawStatusSelector(draft.StatusEffect, use, editing?.StatusEffect);
         var selected = StatusRevision(effect, editing?.StatusEffect);
-        var effectValid = selected != null && (consumable || selected.CanApplyWhileCarried);
+        var effectValid = selected != null && selected.Supports(use);
         if (!effectValid) DrawRecipeNote(consumable ? "Choose an effect." : "Choose an ongoing modifier.");
         var targeting = consumable ? DrawUseTarget(draft.Potion.Target, selected) : null;
         var message = draft.Potion.UseMessage;

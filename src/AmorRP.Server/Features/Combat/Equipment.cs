@@ -63,10 +63,10 @@ internal static class Equipment
             && worn.DistinctBy(x => x.Id).Count() == worn.Length && hit.DistinctBy(x => x.Id).Count() == hit.Length,
             422, "invalid_gear_links", "Choose distinct effects and abilities.");
         foreach (var link in worn)
-            ApiFault.Require(await effects.FindAsync(season.Id, link, ct) is { CanApplyAsAuraSelf: true },
+            ApiFault.Require(await effects.FindAsync(season.Id, link, ct) is { } passive && passive.Supports(EffectUse.Equipment),
                 422, "invalid_worn_effect", "Use a persistent modifier or Moodle while equipped.");
         foreach (var link in hit)
-            ApiFault.Require(await effects.FindAsync(season.Id, link, ct) is { } status && status.CanTriggerOnHit(), 422, "invalid_hit_effect", "Choose an existing effect.");
+            ApiFault.Require(await effects.FindAsync(season.Id, link, ct) is { } status && status.Supports(EffectUse.WeaponHit), 422, "invalid_hit_effect", "Choose an existing effect.");
     }
 
     internal static async Task RecheckAsync(AmorDbContext db, CommunityRow season, MembershipRow member, CancellationToken ct)

@@ -85,7 +85,7 @@ public sealed partial class CombatService
             {
                 var saved = await effects.FindAsync(id, entry.Reference, ct);
                 if (saved?.Damage != null) damaging.Add(entry.Reference);
-                ApiFault.Require(saved?.Modifier != "upgrade", 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
+                ApiFault.Require(saved?.Supports(EffectUse.Skill) == true, 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
                 ApiFault.Require(!entry.AlwaysActive || saved?.Proximity != null, 422, "invalid_passive_effect",
                     "Always-active spells require saved proximity effects.");
             }

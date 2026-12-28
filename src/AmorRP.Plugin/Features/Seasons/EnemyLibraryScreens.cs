@@ -18,6 +18,13 @@ public sealed partial class SeasonsPanel
     private EnemyLibrary? spawnLibrary;
     private readonly FolderList spawnFolders = new("spawn", "Enemies");
 
+    private void ResetEnemyLibrary()
+    {
+        enemyLibrary = null;
+        enemyDraft = null;
+        enemyRefresh.Reset();
+    }
+
     private void ResetSpawnLibrary()
     {
         spawnRefresh.Reset();
@@ -63,8 +70,8 @@ public sealed partial class SeasonsPanel
                 ImGui.InputInt("HP", ref hp);
                 ImGui.InputInt("Movement", ref movement);
                 ImGui.InputInt("AC", ref ac);
-                var hit = DrawEnemyDice("To hit", draft.Hit);
-                var damage = DrawEnemyDice("Damage", draft.Damage);
+                var hit = DiceInput.Draw("To hit", draft.Hit);
+                var damage = DiceInput.Draw("Damage", draft.Damage);
                 var types = CombatRules.WeaponTypes.ToArray();
                 var type = Math.Max(0, Array.IndexOf(types, draft.WeaponType));
                 ImGui.Combo("Weapon type", ref type, types, types.Length);

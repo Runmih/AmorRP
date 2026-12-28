@@ -8,6 +8,7 @@ state ownership, dependencies and transaction boundaries.
 | --- | --- |
 | src/AmorRP.Plugin/Features/Shell | Settings shell, launcher and dedicated workspace windows |
 | src/AmorRP.Plugin/Features/Seasons | Shared selected context, feature screens, drafts and refresh state |
+| src/AmorRP.Plugin/Features/Terrain | Terrain editor, draft, tile appearance and effect selection rules |
 | src/AmorRP.Plugin/Features/Inventory | Inventory queries and compact inventory tools |
 | src/AmorRP.Plugin/Features/Writing | Writing log snapshot and text helpers |
 | src/AmorRP.Plugin/Features/Trading | Trade window host |
@@ -20,8 +21,8 @@ state ownership, dependencies and transaction boundaries.
 | src/AmorRP.Server/Infrastructure | Persistence, command receipts, security, readiness and proxy/rate limiting |
 | src/AmorRP.Server/Options | Validated deployment policies |
 | src/AmorRP.Core | Pure text/chat/type rules |
-| src/AmorRP.Contracts | Transport shapes and ApiProtocol |
-| tests/AmorRP.Contracts.Tests | Project dependency boundaries |
+| src/AmorRP.Contracts | Transport shapes, effect compatibility and ApiProtocol |
+| tests/AmorRP.Contracts.Tests | Project dependency boundaries and effect compatibility |
 | tests/AmorRP.Plugin.Tests | Linked production helper/coordinator/draft tests |
 | tests/AmorRP.Server.IntegrationTests | HTTP/provider/accounting/upgrade tests against disposable PostgreSQL |
 | deploy/home | Private host Compose, configuration generator and verified build helper |
@@ -33,6 +34,7 @@ state ownership, dependencies and transaction boundaries.
 
 | Task | Start here |
 | --- | --- |
+| Effect eligibility or terrain triggers | [Status effects and terrain](#status-effects-and-terrain) |
 | Season inclusion or lifecycle | Server Features/Seasons/SeasonMemberships.cs, SeasonService.cs and SeasonAccess.cs |
 | Global creation rights | SeasonService.cs, Contracts/Seasons/Seasons.cs and plugin SeasonCreationAccessScreens.cs |
 | Recipe/inventory rules | Server Features/Catalog and Features/Inventory; Core/Items |
@@ -46,6 +48,51 @@ state ownership, dependencies and transaction boundaries.
 | Client/server versions | Directory.Build.props, Contracts/Common/ApiProtocol.cs, plugin ServiceCompatibility.cs and server capabilities |
 | Package publication | .github/workflows, prepare-plugin-repository.py and check-plugin-repository.py |
 | Deployment/update | deploy/home/prepare-update.py, compose.yaml and delivery/home-server.md |
+
+## Status effects and terrain
+
+Start with [EffectCompatibility.cs](../../src/AmorRP.Contracts/Inventory/EffectCompatibility.cs).
+Each row supplies a stable modifier ID, its editor label and the owner-approved
+uses. `Supports` applies additional conditions such as duration and proximity.
+`StatusEffectService.ValidEffect` validates the effect definition itself. Eligibility
+does not replace target checks, permissions or combat rules.
+
+### Unified Content Creator
+
+`ContentCreator.cs` owns the shared library, folders, search and active editor.
+`CreatorSlots.cs` routes clicks and drops through `CreatorLinkOptions`. Source keys
+distinguish effects from abilities even when local IDs match. Both skills and
+terrain use `CreatorEffect`.
+
+`Seasons/TerrainScreens.cs` connects loading, saving and folder selection to
+`Terrain/TerrainEditor.cs`, which draws inside the existing creator. The editor
+receives the effect list, picker, summary and rename callbacks. `TerrainDraft`
+owns the palette, selection, unsaved entry and mode transitions. The board
+and editor share `TerrainAppearance`. Index zero stays reserved for erasing.
+
+To check the UI in game, open **Content Creator → + Create → Terrain**.
+Choose Automatic, search for a saved Moodle-only effect, drag it to Always on
+and verify that turn start rejects it. Switch to a skill and return to the tile.
+Confirm the draft survived, then save and reload to verify the link.
+
+The plugin files below default to `Features/Seasons`. Server paths start at
+`Features`. Search for `EffectUse.` to see both sides of a decision.
+
+| Question | Plugin | Server |
+| --- | --- | --- |
+| Where does the picker get its options? | ContentCreator.cs → CreatorSlots.cs → StatusEffectScreens.cs | Moodles/StatusEffectService.cs resolves saved revisions |
+| Can the tile be saved? | TerrainScreens.cs → Terrain/TerrainEditor.cs → Terrain/TerrainEffectPicker.cs | Combat/TerrainLibraryService.cs → Combat/TerrainEffects.cs, also Roleplay/PlaySessionService.cs on map import |
+| What applies while standing here? | Terrain/TerrainEditor.cs, Always on | Roleplay/SessionTraps.cs resolves Underfoot, Moodles/MoodleService.cs supplies icons and Moodles/StatusEffectService.cs supplies active effects |
+| What fires once? | Terrain/TerrainEditor.cs, turn start and traps | Roleplay/SessionTurns.cs → Roleplay/SessionTraps.cs → Combat/TerrainEffects.cs |
+| How do other systems link effects? | SkillLibraryScreens.cs, GearRecipeScreens.cs, RewardItemEditor.cs, HuntingScreens.cs | Combat/CombatSkills.cs, Combat/Equipment.cs, Catalog/CatalogService.cs, Gathering/GatheringService.Hunts.cs |
+
+For a new use, add a required column to `Rule` and review every effect kind with
+the owner. A new kind needs a complete row. Named enum omissions produce CS8509
+under the repository build settings. Keep the switch expressions exhaustive.
+Update `EffectCompatibilityTests.cs` and the relevant picker and HTTP tests.
+For terrain, run `dotnet test tests/AmorRP.Plugin.Tests --filter FullyQualifiedName~Terrain`
+and the same filter in `tests/AmorRP.Server.IntegrationTests` with a disposable
+`AMORRP_TEST_DATABASE`.
 
 ## Maintenance rules
 

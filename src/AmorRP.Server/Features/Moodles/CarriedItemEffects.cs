@@ -28,7 +28,7 @@ internal static class CarriedItemEffects
         foreach (var design in carried.GroupBy(revision => (revision.CharacterId, revision.DefinitionId)))
         {
             var revision = design.MaxBy(item => item.Revision)!;
-            if (StatusEffectService.Decode(revision.StatusEffectJson) is { CanApplyWhileCarried: true } effect)
+            if (StatusEffectService.Decode(revision.StatusEffectJson) is { } effect && effect.Supports(EffectUse.Carried))
                 active.Add((revision.CharacterId, new(revision.DefinitionId, effect)));
         }
         var sheets = await db.CombatSheets.AsTracking().Where(x => x.CommunityId == season && characters.Contains(x.CharacterId)).ToArrayAsync(ct);

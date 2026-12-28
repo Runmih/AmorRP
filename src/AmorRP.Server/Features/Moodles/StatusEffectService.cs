@@ -52,7 +52,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         var replay = await commands.ReplayAsync(http, scope, body, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(id != Guid.Empty && id == body.Id && PlainText.Error(body.Name, 80) == null &&
-            ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
+            EffectCompatibility.IsKnown(body.Modifier) && ValidEffect(body), 422, "invalid_status_effect", "Enter valid settings for the selected effect type.");
         if (body.Proximity is { } rule)
         {
             ApiFault.Require(rule.GroupId is { } groupId
@@ -60,15 +60,15 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                     : SeasonClassService.Classes(season).Any(entry => entry.Id == rule.ClassId),
                 422, "invalid_proximity_source", "Choose an existing group or class from this season.");
             if (rule.SelfEffect is { } self)
-                ApiFault.Require(self.Id != id && (await FindAsync(seasonId, self, ct)) is { CanApplyAsAuraSelf: true },
+                ApiFault.Require(self.Id != id && (await FindAsync(seasonId, self, ct)) is { } bearer && bearer.Supports(EffectUse.AuraBearer),
                     422, "invalid_aura_self_effect", "Choose a saved, timed effect for the aura bearer.");
         }
         if (body.Dispel?.EffectId is { } target)
             ApiFault.Require(target != id && await LatestAsync(seasonId, target, ct) is { Retired: false } saved
-                && Decode(saved.EffectJson) is { DurationSeconds: > 0 } or { Modifier: "dot" }, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
+                && Decode(saved.EffectJson)?.Supports(EffectUse.DispelTarget) == true, 422, "invalid_dispel_target", "Choose an active buff or debuff from this season.");
         if (body.OnKill is { } outcomes)
             foreach (var outcome in outcomes)
-                ApiFault.Require(outcome.Id != id && (await FindAsync(seasonId, outcome, ct))?.CanTriggerOnKill() == true,
+                ApiFault.Require(outcome.Id != id && (await FindAsync(seasonId, outcome, ct))?.Supports(EffectUse.OnKill) == true,
                     422, "invalid_on_kill_effect", "Choose saved effects that can apply to the attacker on a kill.");
         var previous = await LatestAsync(seasonId, id, ct);
         var current = previous?.Revision ?? 0;
@@ -123,7 +123,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             var applied = await ApplyAsync(seasonId, actor, preview, ct);
             RequireApplied(applied.Applied);
             if (effect.Proximity?.SelfEffect is { } self
-                && await FindAsync(seasonId, self, ct) is { CanApplyAsAuraSelf: true } personal)
+                && await FindAsync(seasonId, self, ct) is { } personal && personal.Supports(EffectUse.AuraBearer))
             {
                 var bearer = personal with
                 {
@@ -176,7 +176,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                 && rule.MaximumStacks is >= 1 and <= StatusProximity.StackLimit
                 && (rule.Mode == "pack" ? rule.SelfEffect == null : rule.MaximumStacks == 1)
                 && (effect.DurationSeconds is >= 15 and <= 86400 || !rule.OnUse && effect.DurationSeconds == 0 && effect.Moodle == null)
-                && effect.Modifier != "display" && effect.Resource == null
+                && effect.Supports(EffectUse.Proximity) && effect.Resource == null
                 && !effect.RestoreFull && !effect.AllowOverflow && effect.Dispel == null
                 && ValidModifier(effect);
         if (effect.Modifier is "upgrade" or "recover")

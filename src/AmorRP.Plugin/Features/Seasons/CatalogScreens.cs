@@ -162,7 +162,7 @@ public sealed partial class SeasonsPanel
                 ? null : LiteralChatText.Error(definitionMessage, ChatLimit);
             DrawRecipeNote(messageError, $"{PlainText.Characters(definitionMessage)}/{ChatLimit} characters · {Encoding.UTF8.GetByteCount(definitionMessage)}/{LiteralChatText.MaximumBytes} bytes");
             if (RecipeType == CraftingTypes.Tome) DrawTomeLesson();
-            else recipeStatus = DrawStatusSelector(recipeStatus, pinnedRecipeStatus);
+            else recipeStatus = DrawStatusSelector(recipeStatus, EffectUse.Consumable, pinnedRecipeStatus);
         }
         ImGui.Spacing();
         if (CraftingTypes.Alchemy.Contains(RecipeType))

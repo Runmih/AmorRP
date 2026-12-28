@@ -169,6 +169,8 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             var previousStackSize = CraftingTypes.HasStackLimit(body.TypeId) ? previous?.MaxStackSize : null;
             if (body.TypeId == CraftingTypes.TempArmor) previousStackSize ??= 1;
             var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
+            ApiFault.Require(body.AppliesWhileCarried || effect == null || effect.Supports(EffectUse.Consumable),
+                422, "invalid_consumable_effect", "Choose a consumable effect.");
             var targeting = body.Potion!.Target;
             ApiFault.Require(targeting == null || targeting is "other" or "either" &&
                 (CraftingTypes.Alchemy.Contains(body.TypeId) || rewardItem) && !body.AppliesWhileCarried && effect != null,
@@ -176,7 +178,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             ApiFault.Require(effect?.Modifier != StatusEffect.Resurrection || targeting == "other",
                 422, "invalid_target", "Resurrection items must target another character.");
             ApiFault.Require(!rewardItem || effect != null, 422, "reward_effect_required", "Choose a status effect for this item.");
-            ApiFault.Require(!body.AppliesWhileCarried || effect is { CanApplyWhileCarried: true },
+            ApiFault.Require(!body.AppliesWhileCarried || effect?.Supports(EffectUse.Carried) == true,
                 422, "invalid_carried_effect", "Choose an ongoing modifier for an item that applies while carried.");
             await RequireCategoryAsync(communityId, body.CategoryId, body.TypeId, ct);
             if ((!id.HasValue || row.GroupId != body.GroupId) && body.GroupId is { } group)

@@ -30,14 +30,5 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     public const string ArmorHp = "armor-hp";
     public const string KillTrigger = "on-kill";
     public const int MaximumKillEffects = 16;
-    public bool CanTriggerOnKill() => Modifier is not (KillTrigger or "upgrade" or Resurrection or "dot");
-    public bool CanTriggerOnHit() => Proximity == null && Modifier is not (KillTrigger or "upgrade" or Resurrection or "recover");
     public StatusEffectReference Reference() => new(Id, Revision);
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanApplyWhileCarried => (DurationSeconds > 0 || Proximity != null)
-        && Modifier is "ac" or "attack" or "check" or "stat" or "hunting-risk";
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanApplyAsAuraSelf => Proximity == null && DurationSeconds > 0 && (CanApplyWhileCarried || Modifier == "display");
 }

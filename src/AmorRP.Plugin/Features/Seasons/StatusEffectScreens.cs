@@ -14,8 +14,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun, StatusEffect.Resurrection, "damage", "dot"];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun", "Resurrection", "Damage", "Damage over turns"];
+    private static readonly string[] StatusModifierIds = EffectCompatibility.Choices.Select(x => x.Modifier).ToArray();
+    private static readonly string[] StatusModifierLabels = EffectCompatibility.Choices.Select(x => x.Label).ToArray();
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -73,12 +73,14 @@ public sealed partial class SeasonsPanel
                     if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
                         Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
             }
-            if (statusDraft is { } draft)
+            if (statusDraft != null && !EffectCompatibility.IsKnown(statusDraft.Modifier))
+                Wrapped("This effect type is unknown. Update Amor RP before editing it.");
+            else if (statusDraft is { } draft)
             {
                 var latest = statusEffects.FirstOrDefault(effect => effect.Id == draft.Id);
                 var name = draft.Name;
                 var duration = draft.DurationSeconds;
-                var modifier = Math.Max(0, Array.IndexOf(StatusModifierIds, draft.Modifier));
+                var modifier = Array.IndexOf(StatusModifierIds, draft.Modifier);
                 var amount = draft.Amount == 0 ? 1 : draft.Amount;
                 var ability = Math.Max(0, Array.IndexOf(SkillAbilities, draft.Ability));
                 var moodle = draft.Moodle;
@@ -132,7 +134,7 @@ public sealed partial class SeasonsPanel
                 else if (!isDispel)
                 {
                     DrawSectionHeading("Mechanics");
-                    if (type is "ac" or "attack" or "check" or "stat" or "hunting-risk")
+                    if ((draft with { Modifier = type }).Supports(EffectUse.Proximity))
                     {
                         var nearby = draft.Proximity != null;
                         ImGui.Checkbox("Proximity effect", ref nearby);
@@ -146,12 +148,12 @@ public sealed partial class SeasonsPanel
                         amount = Math.Clamp(amount, 1, 10);
                         Wrapped("Outside initiative, the duration below blocks attacks and abilities.");
                     }
-                    else if (modifier != 0) ImGui.InputInt(isArmor ? "Armor HP" : type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
+                    else if (type != "display") ImGui.InputInt(isArmor ? "Armor HP" : type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
                     if (proximity == null)
                     {
                         ImGui.InputInt("Duration (seconds)", ref duration);
                         duration = Math.Clamp(duration, 15, 86400);
-                        valid = isKill ? onKill is { Length: > 0 } : modifier == 0 || amount != 0;
+                        valid = isKill ? onKill is { Length: > 0 } : type == "display" || amount != 0;
                     }
                     else
                     {
@@ -162,7 +164,7 @@ public sealed partial class SeasonsPanel
                     }
                     DrawSectionHeading("Moodle");
                     valid &= DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: duration)
-                        && (modifier != 0 || moodle != null);
+                        && (type != "display" || moodle != null);
                 }
                 else valid = dispel?.Kind != "specific" || dispel.EffectId.HasValue;
 
@@ -210,7 +212,7 @@ public sealed partial class SeasonsPanel
             ImGui.TextUnformatted(label);
         }
         if (children.Length >= StatusEffect.MaximumKillEffects) return children;
-        if (CreatorEffect("+ Add effect", e => e.Id != effectId && e.CanTriggerOnKill() &&
+        if (CreatorEffect("+ Add effect", e => e.Id != effectId && e.Supports(EffectUse.OnKill) &&
             children.All(entry => entry.Id != e.Id)) is { } added) children = [.. children, added.Reference()];
         return children;
     }
@@ -259,7 +261,7 @@ public sealed partial class SeasonsPanel
         FieldLabel("Effect on aura bearer");
         Wrapped(label);
         if (selected != null && ImGui.SmallButton("Remove bearer effect")) selected = null;
-        if (CreatorEffect("+ Choose bearer effect", e => e.Id != aura && e.CanApplyAsAuraSelf) is { } choice)
+        if (CreatorEffect("+ Choose bearer effect", e => e.Id != aura && e.Supports(EffectUse.AuraBearer)) is { } choice)
             selected = choice.Reference();
         return selected;
     }
@@ -300,7 +302,7 @@ public sealed partial class SeasonsPanel
         var target = draft.Dispel?.EffectId;
         var selected = statusEffects.FirstOrDefault(effect => effect.Id == target)?.Name;
         Wrapped(selected ?? (target.HasValue ? "Saved effect" : "Choose an effect"));
-        if (CreatorEffect("+ Choose effect to remove", e => (e.DurationSeconds > 0 || e.Modifier == "dot") && e.Id != draft.Id) is { } effect)
+        if (CreatorEffect("+ Choose effect to remove", e => e.Supports(EffectUse.DispelTarget) && e.Id != draft.Id) is { } effect)
             target = effect.Id;
         return new("specific", target);
     }
@@ -346,8 +348,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect? StatusRevision(StatusEffectReference? selected, StatusEffect? pinned) =>
         statusEffects.FirstOrDefault(effect => effect.Reference() == selected) ?? (pinned?.Reference() == selected ? pinned : null);
 
-    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, StatusEffect? pinned = null,
-        bool allowUpgrade = true, bool whileCarried = false, bool proximityOnly = false)
+    private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, EffectUse use, StatusEffect? pinned = null,
+        bool proximityOnly = false)
     {
         ReadStatusEffects();
         var published = statusEffects.FirstOrDefault(effect => effect.Id == selected?.Id);
@@ -359,9 +361,9 @@ public sealed partial class SeasonsPanel
             if (ImGui.SmallButton("Remove effect")) selected = null;
         }
         if (CreatorEffect(proximityOnly ? "+ Add proximity effect" : "+ Add effect", e =>
-            (allowUpgrade || e.Modifier != "upgrade") && (!whileCarried || e.CanApplyWhileCarried)
+            e.Supports(use)
             && (!proximityOnly || e.Proximity != null)) is { } added) selected = added.Reference();
-        if (StatusRevision(selected, pinned) is { } preview) ImGui.TextDisabled(StatusSummary(preview, whileCarried));
+        if (StatusRevision(selected, pinned) is { } preview) ImGui.TextDisabled(StatusSummary(preview, use == EffectUse.Carried));
         return selected;
     }
 }

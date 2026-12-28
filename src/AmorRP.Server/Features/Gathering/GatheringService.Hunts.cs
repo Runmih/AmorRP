@@ -182,7 +182,7 @@ public sealed partial class GatheringService
     private async Task<StatusEffect> InjuryEffectAsync(Guid season, StatusEffectReference reference, CancellationToken ct)
     {
         var effect = await effects.FindAsync(season, reference, ct);
-        ApiFault.Require(effect is { DurationSeconds: > 0 }, 422, "invalid_hunt_injury", "Choose a timed status effect for hunt injuries.");
+        ApiFault.Require(effect?.Supports(EffectUse.HuntingInjury) == true, 422, "invalid_hunt_injury", "Choose a timed status effect for hunt injuries.");
         return effect!;
     }
 }

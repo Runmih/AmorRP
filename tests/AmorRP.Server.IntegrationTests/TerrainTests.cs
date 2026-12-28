@@ -25,13 +25,27 @@ public sealed partial class FoundationTests
         var path = root + "/play-session";
         Task<StatusEffect> Save(StatusEffect e) => Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + e.Id, e);
         var gravity = await Save(new(Guid.NewGuid(), 0, "Gravity", 60, "stat", -2, "STR", new("Gravity", "", 200001, 60, true)));
+        var wet = await Save(new(Guid.NewGuid(), 0, "Wet", 60, "display", 0, null, new("Wet", "", 200002, 60, true)));
         var fire = await Save(new(Guid.NewGuid(), 0, "Fire", 0, "damage", 1, null, null, Damage: new(0, 6, 0)));
         var folder = Guid.NewGuid();
         var folders = root + "/editor-folders/terrain";
         await Command<EditorFolders>(host, HttpMethod.Put, folders, new EditorFolderEdit(0, "create", folder, "Test"));
         var terrain = TerrainLibrary.Default with { Tiles = [.. TerrainLibrary.Default.Tiles, new("Grass", "Floor", "446633", "")], NewFolder = folder };
-        terrain.Tiles[5] = terrain.Tiles[5] with { Mode = "automatic", Always = [gravity.Reference()], TurnStart = [fire.Reference()] };
+        terrain.Tiles[5] = terrain.Tiles[5] with { Mode = "automatic", Always = [gravity.Reference(), wet.Reference()], TurnStart = [fire.Reference()] };
         terrain.Tiles[6] = terrain.Tiles[6] with { Mode = "trap", Hidden = true, Damage = new(1, 1, 2), Manual = [fire.Reference()] };
+        foreach (var invalid in new[]
+        {
+            terrain.Tiles[5] with { TurnStart = [wet.Reference()] },
+            terrain.Tiles[6] with { Manual = [wet.Reference()] }
+        })
+        {
+            var rejected = terrain with { Tiles = [.. terrain.Tiles] };
+            rejected.Tiles[5] = invalid;
+            using var requestInvalid = Request(HttpMethod.Put, root + "/combat/terrain", rejected);
+            using var responseInvalid = await host.SendAsync(requestInvalid, ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, responseInvalid.StatusCode);
+            Assert.Contains("invalid_effect", await responseInvalid.Content.ReadAsStringAsync(ct));
+        }
         await Command<TerrainLibrary>(host, HttpMethod.Put, root + "/combat/terrain", terrain);
         var tree = await host.GetFromJsonAsync<EditorFolders>(folders, ct);
         Assert.Equal(folder, tree!.Placements[TerrainTile.FolderKey(8)]);
@@ -68,6 +82,7 @@ public sealed partial class FoundationTests
         Assert.Contains((await Sheet()).ActiveEffects!, e => e.Name == "Gravity");
         Assert.Equal(hp, (await Sheet()).HitPoints);
         Assert.Contains((await View(host)).Moodles![id], x => x.Effect.Name == "Gravity");
+        Assert.Contains((await View(host)).Moodles![id], x => x.Effect.Name == "Wet");
         var hidden = await View(guest);
         Assert.DoesNotContain(hidden.Cells, c => c.Index == 1);
         Assert.DoesNotContain(hidden.Palette!, t => t.Mode == "trap");
@@ -80,6 +95,7 @@ public sealed partial class FoundationTests
         var pawn = Assert.Single(view.Figurines!);
         await Edit(guest, new("move_figurine", room, Figurine: new(pawn.Id, 1, Version: pawn.Version), TurnId: view.Encounter!.TurnId));
         Assert.DoesNotContain((await Sheet()).ActiveEffects!, e => e.Name == "Gravity");
+        Assert.DoesNotContain((await View(host)).Moodles?.GetValueOrDefault(id) ?? [], x => x.Effect.Name == "Wet");
         Assert.Equal(hp - 2, (await Sheet()).HitPoints);
         async Task Trap(string command) => await Edit(host, new("trap", room, BoardVersion: (await View(host)).BoardVersion,
             Trap: new(1, command, pawn.Id)));

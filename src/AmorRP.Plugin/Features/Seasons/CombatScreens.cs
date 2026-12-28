@@ -32,6 +32,8 @@ public sealed partial class SeasonsPanel
     {
         combatRefresh.Reset();
         combatPolicyRefresh.Reset();
+        ResetEnemyLibrary();
+        ResetTerrainLibrary();
         ResetSkillLibrary();
         resetPotionRefresh.Reset();
         combatSheet = null;
@@ -372,10 +374,7 @@ public sealed partial class SeasonsPanel
                 actionResult = statusTestResult;
                 break;
             case CommandKind.SaveTerrain:
-                terrainDraft = ReadCommand<AmorRP.Contracts.Roleplay.TerrainLibrary>(response.Json);
-                savedTileCount = terrainDraft.Tiles.Length;
-                if (editorFolders.TryGetValue("terrain", out var terrainFolders)) terrainFolders.Refresh.Invalidate();
-                terrainRefresh.Invalidate();
+                AcceptTerrainLibrary(ReadCommand<AmorRP.Contracts.Roleplay.TerrainLibrary>(response.Json));
                 break;
             case CommandKind.SaveEnemies:
                 enemyLibrary = ReadCommand<AmorRP.Contracts.Roleplay.EnemyLibrary>(response.Json);

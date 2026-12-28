@@ -56,6 +56,10 @@ terrain, recipes, tomes and reward items in a searchable tree. Use **+ Create**
 to start a draft, then save it before filing or linking it. Each editor keeps
 its own permissions. Player badges stay in Community.
 
+For automatic terrain, choose **Always on** to display a Moodle while a player
+stands on the tile. Leaving removes the terrain icon. Moodle-only effects are
+unavailable for turn-start triggers and traps.
+
 The season owner can create folders, right-click for subfolders and drag saved
 entries or folders onto a folder or the Library root. Removing a folder moves
 its contents up one level. The combined library starts with copies of existing
