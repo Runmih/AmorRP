@@ -1,15 +1,16 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Numerics;
 using AmorRP.Contracts.Roleplay;
 using Dalamud.Bindings.ImGui;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Features.Skills;
 
-public sealed partial class SeasonsPanel
+internal sealed class SkillPatternEditor
 {
     private int testX = 0, testY = -1;
     private bool erasePattern;
 
-    private int[] PaintPattern(int[]? cells, ref int width, ref bool anchored, int range)
+    public int[] Draw(int[]? cells, ref int width, ref bool anchored, int range)
     {
         if (cells == null)
         {
@@ -20,14 +21,14 @@ public sealed partial class SeasonsPanel
         int[] sizes = [7, 9, 11, 15];
         var choice = Array.IndexOf(sizes, old);
         var anchor = anchored ? 1 : 0;
-        if (BeginFormColumns("PatternFields", 19, 1.5f, 1))
+        if (UiPanels.BeginColumns("PatternFields", 19, 1.5f, 1))
         {
             ImGui.TableNextColumn();
-            FieldLabel("Center pattern on");
+            UiPanels.FieldLabel("Center pattern on");
             ImGui.SetNextItemWidth(-1);
             ImGui.Combo("##Anchor", ref anchor, ["Player", "Selected target cell"], 2);
             ImGui.TableNextColumn();
-            FieldLabel("Grid size");
+            UiPanels.FieldLabel("Grid size");
             ImGui.SetNextItemWidth(-1);
             ImGui.Combo("##Width", ref choice, ["7 × 7", "9 × 9", "11 × 11", "15 × 15"], 4);
             ImGui.EndTable();
@@ -47,9 +48,9 @@ public sealed partial class SeasonsPanel
         var reach = range == 0 ? 16 : range;
         testX = Math.Clamp(testX, -reach, reach);
         testY = Math.Clamp(testY, -reach, reach);
-        if (!BeginFormColumns("PatternBoards", 24, 1, 1)) return cells;
+        if (!UiPanels.BeginColumns("PatternBoards", 24, 1, 1)) return cells;
         ImGui.TableNextColumn();
-        FieldLabel("Paint area · Facing up");
+        UiPanels.FieldLabel("Paint area · Facing up");
         var centerOnTarget = anchored;
         var painted = DrawPatternGrid("##Paint", size, cells.Contains, middle, centerOnTarget ? middle : -1, radius);
         if (painted >= 0 && (anchored || painted != middle))
@@ -61,7 +62,7 @@ public sealed partial class SeasonsPanel
         ImGui.TextDisabled($"{cells.Length} affected cells");
         if (ImGui.Button("Clear")) cells = [];
         ImGui.TableNextColumn();
-        FieldLabel($"Test aim · {Math.Max(Math.Abs(testX), Math.Abs(testY))} / {(range == 0 ? "Unlimited" : range.ToString())}");
+        UiPanels.FieldLabel($"Test aim · {Math.Max(Math.Abs(testX), Math.Abs(testY))} / {(range == 0 ? "Unlimited" : range.ToString())}");
         var span = anchored ? reach + radius : Math.Max(reach, radius);
         var n = span * 2 + 1;
         var caster = n * n / 2;
@@ -74,7 +75,7 @@ public sealed partial class SeasonsPanel
             testX = clicked % n - span;
             testY = clicked / n - span;
         }
-        Wrapped("Blue · Caster    Red · Aim");
+        UiPanels.Wrapped("Blue · Caster    Red · Aim");
         ImGui.EndTable();
         return cells;
     }

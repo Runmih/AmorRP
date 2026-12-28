@@ -186,11 +186,11 @@ public sealed partial class FoundationTests
         var season = await Create(host);
         var root = $"/api/v2/seasons/{season.Id}";
         var path = root + "/play-session";
-        var stun = new StatusEffect(Guid.NewGuid(), 0, "Daze", 15, StatusEffect.Stun, 1, null, null);
+        var stun = new StatusEffect(Guid.NewGuid(), 0, "Daze", 15, StatusEffect.Stun, 1, null, new("Daze", "", 200001, 15, true));
         stun = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + stun.Id, stun);
         var fire = new StatusEffect(Guid.NewGuid(), 0, "Flame", 0, "damage", 2, null, null, Damage: new(0, 6, 0));
         fire = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + fire.Id, fire);
-        var burn = fire with { Id = Guid.NewGuid(), Revision = 0, Name = "Burn", Modifier = "dot", Damage = new(0, 6, 2) };
+        var burn = fire with { Id = Guid.NewGuid(), Revision = 0, Name = "Burn", Modifier = "dot", Moodle = new("Burn", "", 200002, 60, true), Damage = new(0, 6, 2) };
         burn = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + burn.Id, burn);
         var spell = new CombatSkill(Guid.NewGuid(), "Shock", "", "spell", "magic", "selected", "automatic",
             "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference()), new("status", Status: burn.Reference())], 2, Range: 2, Pattern: [17, 10]);
@@ -301,14 +301,29 @@ public sealed partial class FoundationTests
         Assert.Equal(extra.Enemy.Movement, updated.Encounter!.Order.Single(u => u.Pawn == extra.Id).Movement);
         await Edit(new("remove_figurine", room, Figurine: new(Id: extra.Id, Version: updated.Figurines!.Single(p => p.Id == extra.Id).Version)));
         Assert.Equal(3, (await View()).Encounter!.Order.Length);
+        async Task<MoodleGrant[]> Personal() =>
+            (await host.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active;
+        Assert.DoesNotContain(await Personal(), g => g.Effect.Name is "Daze" or "Burn");
+        foreach (var status in new[] { stun, burn })
+            await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{status.Id}/self-test",
+                etag: $"\"status-effect:{status.Id:N}:{status.Revision}\"");
+        var icons = (await View()).Moodles![id];
+        Assert.Equal(1, Assert.Single(icons, icon => icon.Effect.Name == "Daze").Turns);
+        Assert.Equal(2, Assert.Single(icons, icon => icon.Effect.Name == "Burn").Turns);
+        var grants = await Personal();
+        Assert.Null(Assert.Single(grants, g => g.Effect.Name == "Daze").ExpiresAt);
+        Assert.Null(Assert.Single(grants, g => g.Effect.Name == "Burn").ExpiresAt);
         await Edit(new("end_combat", room, TurnId: next.TurnId));
+        Assert.DoesNotContain(await Personal(), g => g.Effect.Name is "Daze" or "Burn");
         Assert.Null((await View()).Encounter);
         var area = new PlaySessionEnemyAttack(targets[0], new(1, 20, 0), new(1, 1, 0), Pattern: [23, 24, 25], Center: 8, Preview: [caster.Id]);
         await Reject(path + "/commands", new PlaySessionEdit("enemy_attack", room, EnemyAttack: area), HttpStatusCode.UnprocessableEntity);
         await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{stun.Id}/self-test",
             etag: $"\"status-effect:{stun.Id:N}:{stun.Revision}\"");
         await Reject(root + "/combat/checks", new CombatCheck("STR"));
+        Assert.NotNull(Assert.Single(await Personal(), g => g.Effect.Name == "Daze").ExpiresAt);
         clock.UtcNow = clock.UtcNow.AddSeconds(16);
+        Assert.DoesNotContain(await Personal(), g => g.Effect.Name == "Daze");
         await Command<CombatRoll>(host, HttpMethod.Post, root + "/combat/checks", new CombatCheck("STR"));
     }
 }

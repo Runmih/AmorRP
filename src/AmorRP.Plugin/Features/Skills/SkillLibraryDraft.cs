@@ -1,7 +1,7 @@
 using AmorRP.Contracts.Combat;
 using AmorRP.Core.Combat;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Features.Skills;
 
 internal sealed class SkillLibraryDraft
 {
@@ -15,7 +15,7 @@ internal sealed class SkillLibraryDraft
 
     public void Refresh(SkillLibrary result)
     {
-        if (result.Version != Saved?.Version) Adopt(result);
+        if (Saved == null || result.Version > Saved.Version) Adopt(result);
     }
 
     public void Adopt(SkillLibrary? snapshot)

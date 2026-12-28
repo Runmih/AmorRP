@@ -36,6 +36,7 @@ public sealed partial class SeasonsPanel
         ResetCombat();
         ResetDiscordViews();
         ResetMoodles();
+        ResetStatusEffects();
         ResetWritingLog();
         ClearBilling(); myBillsRefresh.Reset(); billingPolicyRefresh.Reset();
         inventoryRefresh.Reset(); rosterRefresh.Reset(); policyRefresh.Reset();

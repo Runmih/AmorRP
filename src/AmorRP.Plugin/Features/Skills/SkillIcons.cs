@@ -1,7 +1,7 @@
 using AmorRP.Core.Combat;
 using Dalamud.Interface;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Features.Skills;
 
 internal static class SkillIcons
 {

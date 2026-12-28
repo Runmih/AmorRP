@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AmorRP.Server.Features.Moodles;
 
 public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time,
-    AmorRP.Server.Features.Combat.CharacterProgression progression, SessionProximity proximity, IServiceProvider services)
+    AmorRP.Server.Features.Combat.CharacterProgression progression, ActiveEffectResolver resolver, IServiceProvider services)
 {
     public static void Map(WebApplication app)
     {
@@ -329,26 +329,8 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     internal async Task<AmorRP.Contracts.Combat.ActiveCombatEffect[]> ActiveModifiersAsync(Guid season, Guid character, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
-        var rows = await ReadGrantsAsync(season, [character], now, ct);
-        var timed = rows.Select(row => (Effect: Decode(row.EffectJson)!, row.ExpiresAt)).Where(row => row.Effect.Amount != 0 && row.Effect.Proximity == null)
-            .Select(row => new AmorRP.Contracts.Combat.ActiveCombatEffect(row.Effect.Name, row.Effect.Modifier, row.Effect.Amount, row.Effect.Ability, row.ExpiresAt));
-        var carried = (await CarriedItemEffects.ReadAsync(db, season, character, ct)).Where(item => item.Effect.Proximity == null).Select(item =>
-            new AmorRP.Contracts.Combat.ActiveCombatEffect(item.Effect.Name, item.Effect.Modifier, item.Effect.Amount,
-                item.Effect.Ability, DateTimeOffset.MaxValue, WhileCarried: true));
-        var terrain = new List<ActiveCombatEffect>();
-        var room = await PlaySessionService.BattleFor(db, season, character, ct)
-            ?? await (from r in db.PlaySessions
-                join p in db.PlaySessionPlayers on new { r.SeasonId, SessionId = r.Id } equals new { p.SeasonId, p.SessionId }
-                where r.SeasonId == season && p.CharacterId == character && p.Selected && p.JoinedAt != null
-                select r).FirstOrDefaultAsync(ct);
-        if (room != null && PlaySessionService.ReadFigurines(room).FirstOrDefault(f => f.OwnerId == character) is { } pawn &&
-            await db.Seasons.FindAsync([season], ct) is { } community &&
-            PlaySessionService.Underfoot(room, community, pawn.Index) is { Mode: "automatic", Always: { } links })
-            foreach (var link in links)
-                if (await FindAsync(season, link, ct) is { } effect)
-                    terrain.Add(new(effect.Name, effect.Modifier, effect.Amount, effect.Ability, DateTimeOffset.MaxValue, WhileCarried: true));
-        return [.. timed, .. carried, .. terrain, .. await proximity.EffectsAsync(season, character, ct)];
+        var active = await resolver.ReadAsync(season, character, time.GetUtcNow(), ct);
+        return active.Effects.Select(effect => effect.Modifier()).OfType<ActiveCombatEffect>().ToArray();
     }
 
     internal static async Task<StatusEffectGrantRow[]> ReadGrantsAsync(AmorDbContext db, Guid season, Guid[] characters, DateTimeOffset now, CancellationToken ct)

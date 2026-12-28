@@ -69,9 +69,6 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
             time.GetUtcNow() + ObservationLifetime), ObservationLifetime);
     }
 
-    internal async Task<ActiveCombatEffect[]> EffectsAsync(Guid season, Guid actor, CancellationToken ct) =>
-        (await ReadAsync(season, actor, ct)).Where(effect => effect.Effect.Amount != 0).Select(effect => effect.Modifier()).ToArray();
-
     internal async Task<Active[]> ReadAsync(Guid season, Guid actor, CancellationToken ct)
     {
         var now = time.GetUtcNow();

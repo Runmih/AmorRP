@@ -1,5 +1,5 @@
 using AmorRP.Contracts.Combat;
-using AmorRP.Plugin.Features.Seasons;
+using AmorRP.Plugin.Features.Skills;
 using Xunit;
 
 namespace AmorRP.Plugin.Tests;
@@ -18,12 +18,13 @@ public sealed class SkillLibraryDraftTests
     }
 
     [Fact]
-    public void Same_version_poll_preserves_edits_and_saved_library()
+    public void Same_or_older_version_poll_preserves_edits_and_saved_library()
     {
         var draft = Loaded();
         var edited = original with { Name = "Heavy slash", Effects = [new("damage", 2, 6, "STR")] };
         draft.EditSelected(edited);
         draft.Refresh(new(7, [original]));
+        draft.Refresh(new(6, []));
 
         Assert.True(draft.IsDirty);
         Assert.Equal(edited, draft.Selected);

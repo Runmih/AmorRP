@@ -18,7 +18,8 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
     private const string StatusGate = "Moodles.GetStatusManagerInfoByPlayerV2";
     private const string ApplyGate = "Moodles.AddOrUpdateMoodleByDataByPlayerV2";
     private const string RemoveGate = "Moodles.RemoveMoodlesByPlayerV2";
-    private readonly Dictionary<Guid, (MoodleGrant Grant, DateTimeOffset RefreshAt, string Outcome, bool Verified)> attempts = [];
+    private readonly MoodleSyncState sync = new();
+    internal bool HasTrackedEffects => sync.HasTrackedEffects;
     private string? characterScope, lastAvailability, lastReadError, lastRemoval;
     private DateTimeOffset nextProbe;
     private bool ready;
@@ -29,7 +30,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         if (characterScope != scope)
         {
             ApplicationVerified = null;
-            attempts.Clear();
+            sync.Reset();
             characterScope = scope;
             lastAvailability = lastReadError = lastRemoval = null;
             nextProbe = default;
@@ -84,12 +85,10 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             return;
         }
 
-        var active = grants.Active.Where(g => g.ExpiresAt == null || g.ExpiresAt > grants.ServerTime).Select(g => g.Id).ToHashSet();
-        var removed = grants.Remove.Concat(attempts.Keys.Where(id => !active.Contains(id))).Distinct()
-            .Where(id => statuses.Any(status => status.Id == id)).ToList();
+        var visible = statuses.Select(status => status.Id).ToHashSet();
+        var removed = sync.Removals(grants, visible);
         if (removed.Count > 0) TryRemove(player, removed, report);
         else lastRemoval = null;
-        foreach (var id in attempts.Keys.Where(id => !active.Contains(id)).ToArray()) attempts.Remove(id);
 
         if (grants.Active.Length == 0) ApplicationVerified = null;
         foreach (var grant in grants.Active)
@@ -97,18 +96,15 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             var effect = grant.Effect;
             var remaining = grant.ExpiresAt is { } expiry ? expiry - grants.ServerTime : TimeSpan.FromSeconds(Math.Min(90, effect.DurationSeconds));
             if (remaining < TimeSpan.FromSeconds(1)) continue;
-            var existed = statuses.Any(status => status.Id == grant.Id);
-            var previous = attempts.GetValueOrDefault(grant.Id);
-            if (previous.Grant == grant && (now < previous.RefreshAt || (grant.ExpiresAt != null && existed && previous.Verified))) continue;
+            var existed = visible.Contains(grant.Id);
+            if (!sync.ShouldApply(grant, now, existed)) continue;
 
             MoodleStatus data = (2, grant.Id, effect.IconId, effect.Name, effect.Description, "",
                 (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, 1, 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
             var (outcome, details, verified) = TryApply(player, data, existed);
             ApplicationVerified = verified;
-            if (previous.Grant == null || previous.Outcome != outcome || previous.Grant.Effect != grant.Effect && !verified)
+            if (sync.Record(grant, now, remaining, outcome, verified))
                 report($"{effect.Name} · {outcome}", details, !verified);
-            var retry = grant.ExpiresAt == null ? remaining.TotalSeconds / 2 : 5;
-            attempts[grant.Id] = (grant, now.AddSeconds(retry), outcome, verified);
         }
     }
 
@@ -160,6 +156,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
         try
         {
             var stillPresent = ReadStatuses(player).Count(status => ids.Contains(status.Id));
+            if (stillPresent == 0) sync.ConfirmRemoved(ids);
             ReportChange(ref lastRemoval, stillPresent == 0 ? "Moodles no longer lists the cleared effects." : "Moodles still lists effects after removal.",
                 $"{submitted}\n{StatusGate} returned {stillPresent} matching effect(s).", report, stillPresent != 0);
         }

@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Features.Enemies;
 using AmorRP.Core.Combat;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Plugin.Services.Api;
@@ -10,9 +11,7 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private readonly BackgroundRefresh<EnemyLibrary> enemyRefresh = new(TimeSpan.FromSeconds(15));
-    private EnemyLibrary? enemyLibrary;
-    private EnemyDesign? enemyDraft;
-    private int enemyDraftVersion;
+    private readonly EnemyDraft enemyEditor = new();
     private PanelSlide enemySlide;
     private readonly BackgroundRefresh<EnemyLibrary> spawnRefresh = new(TimeSpan.FromSeconds(15));
     private EnemyLibrary? spawnLibrary;
@@ -20,8 +19,7 @@ public sealed partial class SeasonsPanel
 
     private void ResetEnemyLibrary()
     {
-        enemyLibrary = null;
-        enemyDraft = null;
+        enemyEditor.Accept(null);
         enemyRefresh.Reset();
     }
 
@@ -37,18 +35,11 @@ public sealed partial class SeasonsPanel
     private void ReadEnemies()
     {
         var now = DateTimeOffset.UtcNow;
-        if (enemyRefresh.TryCollect(now, dataGeneration, out var result) && result.Version >= (enemyLibrary?.Version ?? 0))
-            enemyLibrary = result;
+        if (enemyRefresh.TryCollect(now, dataGeneration, out var result))
+            enemyEditor.Refresh(result);
         if (origin is not { } uri || session is not { } actor || community == null) return;
         var path = CombatPath + "/enemies";
         enemyRefresh.Start(now, dataGeneration, requests.Token, ct => client.GetAsync<EnemyLibrary>(uri, path, actor.AccessToken, ct));
-    }
-
-    private void SaveEnemy(EnemyDesign entry)
-    {
-        var current = enemyLibrary!;
-        var rows = current.Entries.Where(e => e.Id != entry.Id).Append(entry).ToArray();
-        Mutate("PUT", CombatPath + "/enemies", current with { Entries = rows }, activity: "Save enemy library");
     }
 
     private void DrawEnemyLibrary()
@@ -56,52 +47,9 @@ public sealed partial class SeasonsPanel
         ReadEnemies();
         ReadSkillLibrary();
         DrawRefreshState(enemyRefresh, "Enemy library");
-        if (enemyLibrary is not { } library) return;
-        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        {
-            if (library.Entries.FirstOrDefault(x => x.Id == enemyDraft?.Id) is { } entry &&
-                ImGui.Button(entry.Enabled ? "Disable enemy" : "Enable enemy"))
-                SaveEnemy(entry with { Enabled = !entry.Enabled });
-            if (enemyDraft is { } draft)
-            {
-                BeginContentCard("EnemyDesign", "Enemy pawn");
-                var (name, _, hp, movement, ac) = draft.Stats;
-                ImGui.InputText("Name", ref name, 61);
-                ImGui.InputInt("HP", ref hp);
-                ImGui.InputInt("Movement", ref movement);
-                ImGui.InputInt("AC", ref ac);
-                var hit = DiceInput.Draw("To hit", draft.Hit);
-                var damage = DiceInput.Draw("Damage", draft.Damage);
-                var types = CombatRules.WeaponTypes.ToArray();
-                var type = Math.Max(0, Array.IndexOf(types, draft.WeaponType));
-                ImGui.Combo("Weapon type", ref type, types, types.Length);
-                DrawSectionHeading("Skills & Spells");
-                var ids = draft.SkillIds ?? [];
-                var options = skillEditor.Saved?.Skills ?? [];
-                foreach (var id in ids)
-                {
-                    var ability = options.FirstOrDefault(s => s.Id == id);
-                    ImGui.PushID(id.ToString());
-                    if (RowAction(FontAwesomeIcon.Trash, "Unassign ability", destructive: true))
-                        ids = ids.Where(x => x != id).ToArray();
-                    ImGui.SameLine();
-                    Wrapped((ability?.Name ?? "Unavailable") + (ability?.Effects.Any(e => e.Kind == "weapon" &&
-                        !e.WeaponTypes!.Contains(types[type])) == true ? " · Requires another weapon" : ""));
-                    ImGui.PopID();
-                }
-                if (CreatorSlot("+ Add skill or spell", "abilities", options.Where(s => !s.AlwaysActive && !ids.Contains(s.Id)).Select(s => s.Id)) is { } added)
-                    ids = [.. ids, added];
-                Wrapped("One action per turn. Enemies use their own dice and spend no AP.");
-                enemyDraft = draft with { Stats = new(name.TrimStart(), hp, hp, movement, ac), Hit = hit, Damage = damage, SkillIds = ids, WeaponType = types[type] };
-                if (enemyDraftVersion != library.Version) Wrapped("Library changed. Select the enemy again.");
-                ImGui.BeginDisabled(enemyDraftVersion != library.Version || !hit.IsValid || !damage.IsValid || hp < 1 ||
-                    string.IsNullOrWhiteSpace(name));
-                if (ActionButton("Save enemy")) SaveEnemy(enemyDraft);
-                ImGui.EndDisabled();
-                EndContentCard();
-            }
-        }
-        ImGui.EndDisabled();
+        if (EnemyEditor.Draw(enemyEditor, skillEditor.Saved?.Skills ?? [],
+                (label, ids) => CreatorSlot(label, "abilities", ids)) is { } request)
+            Mutate("PUT", CombatPath + "/enemies", enemyEditor.ForSave(request), activity: "Save enemy library");
     }
 
     private void DrawSpawnLibrary(PlaySessionView room)

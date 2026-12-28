@@ -78,7 +78,7 @@ public sealed partial class SeasonsPanel
         }
         if (entry.List == "abilities")
         {
-            foreach (var enemy in enemyLibrary?.Entries ?? [])
+            foreach (var enemy in enemyEditor.Saved?.Entries ?? [])
                 if (enemy.SkillIds?.Contains(id) == true) uses.Add("Enemy · " + enemy.Stats.Name);
             foreach (var c in classDraft?.Classes ?? [])
                 if (c.SkillIds?.Contains(id) == true) uses.Add("Class · " + c.Name);

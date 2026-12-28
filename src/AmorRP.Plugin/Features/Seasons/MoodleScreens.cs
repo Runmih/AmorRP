@@ -31,7 +31,7 @@ public sealed partial class SeasonsPanel
                 if (grants.Active.Length == 0 && hadEffects != false)
                     LogMoodleActivity("Amor RP returned no active Moodle effects.", "The server returned 0 active effects for this character.");
                 hadActiveMoodleGrants = grants.Active.Length > 0;
-                if (hadActiveMoodleGrants == true || hadEffects == true || grants.Remove.Length > 0)
+                if (hadActiveMoodleGrants == true || hadEffects == true || grants.Remove.Length > 0 || Moodles.HasTrackedEffects)
                     Moodles.Reconcile(actor.Character.DisplayName, actor.Character.HomeWorldName, actor.Character.HomeWorldId, grants, now, LogMoodleActivity);
             }
             else if (moodleRefresh.Error is { } error)
@@ -62,7 +62,6 @@ public sealed partial class SeasonsPanel
     private void ResetMoodles()
     {
         moodleRefresh.Reset();
-        ResetStatusEffects();
         ResetEditorFolders();
         hadActiveMoodleGrants = null;
         lastMoodleGrantError = null;

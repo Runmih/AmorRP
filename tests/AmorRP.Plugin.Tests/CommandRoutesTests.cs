@@ -89,6 +89,7 @@ public sealed class CommandRoutesTests
     [Fact]
     public void Refresh_targets_are_scoped_to_the_affected_features()
     {
+        Assert.Equal(RefreshTargets.PlaySession | RefreshTargets.Effects, Resolve("POST", "play-session/commands").Refresh);
         Assert.Equal(RefreshTargets.Groups, Resolve("PUT", "groups/{id}/notice").Refresh);
         Assert.Equal(RefreshTargets.Groups | RefreshTargets.Season, Resolve("DELETE", "groups/{id}").Refresh);
         Assert.Equal(RefreshTargets.Season | RefreshTargets.Inventory, Resolve("PUT", "trades/{id}/offers/mine").Refresh);

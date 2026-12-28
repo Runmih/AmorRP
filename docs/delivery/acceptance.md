@@ -60,6 +60,15 @@ records current acceptance status; this checklist describes what to verify.
 - 0.11 Moodles: save a status icon and preview in Recipe Creation. Use two copies
   and check that one timer refreshes. Test reconnect with time remaining, use
   without Moodles, and confirm that permit release clears only its effect.
+- Content Creator and Moodles: with two players and Moodles enabled, drag a saved
+  Moodle-only effect onto Always on terrain. Save, reload, and move the guest onto
+  it outside combat. Check the guest's session icon and actual in-game Moodle.
+  Close the session window, reopen it, then move off the tile during combat.
+  Both icons should clear after synchronization. Trigger a trap with a timed
+  modifier on the guest. Verify the guest gets the Moodle and the host does not.
+  Test a stun and turn damage, then end combat and verify removal. Check that
+  unrelated Moodles remain. Drag a saved effect into a skill, then that saved
+  skill into an enemy. Reopen both entries and verify the links.
 - Seasons: configured administrator creates and activates while a draft is selected.
   Existing and newly verified players follow the active season automatically.
   Creation controls require seasons.create. Repeated refresh preserves assets.

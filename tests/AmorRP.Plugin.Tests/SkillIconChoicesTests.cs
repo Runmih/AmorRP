@@ -1,5 +1,5 @@
 using AmorRP.Core.Combat;
-using AmorRP.Plugin.Features.Seasons;
+using AmorRP.Plugin.Features.Skills;
 using Xunit;
 
 namespace AmorRP.Plugin.Tests;

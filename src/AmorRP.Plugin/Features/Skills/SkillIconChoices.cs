@@ -1,6 +1,6 @@
 using AmorRP.Core.Combat;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Features.Skills;
 
 internal static class SkillIconChoices
 {

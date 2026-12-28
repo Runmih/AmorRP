@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Server.Features.Combat;
 using AmorRP.Server.Infrastructure.Persistence;
@@ -9,6 +10,13 @@ namespace AmorRP.Server.Features.Roleplay;
 
 public sealed partial class PlaySessionService
 {
+    // Outside combat, only the selected joined session supplies terrain effects.
+    internal static Task<PlaySessionRow?> SelectedTerrainRoom(AmorDbContext db, Guid season, Guid character, CancellationToken ct) =>
+        (from r in db.PlaySessions
+         join p in db.PlaySessionPlayers on new { r.SeasonId, SessionId = r.Id } equals new { p.SeasonId, p.SessionId }
+         where r.SeasonId == season && p.CharacterId == character && p.Selected && p.JoinedAt != null
+         select r).FirstOrDefaultAsync(ct);
+
     internal static TerrainTile? Underfoot(PlaySessionRow room, CommunityRow season, int index)
     {
         var cell = JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board)?.FirstOrDefault(c => c.Index == index);

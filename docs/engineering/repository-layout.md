@@ -8,6 +8,9 @@ state ownership, dependencies and transaction boundaries.
 | --- | --- |
 | src/AmorRP.Plugin/Features/Shell | Settings shell, launcher and dedicated workspace windows |
 | src/AmorRP.Plugin/Features/Seasons | Shared selected context, feature screens, drafts and refresh state |
+| src/AmorRP.Plugin/Features/Effects | Effect editor, saved library and private edits |
+| src/AmorRP.Plugin/Features/Skills | Ability fields, patterns, icons and versioned skill draft |
+| src/AmorRP.Plugin/Features/Enemies | Enemy designs, ability links and stale version checks |
 | src/AmorRP.Plugin/Features/Terrain | Terrain editor, draft, tile appearance and effect selection rules |
 | src/AmorRP.Plugin/Features/Inventory | Inventory queries and compact inventory tools |
 | src/AmorRP.Plugin/Features/Writing | Writing log snapshot and text helpers |
@@ -82,7 +85,8 @@ The plugin files below default to `Features/Seasons`. Server paths start at
 | --- | --- | --- |
 | Where does the picker get its options? | ContentCreator.cs → CreatorSlots.cs → StatusEffectScreens.cs | Moodles/StatusEffectService.cs resolves saved revisions |
 | Can the tile be saved? | TerrainScreens.cs → Terrain/TerrainEditor.cs → Terrain/TerrainEffectPicker.cs | Combat/TerrainLibraryService.cs → Combat/TerrainEffects.cs, also Roleplay/PlaySessionService.cs on map import |
-| What applies while standing here? | Terrain/TerrainEditor.cs, Always on | Roleplay/SessionTraps.cs resolves Underfoot, Moodles/MoodleService.cs supplies icons and Moodles/StatusEffectService.cs supplies active effects |
+| What applies while standing here? | Terrain/TerrainEditor.cs, Always on | Moodles/ActiveEffectResolver.cs reads the tile via Roleplay/SessionTraps.cs for both modifiers and icons |
+| Why is a Moodle missing? | Seasons/MoodleScreens.cs → Services/Game/MoodleSyncState.cs and MoodleAdapter.cs | Compare MoodleService.SessionIcons and the target’s /api/v2/me/moodle-effects response with ActiveEffectResolver |
 | What fires once? | Terrain/TerrainEditor.cs, turn start and traps | Roleplay/SessionTurns.cs → Roleplay/SessionTraps.cs → Combat/TerrainEffects.cs |
 | How do other systems link effects? | SkillLibraryScreens.cs, GearRecipeScreens.cs, RewardItemEditor.cs, HuntingScreens.cs | Combat/CombatSkills.cs, Combat/Equipment.cs, Catalog/CatalogService.cs, Gathering/GatheringService.Hunts.cs |
 

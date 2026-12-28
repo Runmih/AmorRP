@@ -165,7 +165,7 @@ internal static class CommandRoutes
         new("PUT", "api/v2/seasons/{seasonId}/badges/designs/{designId}", new(CommandKind.EditBadge, CommandHandler.None, RefreshTargets.Badges)),
         new("POST", "api/v2/seasons/{seasonId}/badges/awards", new(CommandKind.GiveBadge, CommandHandler.None, RefreshTargets.Badges)),
         new("PUT", "api/v2/seasons/{seasonId}/badges/settings", new(CommandKind.EditBadgeSettings, CommandHandler.None, RefreshTargets.Badges)),
-        new("POST", "api/v2/seasons/{seasonId}/play-session/commands", new(CommandKind.EditPlaySession, CommandHandler.None, RefreshTargets.PlaySession)),
+        new("POST", "api/v2/seasons/{seasonId}/play-session/commands", new(CommandKind.EditPlaySession, CommandHandler.None, RefreshTargets.PlaySession | RefreshTargets.Effects)),
         new("PUT", "api/v2/seasons/{seasonId}/ownership-effect", new(CommandKind.EditOwnershipEffect, CommandHandler.None, RefreshTargets.OwnershipEffect | RefreshTargets.Effects)),
         new("PUT", "api/v2/seasons/{seasonId}/classes/{classId}/image", new(CommandKind.SetClassImage, CommandHandler.None, RefreshTargets.Classes)),
         new("DELETE", "api/v2/seasons/{seasonId}/classes/{classId}/image", new(CommandKind.RemoveClassImage, CommandHandler.None, RefreshTargets.Classes)),

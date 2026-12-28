@@ -8,6 +8,19 @@ namespace AmorRP.Plugin.Tests;
 public class TerrainDraftTests
 {
     [Fact]
+    public void Terrain_picker_matches_every_registered_effect_and_rejects_duplicate_revisions()
+    {
+        foreach (var choice in EffectCompatibility.Choices)
+        foreach (var trigger in new[] { EffectUse.TerrainAlways, EffectUse.TerrainTurnStart, EffectUse.TerrainTrap })
+        {
+            var effect = new StatusEffect(Guid.NewGuid(), 2, "Sample", 60, choice.Modifier, 0, null, null,
+                Resource: choice.Modifier == "recover" ? "hp" : null);
+            Assert.Equal(effect.Supports(trigger), TerrainEffectPicker.CanAdd(effect, trigger, []));
+            Assert.False(TerrainEffectPicker.CanAdd(effect, trigger, [new(effect.Id, 1)]));
+        }
+    }
+
+    [Fact]
     public void Creator_preserves_folder_and_draft_when_switching_entries()
     {
         var draft = new TerrainDraft();

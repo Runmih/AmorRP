@@ -73,7 +73,7 @@ internal readonly ref struct TerrainEditor(
         }
         else if (mode == "trap")
         {
-            Wrapped("The host controls this trap. Movement never triggers it.");
+            UiPanels.Wrapped("The host controls this trap. Movement never triggers it.");
             ImGui.Checkbox("Hidden when placed", ref hidden);
             var damage = dice != null;
             ImGui.Checkbox("Enable damage roll", ref damage);
@@ -96,7 +96,7 @@ internal readonly ref struct TerrainEditor(
         var links = saved ?? [];
         ImGui.PushID(label);
         var card = UiPanels.BeginCard("TerrainTrigger", label);
-        Wrapped(help);
+        UiPanels.Wrapped(help);
         foreach (var link in links)
         {
             ImGui.PushID(link.Id.ToString());
@@ -104,7 +104,7 @@ internal readonly ref struct TerrainEditor(
                 links = links.Where(x => x != link).ToArray();
             ImGui.SameLine();
             var match = statusEffects.FirstOrDefault(e => e.Id == link.Id);
-            Wrapped(match == null ? $"Saved effect · revision {link.Revision}" : match.Name +
+            UiPanels.Wrapped(match == null ? $"Saved effect · revision {link.Revision}" : match.Name +
                 (match.Revision == link.Revision ? " · " + summary(match, use == EffectUse.TerrainAlways) : $" · revision {link.Revision}"));
             ImGui.PopID();
         }
@@ -113,12 +113,5 @@ internal readonly ref struct TerrainEditor(
         UiPanels.EndCard(card);
         ImGui.PopID();
         return links;
-    }
-
-    private static void Wrapped(string text)
-    {
-        ImGui.PushTextWrapPos();
-        ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
     }
 }

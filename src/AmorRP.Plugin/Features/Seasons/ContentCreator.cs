@@ -46,8 +46,12 @@ public sealed partial class SeasonsPanel
         foreach (var a in skillEditor.Skills)
             yield return new("abilities", a.Kind == "spell" ? "Spell" : "Skill", a.Id, a.Name,
                 skillEditor.Saved?.Skills.Any(x => x.Id == a.Id) == true);
+        foreach (var e in effectLibrary.NewEntries)
+            yield return new("effects", "Effect", e.Id, string.IsNullOrWhiteSpace(e.Name) ? "New effect" : e.Name, false);
+        foreach (var e in enemyEditor.NewEntries)
+            yield return new("enemies", "Enemy", e.Id, e.Stats.Name, false);
         foreach (var e in statusEffects) yield return new("effects", "Effect", e.Id, e.Name);
-        foreach (var e in enemyLibrary?.Entries ?? []) yield return new("enemies", "Enemy", e.Id, e.Stats.Name);
+        foreach (var e in enemyEditor.Saved?.Entries ?? []) yield return new("enemies", "Enemy", e.Id, e.Stats.Name);
         foreach (var tile in terrain.Entries())
             yield return new("terrain", "Terrain", tile.Id, tile.Name, tile.Saved);
         foreach (var item in definitions)
@@ -70,7 +74,7 @@ public sealed partial class SeasonsPanel
         "Skill" or "Spell" => skillEditor.Saved != null && skillEditor.Skills.Count < SkillLibraryRules.MaximumSkills,
         "Effect" => statusEffectRefresh.HasLoaded,
         "Terrain" => terrain.CanAdd,
-        "Enemy" => enemyLibrary != null,
+        "Enemy" => enemyEditor.Saved != null,
         _ => inventoryRefresh.HasLoaded
     };
 
@@ -103,16 +107,11 @@ public sealed partial class SeasonsPanel
                 creatorId = skillEditor.SelectedId;
                 break;
             case "Enemy":
-                enemyDraftVersion = enemyLibrary!.Version;
-                enemyDraft = id.HasValue ? enemyLibrary.Entries.First(x => x.Id == id)
-                    : new(Guid.NewGuid(), true, new("New enemy"), new(1, 20, 0), new(1, 6, 0));
-                creatorId = enemyDraft.Id;
+                creatorId = enemyEditor.Open(id);
                 break;
             case "Effect":
                 statusTestResult = "";
-                statusDraft = id.HasValue ? statusEffects.First(e => e.Id == id)
-                    : new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
-                creatorId = statusDraft.Id;
+                creatorId = effectLibrary.Open(id);
                 break;
             case "Other":
                 if (id.HasValue) EditRewardItem(definitions.First(x => x.Id == id));

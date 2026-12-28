@@ -64,9 +64,12 @@ PluginTheme scopes the shared palette/rounding around WindowSystem.Draw and rest
 the ImGui stack afterwards. Launcher buttons use one icon renderer and actual window
 state for highlighting/toggling; Trade uses its normal close lifecycle.
 
-The shell owns independent windows. SeasonsPanel partials share current verified
-character/season, feature data and editor state. They are not separate controllers;
-future extraction should follow real state ownership and tests, not filename count.
+The shell owns independent windows. SeasonsPanel coordinates the verified character,
+selected season, permissions, requests and navigation. Content Creator uses one library
+and one set of link controls. Terrain, effect, skill and enemy editors own their
+drafts and render inside the creator. Pass callbacks for shared controls and
+return save requests to the host. Keep API credentials and unrelated drafts out
+of the editor classes.
 Inventory and Writing have independent filters, selection and pagination.
 
 RequestCoordinator distinguishes foreground mutations/reads and background sync,
@@ -85,6 +88,23 @@ adapter and is never automatically resent by receipt recovery.
 Saved sessions, pending commands and personal notes use Windows CurrentUser DPAPI
 and origin/character binding. Preserve serialized keys, cryptographic purposes and
 ImGui window IDs during refactoring. Feature visibility is not server authorization.
+
+## Active effects and Moodles
+
+`EffectCompatibility` defines where an effect can be attached.
+`ActiveEffectResolver` resolves the target's timed grants, carried and equipped
+items, terrain and proximity effects. Each resolved source can supply a combat
+modifier and a Moodle independently. A zero bonus must never suppress a visual.
+The session view supplies its room. Personal and combat reads use the character's
+current battle or the selected joined session. A room-specific effect ends when
+its source disappears. The original saved effect revision remains authoritative.
+
+`MoodleService` adds ownership and character condition icons. Turn-based stun and
+damage share one icon list for both views. The board shows turns remaining and
+the personal feed uses a renewable grant until the turn effect clears. Enemy
+icons stay on the board. The player's local adapter only writes to Moodles after
+checking the logged-in character. It tracks outstanding removals per character
+and retries unconfirmed changes on subsequent polls.
 
 ## Build, protocol and verification
 

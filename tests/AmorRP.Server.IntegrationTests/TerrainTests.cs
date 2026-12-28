@@ -32,7 +32,7 @@ public sealed partial class FoundationTests
         await Command<EditorFolders>(host, HttpMethod.Put, folders, new EditorFolderEdit(0, "create", folder, "Test"));
         var terrain = TerrainLibrary.Default with { Tiles = [.. TerrainLibrary.Default.Tiles, new("Grass", "Floor", "446633", "")], NewFolder = folder };
         terrain.Tiles[5] = terrain.Tiles[5] with { Mode = "automatic", Always = [gravity.Reference(), wet.Reference()], TurnStart = [fire.Reference()] };
-        terrain.Tiles[6] = terrain.Tiles[6] with { Mode = "trap", Hidden = true, Damage = new(1, 1, 2), Manual = [fire.Reference()] };
+        terrain.Tiles[6] = terrain.Tiles[6] with { Mode = "trap", Hidden = true, Damage = new(1, 1, 2), Manual = [gravity.Reference(), fire.Reference()] };
         foreach (var invalid in new[]
         {
             terrain.Tiles[5] with { TurnStart = [wet.Reference()] },
@@ -73,6 +73,8 @@ public sealed partial class FoundationTests
             return (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
         }
         async Task<CombatSheet> Sheet() => (await guest.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        async Task<MoodleGrant[]> Personal(HttpClient client) =>
+            (await client.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active;
         var room = await Edit(host, new("start", Title: "Trial"));
         await Edit(host, new("invite", room, id));
         await Edit(guest, new("accept", room));
@@ -83,10 +85,19 @@ public sealed partial class FoundationTests
         Assert.Equal(hp, (await Sheet()).HitPoints);
         Assert.Contains((await View(host)).Moodles![id], x => x.Effect.Name == "Gravity");
         Assert.Contains((await View(host)).Moodles![id], x => x.Effect.Name == "Wet");
+        var standing = await Personal(guest);
+        var board = (await View(host)).Moodles![id];
+        Assert.Equal(board.Select(x => (x.Effect, x.ExpiresAt)).OrderBy(x => x.Effect.Name),
+            standing.Select(x => (x.Effect, x.ExpiresAt)).OrderBy(x => x.Effect.Name));
+        var wetGrant = Assert.Single(standing, g => g.Effect.Name == "Wet");
+        Assert.Null(wetGrant.ExpiresAt);
+        Assert.Contains(standing, g => g.Effect.Name == "Gravity");
+        Assert.DoesNotContain(await Personal(host), g => g.Effect.Name == "Wet");
         var hidden = await View(guest);
         Assert.DoesNotContain(hidden.Cells, c => c.Index == 1);
         Assert.DoesNotContain(hidden.Palette!, t => t.Mode == "trap");
         await Edit(host, new("begin_combat", room));
+        Assert.Contains(wetGrant, await Personal(guest));
         Assert.Equal(hp - 1, (await Sheet()).HitPoints);
         var view = await View(host);
         await Edit(guest, new("end_turn", room, TurnId: view.Encounter!.TurnId));
@@ -97,6 +108,7 @@ public sealed partial class FoundationTests
         Assert.DoesNotContain((await Sheet()).ActiveEffects!, e => e.Name == "Gravity");
         Assert.DoesNotContain((await View(host)).Moodles?.GetValueOrDefault(id) ?? [], x => x.Effect.Name == "Wet");
         Assert.Equal(hp - 2, (await Sheet()).HitPoints);
+        Assert.DoesNotContain(await Personal(guest), g => g.Effect.Name is "Wet" or "Gravity");
         async Task Trap(string command) => await Edit(host, new("trap", room, BoardVersion: (await View(host)).BoardVersion,
             Trap: new(1, command, pawn.Id)));
         using var request = Request(HttpMethod.Post, path + "/commands", new PlaySessionEdit("trap", room, BoardVersion: view.BoardVersion, Trap: new(1, "roll")));
@@ -114,6 +126,10 @@ public sealed partial class FoundationTests
         Assert.Equal(hp - 6, (await Sheet()).HitPoints);
         await Trap("effects");
         Assert.Equal(hp - 7, (await Sheet()).HitPoints);
+        var trapped = Assert.Single(await Personal(guest), g => g.Effect.Name == "Gravity");
+        Assert.NotNull(trapped.ExpiresAt);
+        Assert.DoesNotContain(await Personal(host), g => g.Effect.Name == "Gravity");
+        Assert.Contains((await View(host)).Moodles![id], icon => icon.Effect == trapped.Effect && icon.ExpiresAt == trapped.ExpiresAt);
         view = await View(guest);
         Assert.False(view.Encounter!.Acted);
         Assert.Contains(view.Rolls, r => r.Action.Contains("Rolled"));

@@ -8,6 +8,13 @@ internal static class UiPanels
     public const ImGuiWindowFlags NoScroll = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
     private const ImGuiTableFlags Columns = ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX;
 
+    public static void Wrapped(string text)
+    {
+        ImGui.PushTextWrapPos();
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
     public static void Heading(string title)
     {
         ImGui.TextColored(PluginTheme.Accent, title);

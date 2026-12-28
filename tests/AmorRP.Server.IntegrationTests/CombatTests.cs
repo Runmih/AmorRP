@@ -48,9 +48,17 @@ public sealed partial class FoundationTests
             row.HitPoints = row.AbilityPoints = 0;
             row.DeadUntil = clock.UtcNow.AddHours(early ? 1 : -1);
             await db.SaveChangesAsync(ct);
+            await db.Entry(row).ReloadAsync(ct);
+            const string feed = "/api/v2/me/moodle-effects";
+            var before = (await target.GetFromJsonAsync<MoodleGrants>(feed, ct))!;
+            if (early) Assert.Equal(row.DeadUntil, Assert.Single(before.Active).ExpiresAt);
+            else Assert.Empty(before.Active);
             if (early) await Command<ConsumptionResult>(owner, HttpMethod.Post, url, use);
             else await scope.ServiceProvider.GetRequiredService<AmorRP.Server.Features.Combat.CombatService>().ReviveExpired(ct);
             var sheet = (await target.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+            var after = (await target.GetFromJsonAsync<MoodleGrants>(feed, ct))!;
+            Assert.Empty(after.Active);
+            if (early) Assert.Contains(Assert.Single(before.Active).Id, after.Remove);
             Assert.Null(sheet.Death);
             Assert.Equal(sheet.MaxHitPoints, sheet.HitPoints);
             Assert.Equal(sheet.MaxAbilityPoints, sheet.AbilityPoints);
@@ -273,7 +281,7 @@ public sealed partial class FoundationTests
         Assert.Equal(12, attack.ArmorClass);
         Assert.Equal(2, attack.Roll.Proficiency);
         Assert.Equal(weaponProfile.Accuracy, attack.Roll.Total - attack.Roll.Die);
-        Assert.Equal(CombatRules.Hits(attack.Roll.Die, attack.Roll.Total, 13), attack.Hit);
+        Assert.Equal(CombatRules.Hits(attack.Roll.Die, attack.Roll.Total, attack.ArmorClass), attack.Hit);
         Assert.Equal(CombatRules.StartingHitPoints - attack.Damage, attack.RemainingHp);
         if (attack.Hit)
         {

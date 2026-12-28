@@ -53,11 +53,14 @@ previous settings.
 
 **Management → Content Creator** combines classes, skills, spells, effects, enemies,
 terrain, recipes, tomes and reward items in a searchable tree. Use **+ Create**
-to start a draft, then save it before filing or linking it. Each editor keeps
+to start a draft, then save it before filing or linking it. You can switch
+between effect and enemy drafts in the tree without losing edits. Drafts stay
+in memory and links use the last saved version. Each editor keeps
 its own permissions. Player badges stay in Community.
 
 For automatic terrain, choose **Always on** to display a Moodle while a player
-stands on the tile. Leaving removes the terrain icon. Moodle-only effects are
+stands on the tile. The player also receives the effect through Moodles when
+the integration is available. Leaving removes both icons after synchronization. Moodle-only effects are
 unavailable for turn-start triggers and traps.
 
 The season owner can create folders, right-click for subfolders and drag saved

@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Features.Skills;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using AmorRP.Contracts.Combat;

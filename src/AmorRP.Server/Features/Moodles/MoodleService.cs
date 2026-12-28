@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AmorRP.Server.Features.Moodles;
 
 public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands, TimeProvider time,
-    SessionProximity proximity)
+    ActiveEffectResolver resolver)
 {
     public static MoodleEffect EnslavementEffect(string? json) =>
         Decode(json) ?? new("Enslaved", "An active ownership permit is in effect.", 200001, 90, true);
@@ -67,20 +67,10 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         var turns = PlaySessionService.Turns(room);
         foreach (var player in players.Where(p => !p.Invited))
         {
-            var icons = (await Grants(player.Id, season, now, ct, true)).Active
-                .Select(g => new SessionMoodle(g.Effect, g.ExpiresAt)).ToList();
             var pawn = figures.FirstOrDefault(f => f.OwnerId == player.Id);
-            if (pawn != null)
-            {
-                if (PlaySessionService.Underfoot(room, season, pawn.Index) is { Mode: "automatic", Always: { } links })
-                    foreach (var link in links)
-                    {
-                        var json = await db.StatusEffectRevisions.Where(r => r.CommunityId == season.Id &&
-                            r.Id == link.Id && r.Revision == link.Revision).Select(r => r.EffectJson).SingleOrDefaultAsync(ct);
-                        if (StatusEffectService.Decode(json)?.Moodle is { } icon) icons.Add(new(icon));
-                    }
-                AddTurns(pawn.Id, icons);
-            }
+            var icons = (await Grants(player.Id, season, now, ct, room)).Active
+                .Select(g => new SessionMoodle(g.Effect, g.ExpiresAt)).ToList();
+            if (pawn != null) AddTurns(pawn.Id, icons);
             if (icons.Count > 0) result[player.Id] = icons.ToArray();
         }
         foreach (var pawn in figures.Where(f => f.Enemy != null))
@@ -95,43 +85,29 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         void AddTurns(Guid id, List<SessionMoodle> icons)
         {
             var unit = turns?.Order.FirstOrDefault(u => u.Pawn == id);
-            if (unit is { Stun: > 0, StunIcon: { } stun }) icons.Add(new(stun, Turns: unit.Stun));
-            foreach (var dot in unit?.TurnDamage ?? [])
-                if (dot.Moodle is { } icon) icons.Add(new(icon, Turns: dot.Damage?.Turns));
+            icons.AddRange(ActiveEffectResolver.TurnIcons(unit).Select(turn => turn.Icon));
         }
     }
 
-    private async Task<MoodleGrants> Grants(Guid actor, CommunityRow? season, DateTimeOffset now, CancellationToken ct, bool session = false)
+    private async Task<MoodleGrants> Grants(Guid actor, CommunityRow? season, DateTimeOffset now, CancellationToken ct,
+        PlaySessionRow? room = null)
     {
         var statuses = await db.StatusGrants.AsNoTracking()
             .Where(x => x.CharacterId == actor && x.ExpiresAt > now).ToArrayAsync(ct);
         var permits = await db.OwnershipPermits.AsNoTracking().Where(x => x.CharacterId == actor).ToArrayAsync(ct);
         var active = new List<MoodleGrant>();
         var remove = new List<Guid>();
-        foreach (var row in statuses)
-        {
-            if (row.CommunityId == season?.Id && StatusEffectService.Decode(row.EffectJson) is { Proximity: null, Moodle: { } moodle })
-                active.Add(new(row.Id, moodle, row.ExpiresAt));
-            else remove.Add(row.Id);
-        }
         if (season != null)
         {
-            if (!session && await PlaySessionService.BattleFor(db, season.Id, actor, ct) is { } battle)
-                foreach (var dot in PlaySessionService.Turns(battle)!.Order.Single(x => x.Player == actor).TurnDamage ?? [])
-                    if (dot.Moodle is { } icon)
-                        active.Add(new(EffectId(season.Id, actor, "turn-damage", dot.Id.ToString("N")), icon, null));
-            foreach (var item in await CarriedItemEffects.ReadAsync(db, season.Id, actor, ct))
-                if (item.Effect is { Proximity: null, Moodle: { } visual })
-                    active.Add(new(EffectId(season.Id, actor, "carried-item", item.DefinitionId.ToString("N")), visual, null));
-            foreach (var effect in await proximity.ReadAsync(season.Id, actor, ct))
-            {
-                if (effect.Effect.Moodle is not { } visual) continue;
-                var kind = effect.ForBearer ? "aura-bearer" : "proximity";
-                if (effect.Effect.Proximity?.Mode == "pack") visual = WithPowerCount(visual, effect.Stacks);
-                active.Add(new(EffectId(season.Id, actor, kind, effect.SourceEffectId.ToString("N")), visual,
-                    effect.WhileGranted ? null : effect.ExpiresAt));
-            }
+            var resolved = await resolver.ReadAsync(season.Id, actor, now, ct, room, statuses);
+            active.AddRange(resolved.Effects.Select(effect => effect.Moodle()).OfType<MoodleGrant>());
+            // SessionIcons adds turn counts separately for players and enemies.
+            if (room == null)
+                foreach (var turn in ActiveEffectResolver.TurnIcons(resolved.Unit))
+                    active.Add(new(EffectId(season.Id, actor, turn.Kind, turn.Source.ToString("N")), turn.Icon.Effect, null));
         }
+        var activeIds = active.Select(g => g.Id).ToHashSet();
+        remove.AddRange(statuses.Where(row => !activeIds.Contains(row.Id)).Select(row => row.Id));
         var ownershipEffect = EnslavementEffect(season?.OwnershipEffectJson);
         foreach (var permit in permits)
         {
@@ -149,7 +125,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
             var id = EffectId(state.CommunityId, actor, "combat", "downed");
             var dead = EffectId(state.CommunityId, actor, "combat", "dead");
             var weak = EffectId(state.CommunityId, actor, "combat", "weakness");
-            if (rules?.ShowDead == true && state.CommunityId == season?.Id && state.DeadUntil.HasValue)
+            if (rules?.ShowDead == true && state.CommunityId == season?.Id && state.DeadUntil > now)
                 active.Add(new(dead, rules.DeadMoodle(), state.DeadUntil));
             else remove.Add(dead);
             if (rules?.ShowWeakness == true && state.CommunityId == season?.Id && !state.DeadUntil.HasValue && state.WeakUntil > now)

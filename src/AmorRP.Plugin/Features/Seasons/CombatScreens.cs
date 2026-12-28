@@ -360,8 +360,7 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.DeleteStatusEffect:
                 var deleted = ReadCommand<StatusEffect>(response.Json);
-                statusEffects = statusEffects.Where(effect => effect.Id != deleted.Id).ToArray();
-                if (statusDraft?.Id == deleted.Id) statusDraft = null;
+                effectLibrary.Delete(deleted.Id);
                 statusEffectRefresh.Invalidate();
                 break;
             case CommandKind.TestStatusEffect:
@@ -377,11 +376,9 @@ public sealed partial class SeasonsPanel
                 AcceptTerrainLibrary(ReadCommand<AmorRP.Contracts.Roleplay.TerrainLibrary>(response.Json));
                 break;
             case CommandKind.SaveEnemies:
-                enemyLibrary = ReadCommand<AmorRP.Contracts.Roleplay.EnemyLibrary>(response.Json);
+                enemyEditor.Accept(ReadCommand<AmorRP.Contracts.Roleplay.EnemyLibrary>(response.Json));
                 enemyRefresh.Invalidate();
                 spawnRefresh.Invalidate();
-                enemyDraft = enemyLibrary.Entries.FirstOrDefault(e => e.Id == enemyDraft?.Id);
-                enemyDraftVersion = enemyLibrary.Version;
                 break;
             case CommandKind.SaveSkillLibrary:
                 AcceptSkillLibrary(ReadCommand<SkillLibrary>(response.Json));
