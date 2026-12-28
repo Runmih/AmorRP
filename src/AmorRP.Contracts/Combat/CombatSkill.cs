@@ -11,7 +11,9 @@ public sealed record CombatSkill(Guid Id, string Name, string Description, strin
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Radius = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? Pattern = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TriggerWeaponEffects = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DamageStatus = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DamageStatus = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PatternSize = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AnchorAtTarget = false);
 
 public sealed record SkillEffect(string Kind, int DiceCount = 0, int DiceSides = 0, string? Ability = null, StatusEffectReference? Status = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? WeaponTypes = null);

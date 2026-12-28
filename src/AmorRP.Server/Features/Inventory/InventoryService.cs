@@ -7,6 +7,7 @@ using AmorRP.Server.Features.Authentication;
 using AmorRP.Server.Features.Catalog;
 using AmorRP.Server.Features.Gathering;
 using AmorRP.Server.Features.Moodles;
+using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
@@ -253,6 +254,24 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             if (recipient != actor) await communities.TargetAsync(communityId, recipient, true, ct);
             if (use.PotionSlot is { } slot)
                 await combat.RequirePotionSlotAsync(community, member, slot, holding.Id, ct);
+            if (CraftingTypes.Alchemy.Contains(holding.TypeId))
+            {
+                var room = await PlaySessionService.BattleFor(db, communityId, actor, ct);
+                if (room == null)
+                    ApiFault.Require(use.TurnId == null, 409, "combat_ended", "Combat has ended.");
+                else
+                {
+                    var battle = PlaySessionService.Turns(room)!;
+                    ApiFault.Require(battle.Current.Player == actor && (use.TurnId == null || use.TurnId == battle.TurnId),
+                        409, "not_your_turn", "Wait for your turn to use a potion.");
+                    ApiFault.Require(!battle.PotionUsed, 409, "potion_used", "You already used a potion this turn.");
+                    var sheet = await CharacterProgression.SheetAsync(db, communityId, actor, false, ct);
+                    ApiFault.Require(sheet.HitPoints > 0 && sheet.DeadUntil == null && battle.Current.Stun == 0 &&
+                        !(await effects.ActiveModifiersAsync(communityId, actor, ct)).Any(e => e.Kind == StatusEffect.Stun),
+                        409, "cannot_drink", "Downed, dead or stunned players cannot use potions.");
+                    PlaySessionService.Store(room, battle with { PotionUsed = true });
+                }
+            }
             message = revision.UseMessage;
             ApiFault.Require(!use.ChatConsent || ItemText.Chat(message, policy.Value.ChatMessageTextElements), 422, "invalid_message", "Potion message is not safe for posting.");
             if (holding.TypeId == CraftingTypes.Tome)

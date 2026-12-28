@@ -90,7 +90,7 @@ public sealed partial class PlaySessionService
                 if (remaining.Length == 0) room.Encounter = null;
                 else if (index >= 0) Store(room, battle with { Order = remaining, Index = index });
                 else Store(room, battle with { Order = remaining, Index = battle.Index % remaining.Length,
-                    TurnId = Guid.NewGuid(), Acted = false, Moved = 0, Round = battle.Round + (battle.Index == remaining.Length ? 1 : 0) });
+                    TurnId = Guid.NewGuid(), Acted = false, PotionUsed = false, Moved = 0, Round = battle.Round + (battle.Index == remaining.Length ? 1 : 0) });
             }
             return;
         }

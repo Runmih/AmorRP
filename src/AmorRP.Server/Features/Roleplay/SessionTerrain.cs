@@ -12,7 +12,7 @@ public sealed partial class PlaySessionService
     internal static TerrainLibrary Terrain(CommunityRow season) => season.TerrainLibraryJson == null
         ? TerrainLibrary.Default : JsonSerializer.Deserialize<TerrainLibrary>(season.TerrainLibraryJson)!;
 
-    private static TerrainTile[] Palette(PlaySessionRow room, CommunityRow season) =>
+    internal static TerrainTile[] Palette(PlaySessionRow room, CommunityRow season) =>
         room.TerrainPalette == null ? Terrain(season).Tiles : JsonSerializer.Deserialize<TerrainTile[]>(room.TerrainPalette)!;
 
     internal static void ValidateTiles(TerrainTile[] tiles) =>

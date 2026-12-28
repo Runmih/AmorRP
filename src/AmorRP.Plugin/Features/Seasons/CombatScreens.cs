@@ -373,6 +373,8 @@ public sealed partial class SeasonsPanel
                 break;
             case CommandKind.SaveTerrain:
                 terrainDraft = ReadCommand<AmorRP.Contracts.Roleplay.TerrainLibrary>(response.Json);
+                savedTileCount = terrainDraft.Tiles.Length;
+                if (editorFolders.TryGetValue("terrain", out var terrainFolders)) terrainFolders.Refresh.Invalidate();
                 terrainRefresh.Invalidate();
                 break;
             case CommandKind.SaveEnemies:

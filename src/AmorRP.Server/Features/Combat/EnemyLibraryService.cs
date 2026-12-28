@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Core.Items;
+using AmorRP.Core.Combat;
 using AmorRP.Server.Features.Seasons;
 using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Infrastructure.Persistence;
@@ -19,17 +20,20 @@ public sealed partial class CombatService
     }
 
     private Task<IResult> SaveTerrain(HttpContext h, Guid id, TerrainLibrary body, CancellationToken ct) =>
-        CommandAsync(h, id, body, "combat.terrain", (season, member, op) =>
+        CommandAsync(h, id, body, "combat.terrain", async (season, member, op) =>
         {
             SeasonAccess.Action(season, member, "terrain.edit");
             var current = PlaySessionService.Terrain(season);
             ApiFault.Require(body.Version == current.Version && body.Tiles != null && body.Tiles.Length >= current.Tiles.Length,
                 409, "terrain_changed", "Reload the current palette.");
             PlaySessionService.ValidateTiles(body.Tiles!);
-            var saved = body with { Version = current.Version + 1 };
+            await ValidateTerrain(season.Id, body.Tiles!, ct);
+            if (body.NewFolder is { } folder && body.Tiles!.Length == current.Tiles.Length + 1)
+                EditorFolderService.FileTerrain(season, current.Tiles.Length, folder);
+            var saved = body with { Version = current.Version + 1, NewFolder = null };
             season.TerrainLibraryJson = JsonSerializer.Serialize(saved);
             op.Summary = "Saved terrain library.";
-            return Task.FromResult(saved);
+            return saved;
         }, ct);
 
     internal static EnemyLibrary Enemies(CommunityRow season) => season.EnemyLibraryJson == null
@@ -49,14 +53,17 @@ public sealed partial class CombatService
         {
             SeasonAccess.Action(season, member, "enemies.edit");
             ApiFault.Require(Enemies(season).Version == body.Version, 409, "library_changed", "Reload enemy designs before editing.");
+            var available = Library(season).Skills.Where(s => !s.AlwaysActive).Select(s => s.Id).ToHashSet();
             ApiFault.Require(body.Entries is { Length: <= 256 } entries && entries.All(e =>
                 e is { Enabled: _, Stats: { } stats, Hit.IsValid: true, Damage.IsValid: true } && e.Id != Guid.Empty &&
                 PlainText.Error(stats.Name, PlaySessionEdit.MaximumEnemyName) == null &&
                 stats.MaxHitPoints is >= 1 and <= PlaySessionEdit.MaximumEnemyHitPoints && stats.HitPoints == stats.MaxHitPoints &&
                 stats.ArmorClass is >= 0 and <= PlaySessionEdit.MaximumEnemyArmorClass &&
-                stats.Movement is >= 0 and <= PlaySessionEdit.MaximumEnemyMovement && AttackPattern.Valid(e.Pattern))
+                stats.Movement is >= 0 and <= PlaySessionEdit.MaximumEnemyMovement && AttackPattern.Valid(e.Pattern)
+                && CombatRules.WeaponTypes.Contains(e.WeaponType)
+                && (e.SkillIds == null || e.SkillIds.All(available.Contains) && e.SkillIds.Distinct().Count() == e.SkillIds.Length))
                 && entries.DistinctBy(e => e.Id).Count() == entries.Length,
-                422, "invalid_enemy", "Check enemy names, stats, dice and attack patterns.");
+                422, "invalid_enemy", "Check enemy names, stats, dice and assigned abilities.");
             var saved = body with { Version = body.Version + 1 };
             season.EnemyLibraryJson = JsonSerializer.Serialize(saved);
             op.Summary = "Updated the enemy library.";

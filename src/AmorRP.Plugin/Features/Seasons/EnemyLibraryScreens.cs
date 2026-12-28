@@ -1,3 +1,4 @@
+using AmorRP.Core.Combat;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Ui;
@@ -46,6 +47,7 @@ public sealed partial class SeasonsPanel
     private void DrawEnemyLibrary()
     {
         ReadEnemies();
+        ReadSkillLibrary();
         DrawRefreshState(enemyRefresh, "Enemy library");
         if (enemyLibrary is not { } library) return;
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
@@ -88,11 +90,34 @@ public sealed partial class SeasonsPanel
                 ImGui.InputInt("AC", ref ac);
                 var hit = DrawEnemyDice("To hit", draft.Hit);
                 var damage = DrawEnemyDice("Damage", draft.Damage);
-                var pattern = PaintPattern(draft.Pattern);
-                enemyDraft = draft with { Stats = new(name.TrimStart(), hp, hp, movement, ac), Hit = hit, Damage = damage, Pattern = pattern };
+                var types = CombatRules.WeaponTypes.ToArray();
+                var type = Math.Max(0, Array.IndexOf(types, draft.WeaponType));
+                ImGui.Combo("Weapon type", ref type, types, types.Length);
+                DrawSectionHeading("Skills & Spells");
+                var ids = draft.SkillIds ?? [];
+                var options = skillEditor.Saved?.Skills ?? [];
+                foreach (var id in ids)
+                {
+                    var ability = options.FirstOrDefault(s => s.Id == id);
+                    ImGui.PushID(id.ToString());
+                    if (RowAction(FontAwesomeIcon.Trash, "Unassign ability", destructive: true))
+                        ids = ids.Where(x => x != id).ToArray();
+                    ImGui.SameLine();
+                    Wrapped((ability?.Name ?? "Unavailable") + (ability?.Effects.Any(e => e.Kind == "weapon" &&
+                        !e.WeaponTypes!.Contains(types[type])) == true ? " · Requires another weapon" : ""));
+                    ImGui.PopID();
+                }
+                if (ImGui.BeginCombo("##EnemyAbilities", "+ Add skill or spell"))
+                {
+                    foreach (var skill in options.Where(s => !s.AlwaysActive && !ids.Contains(s.Id)).OrderBy(s => s.Name))
+                        if (ImGui.Selectable($"{skill.Name} · {skill.Kind}##{skill.Id}")) ids = [.. ids, skill.Id];
+                    ImGui.EndCombo();
+                }
+                Wrapped("One action per turn. Enemies use their own dice and spend no AP.");
+                enemyDraft = draft with { Stats = new(name.TrimStart(), hp, hp, movement, ac), Hit = hit, Damage = damage, SkillIds = ids, WeaponType = types[type] };
                 if (enemyDraftVersion != library.Version) Wrapped("Library changed. Select the enemy again.");
                 ImGui.BeginDisabled(enemyDraftVersion != library.Version || !hit.IsValid || !damage.IsValid || hp < 1 ||
-                    string.IsNullOrWhiteSpace(name) || !AttackPattern.Valid(pattern));
+                    string.IsNullOrWhiteSpace(name));
                 if (ActionButton("Save enemy")) SaveEnemy(enemyDraft);
                 ImGui.EndDisabled();
                 EndContentCard();
@@ -126,25 +151,4 @@ public sealed partial class SeasonsPanel
         ImGui.EndTable();
     }
 
-    private static int[]? PaintPattern(int[]? cells, bool caster = false)
-    {
-        var enabled = cells != null;
-        if (ImGui.Checkbox("Custom area", ref enabled)) cells = enabled ? (caster ? [16, 17, 18] : [23, 24, 25]) : null;
-        if (cells == null) return null;
-        Wrapped(caster ? "The + is your pawn. Paint facing up. The pattern turns toward your aim." : "Paint affected cells. The + marks the anchor you place on the board.");
-        if (ImGui.Button("Slash")) cells = (caster ? [16, 17, 18] : [23, 24, 25]);
-        ImGui.SameLine();
-        if (ImGui.Button("Cone")) cells = caster ? [17, 9, 10, 11, 1, 2, 3, 4, 5] : [8, 9, 10, 11, 12, 16, 17, 18, 24];
-        if (caster) { ImGui.SameLine(); if (ImGui.Button("Line")) cells = [17, 10, 3]; }
-        var size = Math.Max(10, Math.Min(ImGui.GetFrameHeight(), (ImGui.GetContentRegionAvail().X - 6 * ImGui.GetStyle().ItemSpacing.X) / 7));
-        for (var i = 0; i < 49; i++)
-        {
-            if (i % 7 != 0) ImGui.SameLine();
-            var on = cells.Contains(i);
-            if (UiPanels.TintedButton((i == 24 ? "+" : "") + "###Pattern" + i, new(size),
-                on ? PluginTheme.SelectedButton : ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg]))
-                cells = on ? cells.Where(c => c != i).ToArray() : [.. cells, i];
-        }
-        return cells;
-    }
 }

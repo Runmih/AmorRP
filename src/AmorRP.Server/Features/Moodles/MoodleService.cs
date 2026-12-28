@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AmorRP.Contracts.Common;
+using AmorRP.Contracts.Roleplay;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
@@ -53,6 +54,55 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var now = time.GetUtcNow();
         var season = await db.Seasons.AsNoTracking().SingleOrDefaultAsync(s => !s.Deleted && s.SeasonState == "active", ct);
+        var grants = await Grants(actor, season, now, ct);
+        h.Response.Headers.CacheControl = "no-store";
+        return Results.Json(grants);
+    }
+
+    internal async Task<Dictionary<Guid, SessionMoodle[]>> SessionIcons(CommunityRow season, PlaySessionRow room,
+        PlaySessionPlayer[] players, DateTimeOffset now, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, SessionMoodle[]>();
+        var figures = PlaySessionService.ReadFigurines(room);
+        var turns = PlaySessionService.Turns(room);
+        foreach (var player in players.Where(p => !p.Invited))
+        {
+            var icons = (await Grants(player.Id, season, now, ct, true)).Active
+                .Select(g => new SessionMoodle(g.Effect, g.ExpiresAt)).ToList();
+            var pawn = figures.FirstOrDefault(f => f.OwnerId == player.Id);
+            if (pawn != null)
+            {
+                if (PlaySessionService.Underfoot(room, season, pawn.Index) is { Mode: "automatic", Always: { } links })
+                    foreach (var link in links)
+                    {
+                        var json = await db.StatusEffectRevisions.Where(r => r.CommunityId == season.Id &&
+                            r.Id == link.Id && r.Revision == link.Revision).Select(r => r.EffectJson).SingleOrDefaultAsync(ct);
+                        if (StatusEffectService.Decode(json)?.Moodle is { } icon) icons.Add(new(icon));
+                    }
+                AddTurns(pawn.Id, icons);
+            }
+            if (icons.Count > 0) result[player.Id] = icons.ToArray();
+        }
+        foreach (var pawn in figures.Where(f => f.Enemy != null))
+        {
+            var icons = (pawn.Effects ?? []).Where(e => e.ExpiresAt > now && e.Definition.Moodle != null)
+                .Select(e => new SessionMoodle(e.Definition.Moodle!, e.ExpiresAt)).ToList();
+            AddTurns(pawn.Id, icons);
+            if (icons.Count > 0) result[pawn.Id] = icons.ToArray();
+        }
+        return result;
+
+        void AddTurns(Guid id, List<SessionMoodle> icons)
+        {
+            var unit = turns?.Order.FirstOrDefault(u => u.Pawn == id);
+            if (unit is { Stun: > 0, StunIcon: { } stun }) icons.Add(new(stun, Turns: unit.Stun));
+            foreach (var dot in unit?.TurnDamage ?? [])
+                if (dot.Moodle is { } icon) icons.Add(new(icon, Turns: dot.Damage?.Turns));
+        }
+    }
+
+    private async Task<MoodleGrants> Grants(Guid actor, CommunityRow? season, DateTimeOffset now, CancellationToken ct, bool session = false)
+    {
         var statuses = await db.StatusGrants.AsNoTracking()
             .Where(x => x.CharacterId == actor && x.ExpiresAt > now).ToArrayAsync(ct);
         var permits = await db.OwnershipPermits.AsNoTracking().Where(x => x.CharacterId == actor).ToArrayAsync(ct);
@@ -66,7 +116,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         }
         if (season != null)
         {
-            if (await PlaySessionService.BattleFor(db, season.Id, actor, ct) is { } battle)
+            if (!session && await PlaySessionService.BattleFor(db, season.Id, actor, ct) is { } battle)
                 foreach (var dot in PlaySessionService.Turns(battle)!.Order.Single(x => x.Player == actor).TurnDamage ?? [])
                     if (dot.Moodle is { } icon)
                         active.Add(new(EffectId(season.Id, actor, "turn-damage", dot.Id.ToString("N")), icon, null));
@@ -109,8 +159,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
                 active.Add(new(id, downedEffect, null));
             else remove.Add(id);
         }
-        h.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new MoodleGrants(active.ToArray(), remove.ToArray(), now));
+        return new MoodleGrants(active.ToArray(), remove.ToArray(), now);
     }
 
     public async Task<IResult> PolicyAsync(HttpContext h, Guid id, OwnershipEffectPolicy? edit, CancellationToken ct)

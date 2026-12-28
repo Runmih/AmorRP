@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Seasons;
+using AmorRP.Contracts.Roleplay;
 using Xunit;
 
 namespace AmorRP.Server.IntegrationTests;
@@ -124,7 +125,28 @@ public sealed partial class FoundationTests
         var usePath = root + $"/inventory/{potion.Id}/use";
         using (var stale = Request(HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 0)))
         using (var response = await client.SendAsync(stale, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        var used = await Command<ConsumptionResult>(client, HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 9));
+        Task<Guid> Edit(PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, root + "/play-session/commands", edit);
+        async Task<PlaySessionView> View()
+        {
+            using var r = await client.PostAsync(root + "/play-session/presence", null, ct);
+            r.EnsureSuccessStatusCode();
+            return (await r.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!;
+        }
+        var room = await Edit(new("start", Title: "Potion test"));
+        await Edit(new("place_figurine", room, Figurine: new(Index: 0, Label: "P")));
+        await Edit(new("begin_combat", room));
+        var view = await View();
+        Assert.Equal(potion.Id, view.Potions![9]!.Id);
+        var turn = view.Encounter!.TurnId;
+        var used = await Command<ConsumptionResult>(client, HttpMethod.Post, usePath, new ConsumptionRequest(potion.Version, false, "", 9, TurnId: turn));
+        var after = await View();
+        Assert.True(after.Encounter!.PotionUsed);
+        Assert.False(after.Encounter.Acted);
+        using (var duplicate = Request(HttpMethod.Post, usePath, new ConsumptionRequest(used.Holding.Version, false, "")))
+        using (var response = await client.SendAsync(duplicate, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await Edit(new("end_turn", room, TurnId: turn));
+        Assert.False((await View()).Encounter!.PotionUsed);
+        await Edit(new("end_combat", room, TurnId: (await View()).Encounter!.TurnId));
         Assert.Equal(1, used.Holding.Available);
         var persisted = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
         Assert.Equal(1, persisted.Potions![9]!.Available);

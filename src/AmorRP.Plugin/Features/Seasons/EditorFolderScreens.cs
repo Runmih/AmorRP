@@ -146,6 +146,8 @@ public sealed partial class SeasonsPanel
         if (CanEditFolders(state) && ImGui.BeginPopupContextItem($"EditorFolderMenu##{folder.Id:N}"))
         {
             ImGui.BeginDisabled(!CanEditFolders(state));
+            if (state.Key == "terrain" && ImGui.MenuItem("New terrain", "", false, CanAddTerrain))
+                AddTerrain(folder.Id);
             if (ImGui.MenuItem("New subfolder", "", false, data.Folders.Length < EditorFolders.MaximumFolders))
                 BeginFolderNameEdit(state, data, null, folder.Id);
             if (ImGui.MenuItem("Rename")) BeginFolderNameEdit(state, data, folder, folder.ParentId);

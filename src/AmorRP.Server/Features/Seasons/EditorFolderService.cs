@@ -6,6 +6,7 @@ using AmorRP.Core.Items;
 using AmorRP.Server.Features.Authentication;
 using AmorRP.Server.Features.Catalog;
 using AmorRP.Server.Features.Combat;
+using AmorRP.Server.Features.Roleplay;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -34,11 +35,21 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         season.OwnerCharacterId == member.CharacterId ||
         SeasonCapabilities.MayOrganize(list, key => SeasonAccess.HasAction(season, member, key));
 
-    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "enemies" or "abilities" or "tomes" or "other";
+    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "terrain" or "enemies" or "abilities" or "tomes" or "other";
 
     private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
         ? new(StringComparer.Ordinal)
         : JsonSerializer.Deserialize<Dictionary<string, EditorFolders>>(season.EditorFoldersJson)!;
+
+    internal static void FileTerrain(CommunityRow season, int index, Guid folder)
+    {
+        var lists = Lists(season);
+        var current = ReadList(lists, "terrain");
+        RequireFolder(current.Folders.FirstOrDefault(f => f.Id == folder));
+        current.Placements[AmorRP.Contracts.Roleplay.TerrainTile.FolderKey(index)] = folder;
+        lists["terrain"] = current with { Version = current.Version + 1 };
+        season.EditorFoldersJson = JsonSerializer.Serialize(lists);
+    }
 
     private static EditorFolders ReadList(Dictionary<string, EditorFolders> lists, string list) =>
         lists.TryGetValue(list, out var folders) ? folders : new(0, [], []);
@@ -64,7 +75,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
                 .Select(c => c.Id).ToHashSet();
             folders = folders with { Placements = folders.Placements.Where(pair => allowed.Contains(pair.Key)).ToDictionary() };
         }
-        else if (list is not ("enemies" or "abilities" or "classes" or "effects" or "other") && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
+        else if (list is not ("terrain" or "enemies" or "abilities" or "classes" or "effects" or "other") && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
         {
             var assigned = folders.Placements.Keys.ToArray();
             var groups = GroupRecipes.Memberships(db, seasonId, actor);
@@ -179,6 +190,8 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
     private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
     {
         if (list == "classes") return SeasonClassService.Classes(season).Any(row => row.Id == id);
+        if (list == "terrain") return Enumerable.Range(1, PlaySessionService.Terrain(season).Tiles.Length - 1)
+            .Any(i => AmorRP.Contracts.Roleplay.TerrainTile.FolderKey(i) == id);
         if (list == "enemies") return CombatService.Enemies(season).Entries.Any(e => e.Id == id);
         if (list == "abilities") return CombatService.Library(season).Skills.Any(row => row.Id == id);
         if (list == "effects") return await db.StatusEffectRevisions.AnyAsync(row => row.CommunityId == season.Id && row.Id == id, ct);

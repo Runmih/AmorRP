@@ -117,48 +117,97 @@ public sealed partial class SeasonsPanel
         var range = skill.Range;
         var radius = skill.Radius;
         var pattern = skill.Pattern;
+        var width = skill.PatternSize;
+        var anchored = skill.AnchorAtTarget;
 
         ImGui.PushID(skill.Id.ToString("N"));
         BeginContentCard("AbilityCard", "Ability");
-        var icon = DrawSkillIconPicker(skill.Icon);
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(-1);
-        FocusTreeEntryName(skill.Id);
-        ImGui.InputTextWithHint("##AbilityName", "Name", ref name, SkillLibraryRules.MaximumNameLength * 4 + 1);
-        FieldLabel("Description");
-        ImGui.InputTextMultiline("##AbilityDescription", ref description, SkillLibraryRules.MaximumDescriptionLength * 4 + 1, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
-        ImGui.BeginDisabled(!CanEdit("skills.edit") || !CanEdit("spells.edit"));
-        ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
-        ImGui.EndDisabled();
+        var icon = skill.Icon;
         var trigger = skill.TriggerWeaponEffects;
+        if (BeginFormColumns("Identity", 26, 2, 1, .7f))
+        {
+            ImGui.TableNextColumn();
+            FieldLabel("Ability name");
+            icon = DrawSkillIconPicker(skill.Icon);
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(-1);
+            FocusTreeEntryName(skill.Id);
+            ImGui.InputTextWithHint("##AbilityName", "Name", ref name, SkillLibraryRules.MaximumNameLength * 4 + 1);
+            ImGui.TableNextColumn();
+            FieldLabel("Category");
+            ImGui.BeginDisabled(!CanEdit("skills.edit") || !CanEdit("spells.edit"));
+            ImGui.Combo("##Category", ref kind, ["Skill", "Spell"], 2);
+            ImGui.EndDisabled();
+            ImGui.TableNextColumn();
+            FieldLabel("AP cost");
+            ImGui.BeginDisabled(alwaysActive);
+            ImGui.InputInt("##Cost", ref apCost, 0);
+            ImGui.EndDisabled();
+            ImGui.EndTable();
+        }
         if (kind == 1) ImGui.Checkbox("Always active", ref alwaysActive);
         else alwaysActive = false;
-        if (alwaysActive)
-            Wrapped("Proximity effects run while the character has access to this spell.");
-        else
+        FieldLabel("Description");
+        ImGui.InputTextMultiline("##AbilityDescription", ref description, SkillLibraryRules.MaximumDescriptionLength * 4 + 1,
+            new(-1, ImGui.GetTextLineHeightWithSpacing() * 2));
+        if (alwaysActive) Wrapped("Proximity effects run while the character has access to this spell.");
+        EndContentCard();
+        if (!alwaysActive && BeginFormColumns("AbilityRules", 32, 1, 1))
         {
-            ImGui.InputInt("AP cost", ref apCost);
-            ImGui.Combo("Target", ref target, ["Self", "Selected player"], 2);
+            ImGui.TableNextColumn();
+            BeginContentCard("TargetingCard", "Targeting");
+            FieldLabel("Target");
+            ImGui.Combo("##Target", ref target, ["Self", "Selected target"], 2);
             if (target != 0)
             {
-                DrawSectionHeading("Session board");
-                ImGui.InputInt("Range (0 = unlimited)", ref range);
-                pattern = PaintPattern(pattern, caster: true);
-                if (pattern == null) ImGui.InputInt("Area radius (0 = single)", ref radius);
-                else radius = 0;
-                if (radius > 0 || pattern != null) Wrapped(trigger || skill.Effects.Any(effect => effect.Kind is "damage" or "weapon" || statusEffects.Any(s => s.Id == effect.Status?.Id && s.Damage != null))
-                    ? "Hits enemy pawns in the highlighted area." : "Affects players in the highlighted area.");
+                var mode = pattern != null ? 2 : radius > 0 ? 1 : 0;
+                if (BeginFormColumns("TargetArea", 18, 1, 1))
+                {
+                    ImGui.TableNextColumn();
+                    FieldLabel("Range (0 = unlimited)");
+                    ImGui.InputInt("##Range", ref range, 0);
+                    ImGui.TableNextColumn();
+                    FieldLabel("Area");
+                    ImGui.Combo("##Area", ref mode, ["Single target", "Radius", "Custom area"], 3);
+                    ImGui.EndTable();
+                }
+                if (mode == 1)
+                {
+                    FieldLabel("Radius");
+                    ImGui.InputInt("##Radius", ref radius, 0);
+                }
+                radius = mode == 1 ? Math.Clamp(radius, 1, 8) : 0;
+                if (mode != 2) pattern = null;
+                else pattern ??= [];
             }
-            if (target != 0) ImGui.Checkbox("Trigger weapon effects on hit", ref trigger);
-            DrawSectionHeading("Resolution");
-            ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
-            if (resolution != 0)
-                ImGui.Combo(resolution == 1 ? "Attack ability" : "Target's saving throw", ref rollAbility, SkillAbilities, SkillAbilities.Length);
-            if (resolution == 2) ImGui.InputInt("Save DC", ref saveDc);
+            EndContentCard();
+            ImGui.TableNextColumn();
+            BeginContentCard("ResolutionCard", "Resolution");
+            FieldLabel("Roll");
+            ImGui.Combo("##Resolution", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
+            if (resolution != 0 && BeginFormColumns("SkillCheck", 17, 1.5f, 1))
+            {
+                ImGui.TableNextColumn();
+                FieldLabel(resolution == 1 ? "Attack ability" : "Saving throw ability");
+                ImGui.Combo("##RollAbility", ref rollAbility, SkillAbilities, SkillAbilities.Length);
+                ImGui.TableNextColumn();
+                if (resolution == 2)
+                {
+                    FieldLabel("Save DC");
+                    ImGui.InputInt("##SaveDC", ref saveDc, 0);
+                }
+                ImGui.EndTable();
+            }
+            EndContentCard();
+            ImGui.EndTable();
         }
-        EndContentCard();
-
-        DrawSectionHeading("Effects");
+        if (!alwaysActive && target != 0 && pattern != null)
+        {
+            BeginContentCard("CustomArea", "Custom area");
+            pattern = PaintPattern(skill.Pattern, ref width, ref anchored, Math.Clamp(range, 0, 16));
+            EndContentCard();
+        }
+        DrawSectionHeading("Traits");
         var effects = skill.Effects;
         for (var index = 0; index < effects.Length; index++)
         {
@@ -175,7 +224,24 @@ public sealed partial class SeasonsPanel
             if (effects == skill.Effects) effects = effects.ToArray();
             effects[index] = edited;
         }
-        if (ImGui.Button("+ Add effect")) effects = [.. effects, new("status")];
+        if (ImGui.Button("+ Add trait"))
+        {
+            if (alwaysActive) effects = [.. effects, new("status")];
+            else ImGui.OpenPopup("AddTrait");
+        }
+        if (ImGui.BeginPopup("AddTrait"))
+        {
+            if (ImGui.MenuItem("Damage")) effects = [.. effects, new("damage", 1, 6)];
+            if (ImGui.MenuItem("Healing")) effects = [.. effects, new("healing", 1, 6)];
+            if (ImGui.MenuItem("Status effect")) effects = [.. effects, new("status")];
+            if (ImGui.MenuItem("Weapon damage")) effects = [.. effects, new("weapon", WeaponTypes: [])];
+            ImGui.EndPopup();
+        }
+        if (!alwaysActive && target != 0)
+        {
+            ImGui.Checkbox("Trigger weapon effects on hit", ref trigger);
+            ImGui.TextDisabled(trigger ? "Also applies the equipped weapon’s on-hit effects." : "Only the listed traits apply.");
+        }
         ImGui.PopID();
         return skill with
         {
@@ -185,6 +251,8 @@ public sealed partial class SeasonsPanel
             Resolution = alwaysActive ? "automatic" : resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },
             RollAbility = SkillAbilities[rollAbility], SaveDc = Math.Clamp(saveDc, 1, 30), Effects = effects,
             Range = alwaysActive || target == 0 ? 0 : Math.Clamp(range, 0, 16),
+            PatternSize = alwaysActive || target == 0 || pattern == null ? 0 : width,
+            AnchorAtTarget = !alwaysActive && target != 0 && pattern != null && anchored,
             Pattern = alwaysActive || target == 0 ? null : pattern,
             Radius = alwaysActive || target == 0 ? 0 : Math.Clamp(radius, 0, 8),
             ApCost = alwaysActive ? 0 : Math.Clamp(apCost, 0, ProgressionRules.MaximumApCost), AlwaysActive = alwaysActive
@@ -193,7 +261,7 @@ public sealed partial class SeasonsPanel
 
     private SkillEffect DrawSkillEffect(SkillEffect current, int index, bool passive, out bool remove)
     {
-        BeginContentCard("SkillEffectCard", $"Effect {index + 1}");
+        BeginContentCard("SkillEffectCard", $"Trait {index + 1}");
         if (passive)
         {
             remove = RowAction(FontAwesomeIcon.Trash, "Remove effect", destructive: true);
@@ -210,11 +278,16 @@ public sealed partial class SeasonsPanel
         {
             Wrapped("Uses equipped weapon dice and damage modifier. Select eligible weapons.");
             var types = current.WeaponTypes ?? [];
-            foreach (var type in CombatRules.WeaponTypes)
+            FieldLabel("Eligible weapons");
+            if (ImGui.BeginCombo("##WeaponTypes", types.Length == 0 ? "Choose weapon types" : string.Join(", ", types)))
             {
-                var enabled = types.Contains(type);
-                if (ImGui.Checkbox(type, ref enabled))
-                    types = enabled ? [.. types, type] : types.Where(t => t != type).ToArray();
+                foreach (var type in CombatRules.WeaponTypes)
+                {
+                    var enabled = types.Contains(type);
+                    if (ImGui.Checkbox(type, ref enabled))
+                        types = enabled ? [.. types, type] : types.Where(t => t != type).ToArray();
+                }
+                ImGui.EndCombo();
             }
             EndContentCard();
             return new("weapon", WeaponTypes: types);

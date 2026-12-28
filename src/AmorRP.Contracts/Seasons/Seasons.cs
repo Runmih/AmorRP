@@ -21,7 +21,7 @@ public static class SeasonCapabilities
     public static bool MayOrganize(string list, Func<string, bool> hasPermission) => list switch
     {
         "abilities" => hasPermission("skills.edit") && hasPermission("spells.edit"),
-        "classes" or "effects" or "enemies" => hasPermission(list + ".edit"),
+        "classes" or "effects" or "terrain" or "enemies" => hasPermission(list + ".edit"),
         _ => false
     };
     public const string PreviewDraft = "season.draft.preview";

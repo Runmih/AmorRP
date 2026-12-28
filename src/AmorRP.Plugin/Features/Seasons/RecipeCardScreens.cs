@@ -16,7 +16,16 @@ public sealed partial class SeasonsPanel
 
     private void DrawRecipeIdentity(Definition? readOnly, bool existingDraft = false)
     {
-        if (!BeginFormColumns("RecipeIdentity", 27, 1, 1.1f, 1.95f)) return;
+        var gear = readOnly == null && recipeDiscipline == CraftingDiscipline.Blacksmithing;
+        if (gear)
+        {
+            var wide = ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 32;
+            if (!(wide ? BeginFormColumns("GearIdentity", 0, 1.55f, 1, 1.25f, 1.1f)
+                : BeginFormColumns("CompactGearIdentity", 16, 1, 1))) return;
+            ImGui.TableNextColumn();
+            DrawRecipeName();
+        }
+        else if (!BeginFormColumns("RecipeIdentity", 27, 1, 1.1f, 1.95f)) return;
         ImGui.TableNextColumn();
         if (readOnly == null)
         {
@@ -33,22 +42,27 @@ public sealed partial class SeasonsPanel
         else DrawRecipeValue("Item type", TypeName(readOnly.TypeId));
 
         ImGui.TableNextColumn();
-        if (readOnly == null) DrawRecipeAccessField(existingDraft);
+        if (readOnly == null) DrawRecipeAccessField(existingDraft, gear);
         else DrawRecipeValue("Recipe access", RecipeAccessLabel(readOnly.GroupId, readOnly.Private));
 
-        ImGui.TableNextColumn();
-        if (readOnly == null)
+        if (!gear)
         {
-            FieldLabel("Item name");
-            FocusTreeEntryName(definitionEditId);
-            LimitedInput("##RecipeName", ref definitionName, RecipeNameLimit);
-            DrawRecipeNote(RecipeNameError, $"{PlainText.Characters(definitionName)}/{RecipeNameLimit} characters");
+            ImGui.TableNextColumn();
+            if (readOnly == null) DrawRecipeName();
+            else DrawRecipeValue("Item name", readOnly.Name, highlighted: true);
         }
-        else DrawRecipeValue("Item name", readOnly.Name, highlighted: true);
         ImGui.EndTable();
     }
 
-    private void DrawRecipeAccessField(bool existingDraft)
+    private void DrawRecipeName()
+    {
+        FieldLabel("Item name");
+        FocusTreeEntryName(definitionEditId);
+        LimitedInput("##RecipeName", ref definitionName, RecipeNameLimit);
+        DrawRecipeNote(RecipeNameError, $"{PlainText.Characters(definitionName)}/{RecipeNameLimit} characters");
+    }
+
+    private void DrawRecipeAccessField(bool existingDraft, bool separateGroup)
     {
         var groups = communityGroups.Where(group => group.IsMember).ToArray();
         var locked = existingDraft && !Owner;
@@ -61,6 +75,7 @@ public sealed partial class SeasonsPanel
             definitionGroupOnly = access == 1;
             definitionPrivate = access == 2;
         }
+        if (separateGroup) ImGui.TableNextColumn();
         FieldLabel("Group");
         ImGui.BeginDisabled(!definitionGroupOnly);
         var groupLabel = definitionGroup.HasValue ? RecipeAccessLabel(definitionGroup) : definitionGroupOnly ? "Choose a group" : "—";

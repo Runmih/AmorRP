@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AmorRP.Server.Features.Roleplay;
 
 public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess sessions, SeasonAccess seasons, CommandStore commands,
-    TimeProvider time, CombatService combat, SessionProximity proximity)
+    TimeProvider time, CombatService combat, SessionProximity proximity, Moodles.MoodleService moodles)
 {
     private const int PlayerLimit = PlaySessionPresence.MaximumParticipants;
     private const int RollLimit = 100;
@@ -111,16 +111,33 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             .ToArray();
         var rolls = await db.PlaySessionRolls.Where(row => row.SeasonId == room.SeasonId && row.SessionId == room.Id)
             .OrderByDescending(row => row.At).ThenByDescending(row => row.Id).Take(RollLimit).Select(row => row.Result).ToArrayAsync(ct);
-        var (libraryVersion, skills, attack, canAct, ap) = await combat.SessionActionsAsync(season, member, ct);
+        var (libraryVersion, skills, attack, canAct, ap, potions) = await combat.SessionActionsAsync(season, member, ct);
+        var palette = Palette(room, season);
+        var visible = VisibleBoard(room, palette, host);
+        var labels = room.TerrainLabels == null ? null : JsonSerializer.Deserialize<string[]>(room.TerrainLabels);
+        if (!host)
+        {
+            // Keep palette indexes stable without revealing unused trap names or descriptions.
+            palette = palette.ToArray();
+            for (var i = 0; i < palette.Length; i++)
+            {
+                if (palette[i].Mode != "trap" || visible.Any(cell => cell.Color == i)) continue;
+                palette[i] = palette[0];
+                if (labels != null && i < labels.Length) labels[i] = "";
+            }
+        }
         return new(room.Id, room.Title, room.HostId, room.BoardVersion, players,
-            JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? [],
+            visible,
             rolls.Select(json => JsonSerializer.Deserialize<PlaySessionRoll>(json)!).ToArray(),
             ReadFigurines(room).Select(figure => figure with { Effects = null, Design = host ? figure.Design : null }).ToArray(),
             room.Notes, room.NotesVersion, room.GridSize, room.CellSize,
             ReadHostNotes(room).GetValueOrDefault(member.CharacterId) ?? new(""),
             libraryVersion, skills, attack, canAct, room.GridRows, ap, ProximityEnabled: await proximity.EnabledAsync(season.Id, ct), Encounter: Turns(room),
-            TerrainLabels: room.TerrainLabels == null ? null : JsonSerializer.Deserialize<string[]>(room.TerrainLabels),
-            InviteCode: host ? room.InviteCode : null, Palette: Palette(room, season));
+            TerrainLabels: labels,
+            InviteCode: host ? room.InviteCode : null, Palette: palette,
+            EnemySkills: host && Turns(room)?.Current is { Player: null } turn
+                ? CombatService.EnemyActions(season, ReadFigurines(room).FirstOrDefault(p => p.Id == turn.Pawn)?.Design)
+                : null, Potions: potions, Moodles: await moodles.SessionIcons(season, room, players, now, ct));
     }
 
     private async Task<Dictionary<Guid, CharacterVitals>> RosterVitals(CommunityRow season, PlaySessionPlayerRow[] roster, CancellationToken ct)
@@ -154,7 +171,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(season.SeasonState == "active", 409, "season_read_only", "Choose the active season to use Session.");
-        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "join_code" or "code" or "close" or "paint" or "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "template" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
+        ApiFault.Require(IsFigurineAction(edit.Action) || edit.Action is "join_code" or "code" or "close" or "trap" or "paint" or "start" or "accept" or "decline" or "leave" or "invite" or "host" or "kick" or "cell" or "select" or "notes" or "host_notes" or "layout" or "template" or "enemy_stats" or "enemy_attack" or "begin_combat" or "end_combat" or "end_turn",
             422, "invalid_session_action", "Choose a supported session action.");
         var now = time.GetUtcNow();
         var receipt = commands.New(h, scope, edit, actor, seasonId, "play_session." + edit.Action);
@@ -369,10 +386,21 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 db.PlaySessionPlayers.Remove(target!);
                 room.InviteCode = null;
                 break;
+            case "trap":
+                await UseTrap(season, room, edit, now, ct);
+                break;
             case "cell":
                 ChangeCell(room, edit, Palette(room, season).Length);
                 break;
             case "template":
+                if (edit.Template?.Palette is { } imported)
+                {
+                    ValidateTiles(imported);
+                    var approved = Terrain(season).Tiles.Select(t => JsonSerializer.Serialize(t)).ToHashSet();
+                    ApiFault.Require(imported.All(t => t.Mode == "normal" || approved.Contains(JsonSerializer.Serialize(t))),
+                        422, "unknown_terrain", "Use this season’s saved traps and automatic tiles.");
+                    await combat.ValidateTerrain(season.Id, imported, ct);
+                }
                 ApplyTemplate(room, edit);
                 break;
             case "layout":
@@ -388,36 +416,28 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
                 ChangeEnemy(room, edit.Figurine);
                 break;
             case "enemy_attack":
+                if (edit.EnemyAttack is { SkillId: not null } cast)
+                {
+                    ApiFault.Require(battle != null, 409, "combat_ended", "Start combat first.");
+                    CheckTurn(battle!, edit.TurnId, null, cast.AttackerId);
+                    var health = await RosterVitals(season, roster, ct);
+                    Store(room, battle! with { Acted = true });
+                    var results = await combat.CastEnemyAsync(season, room, cast, receipt, health, ct);
+                    foreach (var result in results)
+                        await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), result.Actor,
+                            $"{result.Skill} → {result.Target}", result.Roll, result.RollDetail ?? "", receipt.OccurredAt), ct);
+                    break;
+                }
                 if (battle != null)
                 {
                     CheckTurn(battle, edit.TurnId, null, edit.EnemyAttack?.AttackerId);
                     if (edit.EnemyAttack is { } roll && RequireEnemy(room, roll.AttackerId).Design is { } design)
-                        ApiFault.Require(roll.ToHit == design.Hit && roll.Damage == design.Damage &&
-                            (roll.Pattern ?? []).SequenceEqual(design.Pattern ?? []),
+                        ApiFault.Require(roll.ToHit == design.Hit && roll.Damage == design.Damage,
                             409, "attack_changed", "Use the placed enemy’s attack.");
                     Store(room, battle with { Acted = true });
                 }
                 else ApiFault.Require(edit.TurnId == null, 409, "combat_ended", "Combat ended.");
-                if (edit.EnemyAttack is { Pattern: { } pattern } area)
-                {
-                    ApiFault.Require(AttackPattern.Valid(pattern) && area.Center is >= 0 && area.Center < room.GridSize * room.GridRows,
-                        422, "invalid_area", "Choose a valid area.");
-                    var health = await RosterVitals(season, roster, ct);
-                    var victims = AttackPattern.Players(ReadFigurines(room), room.GridSize, area.Center!.Value, pattern, area.Rotation)
-                        .Where(f => health.TryGetValue(f.OwnerId!.Value, out var hp) && hp.HitPoints > 0).ToArray();
-                    ApiFault.Require(victims.Length > 0 && area.Preview != null && victims.Select(f => f.Id).SequenceEqual(area.Preview),
-                        409, "preview_changed", "Review the affected players again.");
-                    foreach (var pawn in victims)
-                    {
-                        var (result, _) = await combat.EnemyAttackAsync(season, room, roster,
-                            area with { PlayerId = pawn.OwnerId, EnemyId = null }, receipt, ct);
-                        await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), result.Attacker,
-                            $"Area attack → {result.Target}", result.Roll, HitDetail(result), receipt.OccurredAt), ct);
-                    }
-                    receipt.SubjectCharacterId = null;
-                    receipt.Summary = $"Area attack against {victims.Length} players.";
-                    break;
-                }
+                ApiFault.Require(edit.EnemyAttack?.Pattern == null, 422, "invalid_area", "Use an assigned skill or spell for area attacks.");
                 var (hit, attack) = await combat.EnemyAttackAsync(season, room, roster, edit.EnemyAttack, receipt, ct);
                 await AppendRoll(db, room.SeasonId, room.Id, new(receipt.Id, hit.Attacker, $"Attack → {hit.Target}", hit.Roll,
                     HitDetail(hit), receipt.OccurredAt), ct);
@@ -471,7 +491,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         ApiFault.Require(template.Cells!.Length <= template.Layout!.CellCount && template.Cells.All(c => ValidCell(c, template.Layout.CellCount, template.Palette?.Length ?? 8))
             && template.Cells.Select(c => c.Index).Distinct().Count() == template.Cells.Length,
             422, "invalid_board_cell", "Invalid or duplicate terrain cell.");
-        room.Board = JsonSerializer.Serialize(template.Cells);
+        room.Board = JsonSerializer.Serialize(template.Cells.Select(c => c with { LastRoll = null }));
         room.TerrainLabels = JsonSerializer.Serialize(template.Labels);
     }
 
@@ -481,7 +501,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
         ApiFault.Require(ValidCell(cell, room.GridSize * room.GridRows, colors), 422, "invalid_board_cell", "Choose a board cell, a palette color, and optional text.");
         ApiFault.Require(room.BoardVersion == edit.BoardVersion, 409, "session_board_changed", "The board changed. Reopen the cell before editing.");
         var cells = (JsonSerializer.Deserialize<PlaySessionCell[]>(room.Board) ?? []).Where(item => item.Index != cell!.Index).ToList();
-        if (cell!.Color != 0 || !string.IsNullOrWhiteSpace(cell.Text)) cells.Add(cell with { Text = cell.Text.Trim() });
+        if (cell!.Color != 0 || !string.IsNullOrWhiteSpace(cell.Text)) cells.Add(new(cell.Index, cell.Color, cell.Text.Trim()));
         room.Board = JsonSerializer.Serialize(cells);
         room.BoardVersion++;
     }

@@ -68,28 +68,35 @@ public sealed partial class SeasonsPanel
             var twoHanded = gear.TwoHanded;
             var weaponTypes = CombatRules.WeaponTypes.ToArray();
             var weaponType = Array.IndexOf(weaponTypes, gear.WeaponType ?? CombatRules.OtherWeaponType);
-            FieldLabel("Weapon type");
-            ImGui.Combo("##WeaponType", ref weaponType, weaponTypes, weaponTypes.Length);
-            if (BeginFormColumns("WeaponDice", 23, 1.45f, .75f, 1))
+            var range = gear.Range;
+            if (ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 32
+                ? BeginFormColumns("WeaponDice", 0, 1.55f, 1.1f, 1, 1.1f, .85f)
+                : BeginFormColumns("CompactWeaponDice", 16, 1, 1))
             {
                 ImGui.TableNextColumn();
-                FieldLabel("Attack & damage stat");
+                FieldLabel("Weapon type");
+                ImGui.Combo("##WeaponType", ref weaponType, weaponTypes, weaponTypes.Length);
+                ImGui.TableNextColumn();
+                FieldLabel("Attack stat");
                 ImGui.Combo("##WeaponAbility", ref ability, abilities, abilities.Length);
                 ImGui.TableNextColumn();
                 FieldLabel("Dice count");
-                ImGui.InputInt("##WeaponDiceCount", ref count);
+                ImGui.InputInt("##WeaponDiceCount", ref count, 0, 0);
                 ImGui.TableNextColumn();
                 FieldLabel("Sides per die");
-                ImGui.InputInt("##WeaponDiceSides", ref sides);
+                ImGui.InputInt("##WeaponDiceSides", ref sides, 0, 0);
+                ImGui.TableNextColumn();
+                FieldLabel("Range");
+                ImGui.InputInt("##WeaponRange", ref range, 0, 0);
                 ImGui.EndTable();
             }
             ImGui.Checkbox("Two-handed", ref twoHanded);
-            var range = gear.Range;
-            ImGui.InputInt("Attack range", ref range);
             recipeGear = gear with { Ability = abilities[ability], DiceCount = Math.Clamp(count, 1, 20),
                 DiceSides = Math.Clamp(sides, 1, 200), TwoHanded = twoHanded, WeaponType = weaponTypes[weaponType],
                 Range = Math.Clamp(range, 1, 64) };
-            ImGui.TextDisabled(RecipeGearSummary(recipeGear));
+            var summary = RecipeGearSummary(recipeGear);
+            if (AmorRP.Plugin.Services.Ui.UiPanels.FitsOnLine(ImGui.CalcTextSize(summary).X)) ImGui.SameLine();
+            ImGui.TextDisabled(summary);
         }
         else if (type == CraftingTypes.TempArmor)
         {
@@ -103,69 +110,24 @@ public sealed partial class SeasonsPanel
             var shield = type == "shield";
             var gear = recipeGear?.Form == type ? recipeGear : new CombatGear(type, null, shield ? 2 : 12);
             var value = gear.Value;
-            ImGui.InputInt(shield ? "AC bonus" : "Base AC", ref value);
+            FieldLabel(shield ? "AC bonus" : "Base AC");
+            ImGui.InputInt("##ArmorValue", ref value);
             var mode = gear.DexterityCap switch { null => 0, -1 => 2, _ => 1 };
             var cap = gear.DexterityCap ?? 2;
             if (!shield)
             {
-                ImGui.Combo("DEX modifier", ref mode, ["Full", "Capped", "Ignore"], 3);
-                if (mode == 1) ImGui.InputInt("Maximum DEX bonus", ref cap);
+                FieldLabel("DEX modifier");
+                ImGui.Combo("##DexMode", ref mode, ["Full", "Capped", "Ignore"], 3);
+                if (mode == 1)
+                {
+                    FieldLabel("Maximum DEX bonus");
+                    ImGui.InputInt("##DexCap", ref cap);
+                }
             }
             recipeGear = gear with { Value = Math.Clamp(value, shield ? 0 : 10, 25),
                 DexterityCap = mode == 0 ? null : mode == 2 ? -1 : Math.Clamp(cap, 0, 50) };
         }
         if (type != CraftingTypes.TempArmor) recipeGear = DrawGearLinks(recipeGear);
-    }
-
-    private CombatGear DrawGearLinks(CombatGear gear)
-    {
-        ReadSkillLibrary();
-        ReadStatusEffects();
-        var worn = GearChoices("While equipped", gear.EquippedEffects ?? [],
-            statusEffects.Where(x => x.CanApplyAsAuraSelf).Select(x => (x.Reference(), x.Name)));
-        var hit = gear.Form == "melee" ? GearChoices("On hit", gear.HitEffects ?? [],
-            statusEffects.Where(x => x.CanTriggerOnHit()).Select(x => (x.Reference(), x.Name))) : null;
-        var granted = GearChoices("Granted skills and spells", gear.GrantedSkills ?? [],
-            (skillEditor.Saved?.Skills ?? []).Select(x => (x.Id, x.Name)));
-        var req = gear.Requirements ?? new(new(), [], []);
-        if (ImGui.CollapsingHeader("Requirements"))
-        {
-            var scores = new Dictionary<string, int>(req.Scores);
-            foreach (var stat in CombatRules.Abilities)
-            {
-                var score = scores.GetValueOrDefault(stat);
-                if (ImGui.InputInt($"Minimum {stat}", ref score))
-                {
-                    if (score <= 0) scores.Remove(stat);
-                    else scores[stat] = Math.Min(score, CombatRules.MaximumScore);
-                }
-            }
-            req = new(scores, GearChoices("Any listed class", req.Classes,
-                (classState?.Policy.Classes ?? []).Select(x => (x.Id, x.Name))),
-                GearChoices("Required proficiencies", req.Proficiencies, CombatRules.WeaponTypes.Select(x => (x, x))));
-        }
-        return gear with { EquippedEffects = worn, HitEffects = hit, GrantedSkills = granted, Requirements = req };
-    }
-
-    private static T[] GearChoices<T>(string title, T[] values, IEnumerable<(T Key, string Name)> options) where T : notnull
-    {
-        ImGui.PushID(title);
-        var choices = options.ToDictionary(x => x.Key, x => x.Name);
-        ImGui.TextUnformatted(title);
-        foreach (var key in values)
-        {
-            if (ImGui.SmallButton($"Remove##{key}")) values = values.Where(x => !x.Equals(key)).ToArray();
-            ImGui.SameLine();
-            ImGui.TextUnformatted(choices.GetValueOrDefault(key) ?? "Saved selection");
-        }
-        if (ImGui.BeginCombo("##add", "+ Add"))
-        {
-            foreach (var (key, name) in choices.OrderBy(x => x.Value))
-                if (!values.Contains(key) && ImGui.Selectable($"{name}##{key}")) values = [.. values, key];
-            ImGui.EndCombo();
-        }
-        ImGui.PopID();
-        return values;
     }
 
     private void DrawCatalogEditor()
@@ -229,7 +191,7 @@ public sealed partial class SeasonsPanel
         definitionCategory = Math.Clamp(definitionCategory, 0, Math.Max(0, choices.Length - 1));
         if (choices.Length > 1) { FieldLabel("Category"); ImGui.Combo("##RecipeCategory", ref definitionCategory, choices.Select(x => x.Name).ToArray(), choices.Length); }
         var descriptionLimit = Math.Min(300, serviceLimits?.DefinitionDescriptionTextElements ?? 300);
-        FieldLabel("Description"); WrappedInput("##RecipeDescription", ref definitionDescription, 524288, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3), maximumCharacters: descriptionLimit);
+        FieldLabel("Description"); WrappedInput("##RecipeDescription", ref definitionDescription, 524288, new(-1, ImGui.GetTextLineHeightWithSpacing() * (CraftingTypes.IsGear(RecipeType) ? 2 : 3)), maximumCharacters: descriptionLimit);
         var descriptionError = PlainText.Error(definitionDescription, descriptionLimit, multiline: true, required: false);
         DrawRecipeNote(descriptionError, $"{PlainText.Characters(definitionDescription)}/{descriptionLimit} characters · optional");
         var isGear = CraftingTypes.IsGear(RecipeType);
@@ -255,10 +217,13 @@ public sealed partial class SeasonsPanel
             useTarget = DrawUseTarget(useTarget, StatusRevision(recipeStatus, pinnedRecipeStatus));
         else useTarget = null;
         DrawSectionHeading("Production");
-        if (BeginFormColumns("RecipeProduction", 20, 1, 1))
+        if (isGear && CraftingTypes.HasStackLimit(RecipeType)
+            ? BeginFormColumns("GearProduction", 28, 1, 1, 1.15f)
+            : BeginFormColumns("RecipeProduction", 20, 1, 1))
         {
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(RecipeType == CraftingTypes.Tome ? "Writing points per tome" : $"{recipeDiscipline} points per unit");
+            if (isGear) FieldLabel("Points per unit");
+            else ImGui.TextUnformatted(RecipeType == CraftingTypes.Tome ? "Writing points per tome" : $"{recipeDiscipline} points per unit");
             ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
             ImGui.InputInt("##RecipeCost", ref definitionCost);
             if (CraftingTypes.HasStackLimit(RecipeType))
@@ -268,11 +233,17 @@ public sealed partial class SeasonsPanel
                 ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 9));
                 if (ImGui.InputInt("##RecipeMaxStack", ref recipeStackSize)) recipeStackSize = Math.Clamp(recipeStackSize, 1, 9999);
             }
+            if (isGear)
+            {
+                ImGui.TableNextColumn();
+                ImGui.NewLine();
+                ImGui.Checkbox("Allow crafting", ref definitionEnabled);
+            }
             ImGui.EndTable();
         }
         var costValid = definitionCost > 0;
         if (!costValid) DrawRecipeNote("Enter a positive whole-point cost.");
-        ImGui.Checkbox("Allow members to create copies of this recipe", ref definitionEnabled);
+        if (!isGear) ImGui.Checkbox("Allow members to create copies of this recipe", ref definitionEnabled);
         var stale = editing != null && editing.Revision != definitionEditRevision;
         if (stale) { Wrapped("This recipe changed on the server. Reload it before saving a new revision."); if (ImGui.Button("Reload saved recipe")) SelectRecipe(editing!); }
         if (editing?.Retired == true) Wrapped("This recipe is retired. Its existing copies still work. Select New recipe to define another.");

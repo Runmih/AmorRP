@@ -1,4 +1,6 @@
 using System.Numerics;
+using AmorRP.Contracts.Roleplay;
+using AmorRP.Plugin.Services.Ui;
 using AmorRP.Plugin.Features.Shell;
 using System.Runtime.InteropServices;
 using AmorRP.Contracts.Combat;
@@ -133,7 +135,7 @@ public sealed partial class SeasonsPanel
         DrawReadyPotionSlots(slots, hudIconSize: PotionIconSize(hud.Width));
     }
 
-    private void DrawReadyPotionSlots(Holding?[] slots, bool editLoadout = false, float? hudIconSize = null)
+    private void DrawReadyPotionSlots(Holding?[] slots, bool editLoadout = false, float? hudIconSize = null, PlaySessionView? room = null)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var visible = hudIconSize.HasValue ? slots.Count(item => item != null) : slots.Length;
@@ -149,19 +151,26 @@ public sealed partial class SeasonsPanel
             StartTradeCell(drawn++, columns);
             ImGui.PushID(index);
             var targetOk = ResolveRecipient(item?.UseTarget, out var recipient, out var targetLabel);
+            if (room != null && item?.UseTarget != null)
+            {
+                recipient = sessionTarget?.Player;
+                targetOk = recipient.HasValue || item.UseTarget == "either";
+                targetLabel = recipient.HasValue ? room.Players.FirstOrDefault(p => p.Id == recipient)?.Name ?? "Player" :
+                    targetOk ? "Self" : "Select a player on the board";
+            }
             var canConsume = targetOk && item is { Available: > 0 } && !WriteBlocked && !SeasonGameplayUnavailable;
             ImGui.BeginDisabled(!editLoadout && !canConsume);
             float? glyphScale = hudIconSize.HasValue ? cell / (ImGui.GetFrameHeight() * 1.65f) : null;
             if (DrawItemSlot(item?.TypeId ?? "potion", item?.Available ?? 0, "###ReadyPotion", cell, glyphScale) && canConsume && item != null)
-                Mutate("POST", $"api/v2/seasons/{community!.Id}/inventory/{item.Id}/use",
-                    new ConsumptionRequest(item.Version, false, "", index, recipient), activity: $"Consume {item.Name}");
+                Mutate("POST", $"api/v2/seasons/{(room == null ? community!.Id : playSessionSeason!.Value)}/inventory/{item.Id}/use",
+                    new ConsumptionRequest(item.Version, false, "", index, recipient, room?.Encounter?.TurnId), activity: $"Consume {item.Name}");
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             {
                 var label = item == null ? $"Potion {index + 1} · Empty" : $"{item.Name} · {item.Available} doses";
                 if (item?.UseTarget != null) label += "\nTarget · " + targetLabel;
                 if (editLoadout && CanEditLoadout) label += item == null ? "\nDrop a potion here to equip it." : "\nRight-click to unequip or drop a potion to replace it.";
-                ImGui.SetTooltip(label);
+                using (UiTooltip.Begin()) Wrapped(label);
             }
             if (editLoadout && CanEditLoadout)
             {

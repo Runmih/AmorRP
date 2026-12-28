@@ -174,8 +174,9 @@ public sealed partial class SeasonsPanel
             var contentHeight = showTurn ? -ImGui.GetFrameHeightWithSpacing() : 0;
             if (ImGui.BeginChild("ActionContents", new(0, contentHeight)))
             {
-                if (enemy != null) DrawEnemyControls(room, enemy);
-                else
+                var showingTrap = DrawTrapControls(room);
+                if (!showingTrap && enemy != null) DrawEnemyControls(room, enemy);
+                else if (!showingTrap)
                 {
                     if (me?.Vitals is { } vitals)
                     {
@@ -184,6 +185,16 @@ public sealed partial class SeasonsPanel
                         DrawHealthBar(vitals.HitPoints, vitals.MaxHitPoints);
                         DrawAbilityPointsBar(vitals.AbilityPoints, vitals.MaxAbilityPoints);
                         DrawArmorBar(vitals.Protection);
+                        if (room.Potions is { Length: > 0 } potions)
+                        {
+                            var turn = room.Encounter;
+                            var used = turn?.PotionUsed == true && turn.Current.Player == me.Id;
+                            DrawSectionHeading(used ? "Potions · Used this turn" : "Potions");
+                            ImGui.BeginDisabled(used || vitals.HitPoints <= 0 || !CanEditBoard ||
+                                turn != null && (turn.Current.Player != me.Id || turn.Current.Stun > 0));
+                            DrawReadyPotionSlots(potions, room: room);
+                            ImGui.EndDisabled();
+                        }
                         Wrapped($"AC {me.ArmorClass}   ·   Movement {vitals.Movement}");
                     }
                     if (room.Figurines?.Any(f => f.OwnerId == me?.Id) == true) DrawSessionActions(room);
@@ -409,6 +420,7 @@ public sealed partial class SeasonsPanel
                     }
                 }
                 DrawSessionUnitVitals(vitals);
+                DrawSessionMoodles(room, person.Id);
                 if (person.Scores is { Length: 6 } scores)
                 {
                     ImGui.TextColored(InventoryGold, $"AC {person.ArmorClass} · Hover for stats");
@@ -625,11 +637,8 @@ public sealed partial class SeasonsPanel
             var painting = host && boardMode == 1;
             var tile = painting ? stroke.GetValueOrDefault(index, cell?.Color ?? 0) : cell?.Color ?? 0;
             var color = TileColor(room, tile);
-            var bossAim = host && controlledEnemyId != null && bossPattern is { Length: > 0 };
-            if (bossAim && bossCenter is { } anchor && AttackPattern.Covers(bossPattern!, anchor, index, layout.Columns, bossRotation))
-                color = new Vector4(.7f, .24f, .22f, 1);
-            else if (area != null && areaCenter is { } center && (area.Pattern != null
-                ? AttackPattern.Covers(area.Pattern, caster, index, layout.Columns, AttackPattern.Facing(caster, center, layout.Columns))
+            if (area != null && areaCenter is { } center && (area.Pattern != null
+                ? AttackPattern.Covers(area.Pattern, SessionGrid.Origin(area, caster, center), index, layout.Columns, AttackPattern.Facing(caster, center, layout.Columns), area.PatternSize)
                 : SessionGrid.Distance(center, index, layout.Columns) <= area.Radius))
                 color = index == center ? new Vector4(.85f, .6f, .2f, 1) : new Vector4(.18f, .54f, .65f, 1);
             var label = figure == null ? CellLabel(cell?.Text, cellSize) : "";
@@ -646,7 +655,18 @@ public sealed partial class SeasonsPanel
                 }
                 selected = false;
             }
-            if (selected && bossAim) { bossCenter = index; selected = false; }
+            if (host && !painting && cell != null && room.Palette?.ElementAtOrDefault(tile) is { Mode: "trap" } trap)
+            {
+                if (!(cell.Revealed ?? !trap.Hidden))
+                    ImGui.GetWindowDrawList().AddCircleFilled(ImGui.GetItemRectMin() + new Vector2(6), 4, 0xff54c4ff);
+                if (selected && area == null)
+                {
+                    selectedTrap = (room.Id, index, tile);
+                    trapTarget = figure?.Id;
+                    attachTrapEffects = trap.Manual is { Length: > 0 };
+                    selected = false;
+                }
+            }
             if (selected && area != null) { areaCenter = index; selected = false; }
             if (figure != null)
             {
@@ -665,7 +685,9 @@ public sealed partial class SeasonsPanel
                         ImGui.TextUnformatted(figure.Enemy is { } enemy ? $"{enemy.Name} · AC {enemy.ArmorClass}" : $"{figure.Label} · {owner}");
                         if (CanControlFigurine(figure, host)) ImGui.TextDisabled("Right-click to edit pawn");
                     }
-                    if (cell?.Color > 0) ImGui.TextUnformatted(TerrainName(room, cell.Color) + " · " + room.Palette?.ElementAtOrDefault(cell.Color)?.Description);
+                    if (host && cell != null && room.Palette?.ElementAtOrDefault(cell.Color) is { Mode: "trap" } hazard)
+                            ImGui.TextUnformatted((cell.Revealed ?? !hazard.Hidden ? "Visible" : "Hidden") + " · Click for trap controls");
+                        if (cell?.Color > 0) ImGui.TextUnformatted(TerrainName(room, cell.Color) + " · " + room.Palette?.ElementAtOrDefault(cell.Color)?.Description);
                     if (cell?.Text.Length > 0) ImGui.TextUnformatted(cell.Text);
                 }
             }

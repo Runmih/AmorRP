@@ -304,8 +304,7 @@ public sealed partial class FoundationTests
         await Edit(new("end_combat", room, TurnId: next.TurnId));
         Assert.Null((await View()).Encounter);
         var area = new PlaySessionEnemyAttack(targets[0], new(1, 20, 0), new(1, 1, 0), Pattern: [23, 24, 25], Center: 8, Preview: [caster.Id]);
-        await Edit(new("enemy_attack", room, EnemyAttack: area));
-        Assert.Contains((await View()).Rolls, roll => roll.Action.StartsWith("Area attack", StringComparison.Ordinal));
+        await Reject(path + "/commands", new PlaySessionEdit("enemy_attack", room, EnemyAttack: area), HttpStatusCode.UnprocessableEntity);
         await Command<StatusEffect>(host, HttpMethod.Post, root + $"/status-effects/{stun.Id}/self-test",
             etag: $"\"status-effect:{stun.Id:N}:{stun.Revision}\"");
         await Reject(root + "/combat/checks", new CombatCheck("STR"));

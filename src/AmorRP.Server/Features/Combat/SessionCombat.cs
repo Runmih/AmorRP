@@ -34,14 +34,15 @@ public sealed partial class CombatService
             await GearAsync(sheet, sheet.OffHandId, "shield", ct), active));
     }
 
-    internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct, int AbilityPoints)> SessionActionsAsync(
+    internal async Task<(int LibraryVersion, CombatSkill[] Skills, CombatAttackProfile Attack, bool CanAct, int AbilityPoints, Holding?[] Potions)> SessionActionsAsync(
         CommunityRow season, MembershipRow member, CancellationToken ct)
     {
         var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
         var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
         var library = Library(season);
         return (library.Version, await GrantedActionsAsync(season, member, sheet, library, ct), await AttackProfileAsync(season, member, sheet, weapon, ct),
-            !member.CombatRestricted && sheet.HitPoints > 0, sheet.AbilityPoints);
+            !member.CombatRestricted && sheet.HitPoints > 0, sheet.AbilityPoints,
+            await EquippedPotionsAsync(sheet, Seasons.SeasonClassService.PotionCapacity(season, member), ct));
     }
 
     private async Task<SessionEnemy?> GetSessionTargetAsync(CommunityRow season, Guid actor, Guid? roomId, Guid? playerId, Guid? enemyId, CancellationToken ct)
@@ -57,6 +58,56 @@ public sealed partial class CombatService
         if (enemyId is not { } enemy) return null;
         var room = await db.PlaySessions.FindAsync([season.Id, id], ct);
         return new(room!, PlaySessionService.RequireEnemy(room!, enemy), time.GetUtcNow());
+    }
+
+    internal static CombatSkill[] EnemyActions(CommunityRow season, EnemyDesign? design)
+    {
+        if (design?.SkillIds is not { Length: > 0 } ids) return [];
+        var approved = Enemies(season).Entries.FirstOrDefault(e => e.Id == design.Id && e.Enabled);
+        if (approved?.SkillIds == null || approved.WeaponType != design.WeaponType) return [];
+        return Library(season).Skills.Where(s => !s.AlwaysActive && ids.Contains(s.Id) && approved.SkillIds.Contains(s.Id)
+            && s.Effects.Where(e => e.Kind == "weapon").All(e => e.WeaponTypes!.Contains(design.WeaponType))).ToArray();
+    }
+
+    internal async Task<List<SkillResult>> CastEnemyAsync(CommunityRow season, PlaySessionRow room, PlaySessionEnemyAttack cast,
+        OperationRow receipt, Dictionary<Guid, CharacterVitals> health, CancellationToken ct)
+    {
+        var source = PlaySessionService.RequireEnemy(room, cast.AttackerId);
+        var monster = new SessionEnemy(room, source, receipt.OccurredAt);
+        var skill = EnemyActions(season, source.Design).FirstOrDefault(s => s.Id == cast.SkillId);
+        ApiFault.Require(skill != null && season.SkillLibraryVersion == cast.LibraryVersion, 409, "ability_changed", "Review this enemy’s abilities.");
+        ApiFault.Require(monster.Stats.HitPoints > 0 && monster.Modifier(StatusEffect.Stun) == 0,
+            409, "cannot_act", "This enemy cannot act.");
+        var pawns = PlaySessionService.ReadFigurines(room).Where(p => p.OwnerId is { } player
+            ? health.TryGetValue(player, out var vitals) && vitals.HitPoints > 0 : p.Enemy?.HitPoints > 0).ToArray();
+        bool Reach(int index) => skill!.Range == 0 || SessionGrid.Distance(source.Index, index, room.GridSize) <= skill.Range;
+        PlaySessionFigurine[] targets;
+        if (skill!.Pattern != null || skill.Radius > 0)
+        {
+            ApiFault.Require(cast.Center is >= 0 && cast.Center < room.GridSize * room.GridRows && Reach(cast.Center.Value),
+                422, "out_of_range", "Choose a cell within range.");
+            targets = SessionGrid.AimedTargets(pawns, room.GridSize, source.Index, cast.Center!.Value, skill, true);
+            ApiFault.Require(targets.Length > 0 && cast.Preview != null && targets.Select(p => p.Id).SequenceEqual(cast.Preview),
+                409, "preview_changed", "Review the highlighted targets again.");
+        }
+        else if (skill.Target == "self") targets = [source];
+        else
+        {
+            targets = pawns.Where(p => p.Id != source.Id && Reach(p.Index) &&
+                (cast.PlayerId != null ? p.OwnerId == cast.PlayerId : p.Enemy != null && p.Id == cast.EnemyId)).ToArray();
+            ApiFault.Require(targets.Length == 1, 422, "invalid_target", "Choose a living target within range.");
+        }
+        var results = new List<SkillResult>();
+        foreach (var pawn in targets)
+        {
+            var member = pawn.OwnerId is { } owner ? await seasons.TargetAsync(season.Id, owner, true, ct) : null;
+            var sheet = member == null ? null : await SheetAsync(season.Id, member.CharacterId, false, ct);
+            var enemy = member == null ? new SessionEnemy(room, PlaySessionService.RequireEnemy(room, pawn.Id), receipt.OccurredAt) : null;
+            results.Add(await ResolveSkillAsync(season, receipt, skill, enemy, member, sheet, ct, monster: monster, design: source.Design));
+        }
+        if (results.Count > 1) receipt.SubjectCharacterId = null;
+        receipt.Summary = $"{monster.Stats.Name} used {skill.Name} on {results.Count} targets.";
+        return results;
     }
 
     internal async Task<(CombatHit Hit, PlaySessionEnemyAttack Attack)> EnemyAttackAsync(CommunityRow season, PlaySessionRow room,

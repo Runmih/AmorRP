@@ -56,6 +56,7 @@ public sealed partial class PlaySessionService
             figures.Single(f => f.Id == unit.Pawn).Enemy!.HitPoints > 0);
         ApiFault.Require(first >= 0, 409, "no_units", "No standing units.");
         Store(room, new(Guid.NewGuid(), order, first));
+        await TriggerTile(db, combat, room, order[first].Pawn, time.GetUtcNow(), ct);
     }
 
     private Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct) =>
@@ -76,7 +77,9 @@ public sealed partial class PlaySessionService
             Store(room, next);
             foreach (var pawn in starts)
             {
-                var unit = next.Order.Single(x => x.Pawn == pawn);
+                await TriggerTile(db, service, room, pawn, now, ct);
+                var unit = Turns(room)?.Order.FirstOrDefault(x => x.Pawn == pawn);
+                if (unit == null) continue;
                 if (unit.TurnDamage is not { Length: > 0 } dots ||
                     ReadFigurines(room).FirstOrDefault(x => x.Id == pawn) is not { } figure) continue;
                 var enemy = unit.Player == null ? new CombatService.SessionEnemy(room, figure, now) : null;
@@ -96,7 +99,7 @@ public sealed partial class PlaySessionService
                 }
                 var updated = unit with { TurnDamage = dots.Where(d => d.Damage!.Turns > 1)
                     .Select(d => d with { Damage = d.Damage! with { Turns = d.Damage.Turns - 1 } }).ToArray() };
-                next.Order[Array.IndexOf(next.Order, unit)] = updated;
+
                 var current = Turns(room)!;
                 current.Order[Array.FindIndex(current.Order, x => x.Pawn == pawn)] = updated;
                 Store(room, current);
@@ -139,11 +142,11 @@ public sealed partial class PlaySessionService
         if (effect.Modifier == "dot")
             battle.Order[index] = unit with { TurnDamage = [.. (unit.TurnDamage ?? []).Where(d => d.Id != effect.Id), effect] };
         else if (effect.Modifier == StatusEffect.Stun && effect.Amount >= unit.Stun)
-            battle.Order[index] = unit with { Stun = effect.Amount, StunSource = effect.Id };
+            battle.Order[index] = unit with { Stun = effect.Amount, StunSource = effect.Id, StunIcon = effect.Moodle };
         else if (effect.Dispel is { } d)
         {
             bool Removes(Guid? id) => d.Kind == "debuffs" || d.Kind == "specific" && d.EffectId == id;
-            if (Removes(unit.StunSource)) unit = unit with { Stun = 0, StunSource = null };
+            if (Removes(unit.StunSource)) unit = unit with { Stun = 0, StunSource = null, StunIcon = null };
             battle.Order[index] = unit with { TurnDamage = unit.TurnDamage?.Where(dot => !Removes(dot.Id)).ToArray() };
         }
         else return;

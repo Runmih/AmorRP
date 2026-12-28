@@ -11310,7 +11310,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, enemies, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       responses:
         '200':
           description: Shared folders and placements
@@ -11336,7 +11336,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, enemies, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       - name: Idempotency-Key
         in: header
         required: true
@@ -13056,6 +13056,8 @@ components:
     PlaySessionCell:
       type: object
       properties:
+        revealed: {type: boolean, nullable: true}
+        lastRoll: {type: integer, nullable: true, readOnly: true}
         index:
           type: integer
           minimum: 0
@@ -13074,6 +13076,14 @@ components:
     PlaySessionEdit:
       type: object
       properties:
+        trap:
+          type: object
+          required: [index, command]
+          properties:
+            index: {type: integer, minimum: 0, maximum: 255}
+            command: {type: string, enum: [hide, reveal, roll, full, half, effects]}
+            pawn: {type: string, format: uuid, nullable: true}
+            effects: {type: boolean}
         enemyAttack: {$ref: '#/components/schemas/EnemyAttack'}
         paint: {type: array, items: {$ref: '#/components/schemas/PlaySessionCell'}}
         template: {$ref: '#/components/schemas/BoardTemplate'}
@@ -13086,6 +13096,7 @@ components:
           - join_code
           - close
           - paint
+          - trap
           - invite
           - accept
           - decline
@@ -13306,6 +13317,7 @@ components:
         movement: {type: integer}
         stun: {type: integer, description: Number of full turns to skip.}
         stunSource: {type: string, format: uuid, nullable: true}
+        stunIcon: {$ref: '#/components/schemas/MoodleEffect'}
     SessionEncounter:
       type: object
       nullable: true
@@ -13317,9 +13329,28 @@ components:
         moved: {type: integer}
         acted: {type: boolean}
         skipped: {type: string}
+        potionUsed: {type: boolean}
+    SessionMoodle:
+      type: object
+      properties:
+        effect: {$ref: '#/components/schemas/MoodleEffect'}
+        expiresAt: {type: string, format: date-time, nullable: true}
+        turns: {type: integer, nullable: true}
     PlaySessionView:
       type: object
       properties:
+        potions:
+          type: array
+          nullable: true
+          description: Equipped potion slots for the viewer only.
+          items:
+            nullable: true
+            allOf: [{$ref: '#/components/schemas/Holding'}]
+        moodles:
+          type: object
+          nullable: true
+          additionalProperties: {type: array, items: {$ref: '#/components/schemas/SessionMoodle'}}
+        enemySkills: {type: array, nullable: true, items: {$ref: '#/components/schemas/CombatSkill'}, description: Available only to the host on the active enemy turn.}
         inviteCode: {type: string, nullable: true, maxLength: 6}
         palette: {type: array, items: {$ref: '#/components/schemas/TerrainTile'}}
         terrainLabels: {type: array, nullable: true, items: {type: string}}
@@ -13653,6 +13684,10 @@ components:
     CombatSkill:
       type: object
       properties:
+        patternSize: {type: integer, enum: [0, 7, 9, 11, 15], default: 0, description: Zero uses the original seven-cell width.}
+        anchorAtTarget: {type: boolean, default: false, description: Center the pattern on the aimed cell instead of the caster.}
+        triggerWeaponEffects: {type: boolean, default: false}
+        damageStatus: {type: boolean, readOnly: true}
         pattern: {$ref: '#/components/schemas/AttackPattern'}
         range: {type: integer, minimum: 0, maximum: 16, default: 0, description: Zero means unlimited range.}
         radius: {type: integer, minimum: 0, maximum: 8, default: 0, description: Square radius around the selected cell.}
@@ -13830,22 +13865,22 @@ components:
         gear: {type: array, items: {type: string}}
     AttackPattern:
       type: array
-      description: Row-major painted cells on a 7 by 7 grid. Index 24 is the anchor.
+      description: Row-major painted cells in the patternSize square. The middle cell is the anchor. Facing is calculated from caster to aim.
       minItems: 1
-      maxItems: 49
+      maxItems: 225
       uniqueItems: true
-      items: {type: integer, minimum: 0, maximum: 48}
+      items: {type: integer, minimum: 0, maximum: 224}
     EnemyAttack:
       type: object
       properties:
+        skillId: {type: string, format: uuid, nullable: true}
+        libraryVersion: {type: integer, nullable: true}
         attackerId: {type: string, format: uuid}
         toHit: {$ref: '#/components/schemas/EnemyDice'}
         damage: {$ref: '#/components/schemas/EnemyDice'}
         playerId: {type: string, format: uuid, nullable: true}
         enemyId: {type: string, format: uuid, nullable: true}
-        pattern: {$ref: '#/components/schemas/AttackPattern'}
         center: {type: integer, nullable: true}
-        rotation: {type: integer, minimum: 0, maximum: 3}
         preview: {type: array, items: {type: string, format: uuid}}
     EnemyDice:
       type: object
@@ -13856,6 +13891,8 @@ components:
     EnemyDesign:
       type: object
       properties:
+        skillIds: {type: array, uniqueItems: true, nullable: true, items: {type: string, format: uuid}}
+        weaponType: {type: string, default: Other}
         id: {type: string, format: uuid}
         enabled: {type: boolean}
         stats:
@@ -13872,6 +13909,12 @@ components:
     TerrainTile:
       type: object
       properties:
+        mode: {type: string, enum: [normal, automatic, trap], default: normal}
+        hidden: {type: boolean}
+        damage: {$ref: '#/components/schemas/EnemyDice'}
+        always: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/StatusEffectReference'}}
+        turnStart: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/StatusEffectReference'}}
+        manual: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/StatusEffectReference'}}
         name: {type: string, maxLength: 32}
         icon: {type: string}
         color: {type: string, pattern: '^[0-9a-fA-F]{6}$'}
@@ -13879,6 +13922,7 @@ components:
     TerrainLibrary:
       type: object
       properties:
+        newFolder: {type: string, format: uuid, nullable: true}
         version: {type: integer}
         tiles: {type: array, minItems: 8, maxItems: 32, items: {$ref: '#/components/schemas/TerrainTile'}}
     TerrainLibraryResult:
@@ -16953,10 +16997,11 @@ components:
       type: object
       properties:
         recipientId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid, nullable: true}
         potionSlot:
           type: integer
           minimum: 0
-          maximum: 2
+          maximum: 9
           description: When present, the selected HUD slot must still hold the item.
         expectedHoldingVersion: *id010
         chatConsent:

@@ -9,23 +9,21 @@ namespace AmorRP.Plugin.Features.Seasons;
 public sealed partial class SeasonsPanel
 {
     private Guid? areaSkill, areaTurn;
-    private int? areaCenter, bossCenter;
-    private int bossRotation;
+    private int? areaCenter;
     private Guid queueRoom, queueTurn;
     private float queueOffset, chipWidth, previousWidth;
     private string currentChip = "", previousChip = "";
 
     private int CasterIndex(PlaySessionView room) =>
-        room.Figurines?.FirstOrDefault(f => f.OwnerId == session?.Character.Id)?.Index ?? 0;
-    private int[]? bossPattern;
+        room.Figurines?.FirstOrDefault(f => controlledEnemyId is { } id ? f.Id == id : f.OwnerId == session?.Character.Id)?.Index ?? 0;
 
     private CombatSkill? AreaSkill(PlaySessionView room) =>
         areaTurn == room.Encounter?.TurnId && room.Encounter?.Acted != true
-            ? room.Skills?.FirstOrDefault(s => s.Id == areaSkill && (s.Radius > 0 || s.Pattern != null)) : null;
+            ? (controlledEnemyId != null ? room.EnemySkills : room.Skills)?.FirstOrDefault(s => s.Id == areaSkill && (s.Radius > 0 || s.Pattern != null)) : null;
 
     private bool InRange(PlaySessionView room, int index, int range)
     {
-        var caster = room.Figurines?.FirstOrDefault(f => f.OwnerId == session?.Character.Id);
+        var caster = room.Figurines?.FirstOrDefault(f => controlledEnemyId is { } id ? f.Id == id : f.OwnerId == session?.Character.Id);
         return caster != null && (range == 0 || SessionGrid.Distance(caster.Index, index, room.GridSize) <= range);
     }
 
@@ -168,11 +166,10 @@ public sealed partial class SeasonsPanel
         if (AreaSkill(room) is { } chosen)
         {
             ImGui.Separator();
-            Wrapped(chosen.Pattern == null ? "Choose an area center." : "Aim from your pawn. Select a square in the direction of the attack.");
+            Wrapped(chosen.Pattern == null || chosen.AnchorAtTarget ? "Choose an area center." : "Aim from your pawn. Select a square in the direction of the attack.");
             if (areaCenter is { } center && center < room.Layout.CellCount)
             {
-                var origin = chosen.Pattern == null ? center : CasterIndex(room);
-                var targets = SessionGrid.Targets(room.Figurines ?? [], room.GridSize, origin, chosen, AttackPattern.Facing(origin, center, room.GridSize));
+                var targets = SessionGrid.AimedTargets(room.Figurines ?? [], room.GridSize, CasterIndex(room), center, chosen);
                 var reachable = InRange(room, center, chosen.Range);
                 Wrapped(!reachable ? "Out of range." : targets.Length == 0 ? "No targets." :
                     "Targets: " + string.Join(", ", targets.Select(f => SessionTargetName(room, FigurineTarget(f)))));

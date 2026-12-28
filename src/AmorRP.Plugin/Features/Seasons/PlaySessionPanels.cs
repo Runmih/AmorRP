@@ -29,7 +29,7 @@ public sealed partial class SeasonsPanel
     private void ClearSessionSelection()
     {
         areaSkill = null;
-        bossCenter = areaCenter = null;
+        areaCenter = null;
         controlledEnemyId = null;
         sessionTarget = null;
         boardSettingsSlide = default;
@@ -61,6 +61,35 @@ public sealed partial class SeasonsPanel
             sessionTarget = selected ? null : target;
     }
 
+    private void DrawSessionMoodles(PlaySessionView room, Guid id)
+    {
+        if (room.Moodles?.GetValueOrDefault(id) is not { Length: > 0 } icons) return;
+        var size = ImGui.GetFrameHeight();
+        var columns = Math.Max(1, (int)(ImGui.GetContentRegionAvail().X / (size + ImGui.GetStyle().ItemSpacing.X)));
+        var drawn = 0;
+        foreach (var status in icons)
+        {
+            var effect = status.Effect;
+            if (status.ExpiresAt <= DateTimeOffset.UtcNow) continue;
+            if (drawn++ % columns != 0) ImGui.SameLine();
+            if (ValidMoodle(effect, out var texture) && texture != null && texture.TryGetWrap(out var wrap, out _))
+                ImGui.Image(wrap.Handle, new(size, size * 4 / 3));
+            else ImGui.TextColored(InventoryGold, effect.Debuff ? "−" : "+");
+            if (!ImGui.IsItemHovered()) continue;
+            using (UiTooltip.Begin())
+            {
+                ImGui.TextColored(InventoryGold, effect.Name);
+                Wrapped(effect.Description);
+                if (status.Turns is { } turns) ImGui.TextDisabled($"{turns} turn(s) remaining");
+                else if (status.ExpiresAt is { } until)
+                {
+                    var seconds = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.UtcNow).TotalSeconds));
+                    ImGui.TextDisabled($"{seconds / 60}:{seconds % 60:00} remaining");
+                }
+            }
+        }
+    }
+
     private void DrawSessionEnemies(PlaySessionView room)
     {
         DrawSectionHeading("Enemies");
@@ -75,6 +104,7 @@ public sealed partial class SeasonsPanel
             var protection = pools.Length == 0 ? null : new ArmorProtection(0, 0,
                 pools.Sum(pool => pool.ArmorPoints!.Value), pools.Sum(pool => pool.Definition.Amount));
             DrawSessionUnitVitals(new(stats.HitPoints, stats.MaxHitPoints, stats.Movement, Protection: protection), stats.ArmorClass);
+            DrawSessionMoodles(room, figure.Id);
             DrawSessionTargetButton(new(null, figure.Id));
             EndContentCard(SessionEnemyOutline);
             ImGui.PopID();
@@ -87,9 +117,7 @@ public sealed partial class SeasonsPanel
         enemySlide.Open = false;
         enemyHitDice = figure.Design?.Hit ?? new(1, 20, 0);
         enemyDamageDice = figure.Design?.Damage ?? new(1, 6, 0);
-        bossPattern = figure.Design?.Pattern;
-        bossRotation = 0;
-        bossCenter = null;
+        areaCenter = null;
         areaSkill = null;
     }
 
@@ -107,31 +135,66 @@ public sealed partial class SeasonsPanel
         static string Dice(PlaySessionDice d) => $"{d.Count}d{d.Sides}{d.Bonus:+0;-0;''}";
         Wrapped($"Hit {Dice(enemyHitDice)} · Damage {Dice(enemyDamageDice)}");
         var blocked = room.Encounter is { } battle && (battle.Acted || battle.Current.Pawn != figure.Id);
-        if (bossPattern != null)
+        var pawn = (room.Figurines ?? []).FirstOrDefault(f => target != null && FigurineTarget(f) == target);
+        ImGui.BeginDisabled(blocked || !CanEditBoard || stats.HitPoints == 0);
+        ImGui.BeginDisabled(targetName == null || target?.Enemy == figure.Id || !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
+        if (ActionButton("Roll attack"))
+            ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice,
+                target?.Player, target?.Enemy), TurnId: room.Encounter?.TurnId), $"Roll {name}’s attack");
+        ImGui.EndDisabled();
+
+        void Cast(CombatSkill skill, int? aim = null, Guid[]? preview = null)
         {
-            Wrapped("Choose an anchor on the board. Red cells affect players.");
-            if (ImGui.Button("Rotate 90 degrees")) bossRotation = (bossRotation + 1) % 4;
-            var victims = bossCenter is { } cell && cell < room.Layout.CellCount
-                ? AttackPattern.Players(room.Figurines ?? [], room.GridSize, cell, bossPattern, bossRotation)
-                    .Where(f => room.Players.Any(p => p.Id == f.OwnerId && p.Vitals?.HitPoints > 0)).ToArray() : [];
-            Wrapped("Targets: " + string.Join(", ", victims.Select(p => SessionTargetName(room, FigurineTarget(p)))));
-            ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || victims.Length == 0 ||
-                !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
-            if (ActionButton("Confirm area attack"))
-                ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice,
-                    Pattern: bossPattern, Center: bossCenter, Rotation: bossRotation, Preview: victims.Select(p => p.Id).ToArray()),
-                    TurnId: room.Encounter?.TurnId), "Roll enemy area attack");
-            ImGui.EndDisabled();
+            var single = skill.Target != "self" && aim == null;
+            ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice,
+                single ? target?.Player : null, single ? target?.Enemy : null, Center: aim, Preview: preview,
+                SkillId: skill.Id, LibraryVersion: room.SkillLibraryVersion), TurnId: room.Encounter?.TurnId), $"Use {skill.Name}");
+            areaSkill = null;
         }
-        else
+        foreach (var group in (room.EnemySkills ?? []).GroupBy(s => s.Kind))
         {
-            ImGui.BeginDisabled(blocked || !CanEditBoard || figure.Enemy.HitPoints == 0 || targetName == null || target?.Enemy == figure.Id
-                || !enemyHitDice.IsValid || !enemyDamageDice.IsValid);
-            if (ActionButton("Roll attack"))
-                ChangePlaySession(new("enemy_attack", room.Id, EnemyAttack: new(figure.Id, enemyHitDice, enemyDamageDice, target?.Player, target?.Enemy), TurnId: room.Encounter?.TurnId),
-                    $"Roll {name}’s attack");
-            ImGui.EndDisabled();
+            DrawSectionHeading(group.Key == "spell" ? "Spells" : "Skills");
+            foreach (var skill in group)
+            {
+                var area = skill.Pattern != null || skill.Radius > 0;
+                var self = skill.Target == "self";
+                var label = self ? "Self" : skill.Range == 0 ? "Unlimited" : $"Range {skill.Range}";
+                ImGui.BeginDisabled(!self && !area && (pawn == null || pawn.Id == figure.Id || !InRange(room, pawn.Index, skill.Range)));
+                if (ImGui.Button($"{SkillLabel(skill)} · {label}###EnemySkill{skill.Id}"))
+                {
+                    if (!area) Cast(skill);
+                    else
+                    {
+                        areaTurn = room.Encounter?.TurnId;
+                        areaCenter = null;
+                        areaSkill = skill.Id;
+                    }
+                }
+                ImGui.EndDisabled();
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && skill.Description.Length > 0)
+                {
+                    using (UiTooltip.Begin()) Wrapped(skill.Description);
+                }
+            }
         }
+        if (AreaSkill(room) is { } chosen)
+        {
+            Wrapped(chosen.Pattern == null || chosen.AnchorAtTarget ? "Choose an area center." : "Aim from the enemy pawn.");
+            if (areaCenter is { } center && center < room.Layout.CellCount)
+            {
+                var targets = SessionGrid.AimedTargets(room.Figurines ?? [], room.GridSize, figure.Index, center, chosen, true)
+                    .Where(f => f.OwnerId == null || room.Players.Any(p => p.Id == f.OwnerId && p.Vitals?.HitPoints > 0)).ToArray();
+                var reachable = InRange(room, center, chosen.Range);
+                Wrapped(!reachable ? "Out of range." : targets.Length == 0 ? "No targets." :
+                    "Targets: " + string.Join(", ", targets.Select(f => SessionTargetName(room, FigurineTarget(f)))));
+                ImGui.BeginDisabled(!reachable || targets.Length == 0);
+                if (ImGui.Button("Confirm area")) Cast(chosen, center, targets.Select(f => f.Id).ToArray());
+                ImGui.EndDisabled();
+                ImGui.SameLine();
+            }
+            if (ImGui.Button("Cancel area")) areaSkill = null;
+        }
+        ImGui.EndDisabled();
         ImGui.PopID();
     }
 
