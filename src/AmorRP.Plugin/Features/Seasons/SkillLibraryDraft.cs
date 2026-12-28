@@ -27,9 +27,9 @@ internal sealed class SkillLibraryDraft
 
     public void Select(Guid id) => SelectedId = id;
 
-    public void Add()
+    public void Add(string kind = "skill")
     {
-        var skill = new CombatSkill(Guid.NewGuid(), "New ability", "", "skill", SkillIconIds.Strike, "selected",
+        var skill = new CombatSkill(Guid.NewGuid(), "New ability", "", kind, SkillIconIds.Strike, "selected",
             "attack", "STR", 12, [new("damage", 1, 6, "STR")]);
         skills = [.. skills, skill];
         SelectedId = skill.Id;

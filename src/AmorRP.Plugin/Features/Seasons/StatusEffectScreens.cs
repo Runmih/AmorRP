@@ -14,8 +14,8 @@ public sealed partial class SeasonsPanel
     private StatusEffect[] statusEffects = [];
     private StatusEffect? statusDraft;
     private string statusTestResult = "";
-    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun, StatusEffect.Resurrection];
-    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun", "Resurrection"];
+    private static readonly string[] StatusModifierIds = ["display", "ac", "attack", "check", "stat", "dispel", "upgrade", "recover", "hunting-risk", StatusEffect.ArmorHp, StatusEffect.KillTrigger, StatusEffect.Stun, StatusEffect.Resurrection, "damage", "dot"];
+    private static readonly string[] StatusModifierLabels = ["Moodle only", "Armor class", "Attack rolls", "Ability checks", "Ability score", "Dispel", "Permanent upgrade", "Recovery", "Hunting Risk", "Armor HP", "On kill", "Stun", "Resurrection", "Damage", "Damage over turns"];
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -115,7 +115,7 @@ public sealed partial class SeasonsPanel
 
                 var type = StatusModifierIds[modifier];
                 var isDispel = type == "dispel";
-                var instant = type is "upgrade" or "recover" or StatusEffect.Resurrection;
+                var instant = type is "damage" or "dot" or "upgrade" or "recover" or StatusEffect.Resurrection;
                 var isArmor = type == StatusEffect.ArmorHp;
                 var isKill = type == StatusEffect.KillTrigger;
                 var usesAbility = type is "check" or "stat";
@@ -126,7 +126,26 @@ public sealed partial class SeasonsPanel
                 StatusProximity? proximity = null;
                 StatusEffectReference[]? onKill = null;
                 var valid = true;
-                if (type == StatusEffect.Resurrection)
+                EffectDamage? damage = null;
+                if (type is "damage" or "dot")
+                {
+                    var count = draft.Damage?.Count ?? 1;
+                    var sides = draft.Damage?.Sides ?? 6;
+                    var turns = draft.Damage?.Turns ?? 3;
+                    ImGui.InputInt("Dice count (0 for flat damage)", ref count);
+                    if (count > 0) ImGui.InputInt("Sides", ref sides);
+                    ImGui.InputInt("Flat damage", ref amount);
+                    amount = Math.Clamp(amount, 0, 10000);
+                    if (type == "dot")
+                    {
+                        ImGui.InputInt("Turns", ref turns);
+                        Wrapped("Session only. Damage is rolled at the start of the target's turn.");
+                        valid &= DrawMoodleEditor("Show a Moodle", ref moodle, durationOverride: 60);
+                    }
+                    damage = new(Math.Clamp(count, 0, 20), Math.Clamp(sides, 1, 200), type == "dot" ? Math.Clamp(turns, 1, 50) : 0);
+                    valid &= damage.Count > 0 || amount > 0;
+                }
+                else if (type == StatusEffect.Resurrection)
                     Wrapped("Revives a dead character with full HP and AP and clears weakness. Choose a targeted spell or consumable.");
                 else if (instant)
                 {
@@ -173,6 +192,7 @@ public sealed partial class SeasonsPanel
                 {
                     "display" or "dispel" or StatusEffect.KillTrigger => 0,
                     StatusEffect.Resurrection => 0,
+                    "damage" or "dot" => amount,
                     "recover" or "upgrade" => restoreFull ? 0 : amount,
                     StatusEffect.ArmorHp => Math.Clamp(amount, 1, ArmorProtection.MaximumLayer),
                     "hunting-risk" => Math.Clamp(amount, -100, 100),
@@ -182,8 +202,8 @@ public sealed partial class SeasonsPanel
                 statusDraft = draft with
                 {
                     Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
-                    Amount = savedAmount,
-                    Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant ? null : moodle, Dispel = dispel,
+                    Amount = savedAmount, Damage = damage,
+                    Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant && type != "dot" ? null : moodle, Dispel = dispel,
                     Resource = resource, RestoreFull = restoreFull, AllowOverflow = allowOverflow, Proximity = proximity, OnKill = onKill
                 };
 
@@ -312,7 +332,7 @@ public sealed partial class SeasonsPanel
         var selected = statusEffects.FirstOrDefault(effect => effect.Id == target)?.Name;
         if (ImGui.BeginCombo("Effect to remove", selected ?? (target.HasValue ? "Saved effect" : "Choose an effect")))
         {
-            foreach (var effect in statusEffects.Where(effect => effect.DurationSeconds > 0 && effect.Id != draft.Id))
+            foreach (var effect in statusEffects.Where(effect => (effect.DurationSeconds > 0 || effect.Modifier == "dot") && effect.Id != draft.Id))
                 if (ImGui.Selectable(StatusLabel(effect) + "###Dispel_" + effect.Id, effect.Id == target)) target = effect.Id;
             ImGui.EndCombo();
         }
@@ -330,6 +350,7 @@ public sealed partial class SeasonsPanel
                 "debuffs" => "Instant · Removes all active debuffs",
                 _ => "Instant · Removes a specific effect"
             };
+        if (effect.Damage is { } roll) return $"{roll.Count}d{roll.Sides} + {effect.Amount} damage" + (roll.Turns > 0 ? $" for {roll.Turns} turns" : "");
         if (effect.Modifier == StatusEffect.Stun) return $"Stun · {effect.Amount} turn(s) / {effect.DurationSeconds}s outside combat";
         if (effect.Modifier == StatusEffect.Resurrection) return "Resurrection · Full HP and AP";
         if (effect.Modifier == "upgrade") return $"Permanent · +{effect.Amount} {ProgressionRules.ResourceName(effect.Resource)}";

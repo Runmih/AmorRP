@@ -11,6 +11,19 @@ public sealed class TradeDraftTests
     private static Character Person(Guid id) => new(id, "Test character", "35", "Zalera", DateTimeOffset.UtcNow, "verified");
     private static Trade Trade(int revision, int ownQuantity = 0, string otherCurrency = "0") => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "open", revision,
         DateTimeOffset.UtcNow.AddMinutes(10), new(Person(Actor), "0", ownQuantity == 0 ? [] : [new(Item, ownQuantity, "potion", "Potion", null, null, null)], false), new(Person(Other), otherCurrency, [], false), null, null);
+    [Fact]
+    public void Peer_acceptance_keeps_my_draft_editable_until_final_review()
+    {
+        var trade = Trade(2);
+        var draft = new TradeDraft(trade, Actor);
+        draft.ChangeItem(Item, 3);
+        var accepted = trade with { Recipient = trade.Recipient with { Confirmed = true } };
+        draft.Observe(accepted, Actor);
+        Assert.True(TradeDraft.CanEdit(accepted, Actor));
+        Assert.False(TradeDraft.CanEdit(accepted, Other));
+        Assert.Equal(3, Assert.Single(draft.Request(accepted).Items).Quantity);
+        Assert.False(TradeDraft.CanEdit(accepted with { State = "confirming" }, Actor));
+    }
     [Theory]
     [InlineData("04", "4", true)]
     [InlineData("0000", "0", true)]

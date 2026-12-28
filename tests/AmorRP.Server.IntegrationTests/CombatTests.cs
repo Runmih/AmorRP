@@ -97,7 +97,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Potion_points_are_pinned_to_the_holding_and_reset_preserves_the_earned_budget()
+    public async Task Potion_points_follow_recipe_updates_and_reset_preserves_the_earned_budget()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -127,10 +127,12 @@ public sealed partial class FoundationTests
         var revisedEffect = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + training.Id, firstEffect with { Amount = 7 });
         await Command<Definition>(owner, HttpMethod.Patch, root + "/item-definitions/" + definition.Id,
             write with { StatusEffect = revisedEffect.Reference() }, $"\"definition:{definition.Id:N}:{definition.Revision}\"");
-        await Command<ConsumptionResult>(owner, HttpMethod.Post, root + $"/inventory/{item.Id}/use", new ConsumptionRequest(item.Version, false, ""));
+        var revised = (await owner.GetFromJsonAsync<HoldingDetails>(root + $"/inventory/{item.Id}", ct))!.Holding;
+        Assert.True(revised.Version > item.Version);
+        await Command<ConsumptionResult>(owner, HttpMethod.Post, root + $"/inventory/{item.Id}/use", new ConsumptionRequest(revised.Version, false, ""));
         var trained = (await owner.GetFromJsonAsync<CombatSheet>(combat, ct))!;
-        Assert.Equal(2, trained.AvailablePoints);
-        Assert.Equal(2, trained.BonusPoints);
+        Assert.Equal(7, trained.AvailablePoints);
+        Assert.Equal(7, trained.BonusPoints);
 
         var shop = root + "/shop/reset-potion";
         var listing = (await owner.GetFromJsonAsync<ResetPotionProduct>(shop, ct))!;
@@ -141,7 +143,7 @@ public sealed partial class FoundationTests
         using (var response = await owner.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var reset = await Command<CombatSheet>(owner, HttpMethod.Post, combat + "/reset");
         Assert.All(reset.Scores, score => Assert.Equal(8, score));
-        Assert.Equal(6, reset.AvailablePoints);
+        Assert.Equal(11, reset.AvailablePoints);
         Assert.Equal(0, reset.ResetPotions);
         Assert.Equal("70", (await OwnBalance(owner, season)).Owned);
     }
@@ -268,7 +270,7 @@ public sealed partial class FoundationTests
         Assert.True(replay.Headers.Contains("Idempotency-Replayed"));
         Assert.Equal(attack, (await replay.Content.ReadFromJsonAsync<CommandResult<CombatHit>>(ct))!.Result);
         Assert.Equal(attack.RemainingHp, (await target.GetFromJsonAsync<CombatSheet>(path, ct))!.HitPoints);
-        Assert.Equal(13, attack.ArmorClass);
+        Assert.Equal(12, attack.ArmorClass);
         Assert.Equal(2, attack.Roll.Proficiency);
         Assert.Equal(weaponProfile.Accuracy, attack.Roll.Total - attack.Roll.Die);
         Assert.Equal(CombatRules.Hits(attack.Roll.Die, attack.Roll.Total, 13), attack.Hit);

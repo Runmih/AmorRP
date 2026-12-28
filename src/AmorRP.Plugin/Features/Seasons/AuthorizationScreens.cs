@@ -42,24 +42,7 @@ public sealed partial class SeasonsPanel
     {
         members = members.Select(x => x.Character.Id == current.Character.Id ? current : x).ToArray();
         memberDraftEtag = current.Etag;
-        blockedGameplayGrants.Clear();
-        blockedGameplayGrants.UnionWith(current.BlockedGameplayGrants ?? []);
-        grantGathering = current.Capabilities.Contains(AmorRP.Core.Items.CraftingTypes.GatherPermission);
-        grantBlacksmithing = current.Capabilities.Contains(AmorRP.Core.Items.CraftingTypes.BlacksmithPermission);
-        grantBlacksmithDefinitions = current.Capabilities.Contains(AmorRP.Core.Items.CraftingTypes.BlacksmithRecipePermission);
-        combatAllowed = !current.CombatRestricted;
-        grantCooking = current.Capabilities.Contains("items.cooking.create"); grantCookingDefinitions = current.Capabilities.Contains("items.cooking.define");
-        grantCoins = current.Capabilities.Contains("currency.manage");
-        grantPotions = current.Capabilities.Contains("items.potion.create");
-        grantRemoval = current.Capabilities.Contains("inventory.remove");
-        tradingAllowed = !current.TradingRestricted;
-        grantDefinitions = current.Capabilities.Contains("items.potion.define");
-        grantGeneralModeration = current.Capabilities.Contains("season.moderate");
-        grantAnnouncements = current.Capabilities.Contains("announcements.manage");
-        grantGameplayPermissions = current.Capabilities.Contains("members.gameplay.manage");
-        grantGameMaster = current.Capabilities.Contains(AmorRP.Contracts.Inventory.ItemReward.Permission);
-        grantPermitListings = current.Capabilities.Contains(ManagePermitListings);
-        grantGroupCreation = current.Capabilities.Contains("groups.create"); grantGroupManagement = current.Capabilities.Contains("groups.manage");
+        LoadPermissions(current);
     }
 
     private void AcceptAuthorizationSave(CommandRequest request, CommandResult<Member> response)
@@ -69,7 +52,7 @@ public sealed partial class SeasonsPanel
         authorizationResultFor = target.Character.Id;
         authorizationResult = "Permissions saved.";
         authorizationDiagnostic = "Committed operation: " + response.OperationId;
-        if (memberSelection == target.Character.Id) memberDraftEtag = target.Etag;
+        if (memberSelection == target.Character.Id) AcceptSavedPermissions(target);
         actionResult = authorizationResult;
     }
 

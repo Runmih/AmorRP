@@ -427,11 +427,19 @@ public sealed partial class FoundationTests
         var guestView = (await Presence(guest)).Current!;
         Assert.Equal(new PlaySessionCell(0, 5, "Gate"), Assert.Single(guestView.Cells));
         Assert.NotNull(Assert.Single(guestView.Players, row => row.Id == guestId).Vitals);
-        Assert.All(guestView.Players.Where(row => row.Id != guestId), row => Assert.Null(row.Vitals));
+        var teammate = Assert.Single(guestView.Players, row => row.Id == hostId);
+        Assert.NotNull(teammate.Vitals);
+        Assert.NotNull(teammate.ArmorClass);
+        Assert.Equal(6, teammate.Scores!.Length);
+        using (var forbidden = Request(HttpMethod.Put, root + $"/combat/health/{hostId}", new CombatHealthEdit(1)))
+        using (var response = await guest.SendAsync(forbidden, ct))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await Command<CombatSheet>(host, HttpMethod.Put, root + $"/combat/health/{guestId}", new CombatHealthEdit(11));
+        Assert.Equal(11, Assert.Single((await Presence(guest)).Current!.Players, row => row.Id == guestId).Vitals!.HitPoints);
         await Command<CombatRoll>(guest, HttpMethod.Post, root + "/combat/checks", new CombatCheck("DEX"));
         var hostView = (await Presence(host)).Current!;
         Assert.Equal("DEX check", Assert.Single(hostView.Rolls).Action);
-        Assert.Equal(new CharacterVitals(12, CombatRules.StartingHitPoints, 8),
+        Assert.Equal(new CharacterVitals(11, CombatRules.StartingHitPoints, 8),
             Assert.Single(hostView.Players, row => row.Id == guestId).Vitals);
         Assert.Equal(new CharacterVitals(CombatRules.StartingHitPoints, CombatRules.StartingHitPoints, 7),
             Assert.Single(hostView.Players, row => row.Id == hostId).Vitals);

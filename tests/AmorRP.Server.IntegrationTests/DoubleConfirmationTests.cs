@@ -12,15 +12,29 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
-    public async Task Leading_zero_currency_is_normalized_and_edits_after_first_approval_cancel_even_with_stale_revision()
+    public async Task Trade_first_approval_locks_only_own_side_and_peer_edits_reset_it()
     {
         using var f = Factory(); await Migrate(f); using var a = f.CreateClient(); var aa = await Login(a, "430"); var g = await Create(a); using var b = f.CreateClient(); var bb = await Login(b, "431"); await Enroll(b, g);
         await Command<Balance>(a, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/currency/adjustments", new CurrencyAdjustment(aa.Character.Id, "10", "Seed"));
         var t = await Command<Trade>(a, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/trades", new TradeCreate(bb.Character.Id)); t = await TradeCommand(b, g, t, "accept");
         t = await Offer(a, g, t, "04"); Assert.Equal("4", t.Initiator.CurrencyAmount);
         t = await TradeCommand(a, g, t, "confirm");
-        var cancelled = await Command<Trade>(b, HttpMethod.Put, $"/api/v2/seasons/{g.Id}/trades/{t.Id}/offers/mine", new TradeOfferWrite(t.Revision - 1, g.Currency.Id, "0", []));
-        Assert.Equal("cancelled", cancelled.State); Assert.Equal("0", (await a.GetFromJsonAsync<Season>($"/api/v2/seasons/{g.Id}", TestContext.Current.CancellationToken))!.MyBalance.Reserved);
+        var ct = TestContext.Current.CancellationToken;
+        var path = $"/api/v2/seasons/{g.Id}/trades/{t.Id}/offers/mine";
+        using var stale = Request(HttpMethod.Put, path, new TradeOfferWrite(t.Revision - 1, g.Currency.Id, "0", []));
+        using var locked = Request(HttpMethod.Put, path, new TradeOfferWrite(t.Revision, g.Currency.Id, "3", []));
+        Assert.Equal(HttpStatusCode.Conflict, (await b.SendAsync(stale, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.SendAsync(locked, ct)).StatusCode);
+        t = await TradeCommand(a, g, t, "reopen");
+        t = await Offer(a, g, t, "3");
+        t = await TradeCommand(b, g, t, "confirm");
+        var approved = t.Revision;
+        t = await Offer(a, g, t, "5");
+        Assert.True(t.Revision > approved);
+        Assert.Equal("open", t.State);
+        Assert.False(t.Recipient.Confirmed);
+        Assert.False(t.Initiator.Confirmed);
+        Assert.Equal("5", (await a.GetFromJsonAsync<Season>($"/api/v2/seasons/{g.Id}", ct))!.MyBalance.Reserved);
         Assert.Equal("10", (await a.GetFromJsonAsync<Season>($"/api/v2/seasons/{g.Id}", TestContext.Current.CancellationToken))!.MyBalance.Owned);
     }
     [Fact]
@@ -53,7 +67,7 @@ public sealed partial class FoundationTests
         using var final = Request(HttpMethod.Post, $"/api/v2/seasons/{g.Id}/trades/{t.Id}/final-confirm", new TradeRevision(t.Revision));
         var outcomes = await Task.WhenAll(a.SendAsync(edit, TestContext.Current.CancellationToken), b.SendAsync(final, TestContext.Current.CancellationToken));
         Assert.Single(outcomes, x => x.IsSuccessStatusCode); Assert.Single(outcomes, x => x.StatusCode == HttpStatusCode.Conflict); foreach (var response in outcomes) response.Dispose();
-        t = await ReadTrade(a, g, t); Assert.Contains(t.State, new[] { "completed", "cancelled" });
+        t = await ReadTrade(a, g, t); Assert.Equal("completed", t.State);
         await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>(); var balances = await db.Memberships.ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Equal(10, balances.Sum(x => x.Owned)); Assert.All(balances, x => Assert.Equal(0, x.Reserved));
         Assert.Equal(t.State == "completed" ? 4 : 0, balances.Single(x => x.CharacterId == bb.Character.Id).Owned);

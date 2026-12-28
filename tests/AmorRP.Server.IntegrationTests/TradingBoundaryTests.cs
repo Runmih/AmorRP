@@ -26,7 +26,7 @@ public sealed partial class FoundationTests
         Assert.Equal(2, await db.TradeSlots.CountAsync(TestContext.Current.CancellationToken)); Assert.Single(await db.Trades.ToArrayAsync(TestContext.Current.CancellationToken));
     }
     [Fact]
-    public async Task Overflow_rejects_entire_exchange_and_correcting_offer_requires_new_trade()
+    public async Task Trade_overflow_rejects_exchange_and_reopening_allows_correction()
     {
         using var f = Factory(); await Migrate(f); using var a = f.CreateClient(); var aa = await Login(a, "413"); var g = await Create(a); using var b = f.CreateClient(); var bb = await Login(b, "414"); await Enroll(b, g);
         await Command<Balance>(a, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/currency/adjustments", new CurrencyAdjustment(aa.Character.Id, "10", "Seed"));
@@ -36,9 +36,15 @@ public sealed partial class FoundationTests
         using var request = Request(HttpMethod.Post, $"/api/v2/seasons/{g.Id}/trades/{t.Id}/final-confirm", new TradeRevision(t.Revision)); Assert.Equal(HttpStatusCode.Conflict, (await b.SendAsync(request, TestContext.Current.CancellationToken)).StatusCode);
         var current = await ReadTrade(a, g, t); Assert.Equal("confirming", current.State); Assert.True(current.Initiator.FinalConfirmed); Assert.False(current.Recipient.FinalConfirmed);
         var ga = (await a.GetFromJsonAsync<Season>($"/api/v2/seasons/{g.Id}", TestContext.Current.CancellationToken))!; Assert.Equal("10", ga.MyBalance.Owned); Assert.Equal("1", ga.MyBalance.Reserved);
-        t = await Offer(b, g, current, "1"); Assert.Equal("cancelled", t.State);
-        t = await Command<Trade>(a, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/trades", new TradeCreate(bb.Character.Id)); t = await TradeCommand(b, g, t, "accept");
-        t = await Offer(a, g, t, "1"); t = await Offer(b, g, t, "1");
+        using var locked = Request(HttpMethod.Put, $"/api/v2/seasons/{g.Id}/trades/{t.Id}/offers/mine",
+            new TradeOfferWrite(current.Revision, g.Currency.Id, "1", []));
+        Assert.Equal(HttpStatusCode.Conflict, (await b.SendAsync(locked, TestContext.Current.CancellationToken)).StatusCode);
+        t = await TradeCommand(b, g, current, "reopen");
+        Assert.Equal("open", t.State);
+        Assert.True(t.Revision > current.Revision);
+        Assert.False(t.Initiator.Confirmed || t.Recipient.Confirmed || t.Initiator.FinalConfirmed || t.Recipient.FinalConfirmed);
+        Assert.Equal("1", t.Initiator.CurrencyAmount);
+        t = await Offer(b, g, t, "1");
         t = await TradeCommand(a, g, t, "confirm"); t = await TradeCommand(b, g, t, "confirm");
         t = await TradeCommand(a, g, t, "final-confirm"); t = await TradeCommand(b, g, t, "final-confirm"); Assert.Equal("completed", t.State);
         Assert.Equal("10", (await a.GetFromJsonAsync<Season>($"/api/v2/seasons/{g.Id}", TestContext.Current.CancellationToken))!.MyBalance.Owned);

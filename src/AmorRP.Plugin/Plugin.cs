@@ -74,7 +74,7 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.HeightTest = new PenumbraHeightTest(pluginInterface, objects);
         mainWindow.SessionProximity = new SessionProximityReader(objects, clientState);
         mainWindow.CheckForPluginUpdates = CheckForUpdates;
-        hub = new(() => InterfaceSettings, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints,
+        hub = new(() => InterfaceSettings, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints, mainWindow.DrawWorldHeader,
             () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation);
         foreach (var kind in Enum.GetValues<WorkspaceKind>().Where(kind => kind != WorkspaceKind.Groups && !HubWindow.Contains(kind)))
             workspaceWindows[kind] = new(kind, mainWindow.DrawWorkspace,

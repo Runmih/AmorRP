@@ -119,7 +119,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Consuming_identical_effects_refreshes_one_grant_and_pinned_items_keep_their_payload()
+    public async Task Consuming_identical_effects_refreshes_one_grant_and_distinct_recipes_can_reference_different_revisions()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -140,8 +140,8 @@ public sealed partial class FoundationTests
             new PotionCreate(recipe.Id, recipe.Revision, 2))).Holding;
         var updated = await Command<StatusEffect>(owner, HttpMethod.Put, statusPath,
             status with { Amount = 4, DurationSeconds = 40, Moodle = effect with { Name = "A new effect" } });
-        var recipe2 = await Command<Definition>(owner, HttpMethod.Patch, root + $"/item-definitions/{recipe.Id}",
-            draft with { StatusEffect = updated.Reference() }, $"\"definition:{recipe.Id:N}:{recipe.Revision}\"");
+        var recipe2 = await Command<Definition>(owner, HttpMethod.Post, root + "/item-definitions",
+            draft with { Name = "Stronger warming potion", StatusEffect = updated.Reference() });
         var newPotion = (await Command<ProductionResult>(owner, HttpMethod.Post, root + "/inventory/potions",
             new PotionCreate(recipe2.Id, recipe2.Revision, 2))).Holding;
         var baseline = (await owner.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!.ArmorClass;

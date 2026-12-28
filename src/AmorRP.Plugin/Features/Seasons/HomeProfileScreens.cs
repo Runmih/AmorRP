@@ -54,7 +54,7 @@ public sealed partial class SeasonsPanel
     }
     private void DrawCurrencyNameEditor()
     {
-        if (!CanGeneralModerate || community == null) return;
+        if (!CanEdit("currency.settings") || community == null) return;
         FieldLabel("Currency name"); LimitedInput("##HomeCurrencyName", ref editCurrencyName, 80, countCodeUnits: true);
         var conflict = savedCurrencyName != community.Currency.Name;
         if (conflict) { Wrapped("Currency name changed elsewhere."); if (ImGui.Button("Reload currency name")) { editCurrencyName = savedCurrencyName = community.Currency.Name; editCurrencyVersion = community.Currency.Version; } }

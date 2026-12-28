@@ -559,9 +559,11 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
+        ImGui.BeginDisabled(!Owner);
         if (ImGui.InputInt("Class slots", ref slots)) draft = draft with { Slots = Math.Clamp(slots, 1, 8) };
         if (ImGui.InputInt("Active recipes per group", ref cap)) draft = draft with { GroupRecipeLimit = Math.Clamp(cap, 0, 100) };
 
+        ImGui.EndDisabled();
         ImGui.EndDisabled();
         if (BeginModeratorEditor("ClassEditor"))
         {

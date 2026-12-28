@@ -140,8 +140,9 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/trades` | Invite same-season unrestricted character to trade | Active unrestricted member; same for target |
 | GET | `/api/v2/seasons/{seasonId}/trades/{tradeId}` | Read own trade and recover outcome | Participant; terminal status remains available after removal |
 | POST | `/api/v2/seasons/{seasonId}/trades/{tradeId}/accept` | Recipient accepts unexpired invitation | Recipient; both active/unrestricted |
-| PUT | `/api/v2/seasons/{seasonId}/trades/{tradeId}/offers/mine` | Replace own offer; reserve resources; cancel if acceptance started | Participant; both active/unrestricted |
+| PUT | `/api/v2/seasons/{seasonId}/trades/{tradeId}/offers/mine` | Replace an unapproved offer and reset first approvals before final review | Participant; both active/unrestricted |
 | POST | `/api/v2/seasons/{seasonId}/trades/{tradeId}/confirm` | Accept exact revision; both approvals open final review | Participant; both active/unrestricted |
+| POST | `/api/v2/seasons/{seasonId}/trades/{tradeId}/reopen` | Withdraw approval and reopen both offers without releasing reservations | Participant; both active/unrestricted |
 | POST | `/api/v2/seasons/{seasonId}/trades/{tradeId}/final-confirm` | Approve final review; both final approvals atomically complete | Participant; both active/unrestricted |
 | POST | `/api/v2/seasons/{seasonId}/trades/{tradeId}/cancel` | Cancel/decline own trade and release reservations | Participant; never undo completed trade |
 | GET | `/api/v2/seasons/{seasonId}/history` | Personal season operation history | Active member of a non-deleted season; own actor/subject entries |

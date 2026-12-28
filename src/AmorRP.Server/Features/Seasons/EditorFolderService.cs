@@ -30,6 +30,10 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         _ => null
     };
 
+    private static bool MayOrganize(CommunityRow season, MembershipRow member, string list) =>
+        season.OwnerCharacterId == member.CharacterId ||
+        SeasonCapabilities.MayOrganize(list, key => SeasonAccess.HasAction(season, member, key));
+
     private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "enemies" or "abilities" or "tomes" or "other";
 
     private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
@@ -48,16 +52,19 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
             ApiFault.Require(SeasonAccess.HasAction(season, member, capability)
                 || SeasonAccess.HasAction(season, member, CraftingTypes.CraftPermission(RecipeTypes(list)[0])),
                 403, "capability_required", "This list requires crafting or recipe creation access.");
-        else if (list is not ("tomes" or "enemies" or "classes")) SeasonAccess.Owner(season, actor);
+        else if (list is not ("tomes" or "enemies" or "classes"))
+            ApiFault.Require(MayOrganize(season, member, list) || list == "other" && SeasonAccess.HasAction(season, member, "other.edit") || list == "abilities" &&
+                (SeasonAccess.HasAction(season, member, "skills.edit") || SeasonAccess.HasAction(season, member, "spells.edit")),
+                403, "capability_required", "Missing library access.");
         var folders = ReadList(Lists(season), list);
-        if (list == "classes" && actor != season.OwnerCharacterId)
+        if (list == "classes" && !MayOrganize(season, member, list))
         {
             var groups = (await GroupRecipes.Memberships(db, seasonId, actor).ToArrayAsync(ct)).ToHashSet();
             var allowed = SeasonClassService.Classes(season).Where(c => SeasonClassService.CanSelect(c, member, groups))
                 .Select(c => c.Id).ToHashSet();
             folders = folders with { Placements = folders.Placements.Where(pair => allowed.Contains(pair.Key)).ToDictionary() };
         }
-        else if (list != "enemies" && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
+        else if (list is not ("enemies" or "abilities" or "classes" or "effects" or "other") && actor != season.OwnerCharacterId && folders.Placements.Count > 0)
         {
             var assigned = folders.Placements.Keys.ToArray();
             var groups = GroupRecipes.Memberships(db, seasonId, actor);
@@ -76,8 +83,8 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         var scope = "character:" + actor;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, [scope, "season:" + seasonId], ct);
-        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
-        SeasonAccess.Owner(season, actor);
+        var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
+        ApiFault.Require(MayOrganize(season, member, list), 403, "capability_required", "Missing folder permission.");
         var replay = await commands.ReplayAsync(h, scope, body, ct);
         if (replay != null) return commands.Replay(replay);
         var lists = Lists(season);

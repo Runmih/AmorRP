@@ -39,7 +39,7 @@ public sealed partial class SeasonsPanel
         ResetWritingLog();
         ClearBilling(); myBillsRefresh.Reset(); billingPolicyRefresh.Reset();
         inventoryRefresh.Reset(); rosterRefresh.Reset(); policyRefresh.Reset();
-        ownershipRefresh.Reset(); groupsRefresh.Reset(); hubRefresh.Reset(); inspectorRefresh.Reset();
+        ownershipRefresh.Reset(); groupsRefresh.Reset(); hubRefresh.Reset(); inspectorRefresh.Reset(); rewardCountRefresh.Reset(); rewardCounts = null; rewardRecipient = null;
         iconRefresh.Reset(); logoRefresh.Reset(); iconReadKey = logoReadKey = "";
     }
 
@@ -50,7 +50,7 @@ public sealed partial class SeasonsPanel
         myBillsRefresh.Invalidate(); billingPolicyRefresh.Invalidate();
         inventoryRefresh.Invalidate(); rosterRefresh.Invalidate(); policyRefresh.Invalidate();
         ownershipRefresh.Invalidate(); groupsRefresh.Invalidate();
-        hubRefresh.Invalidate(); inspectorRefresh.Invalidate();
+        hubRefresh.Invalidate(); inspectorRefresh.Invalidate(); rewardCountRefresh.Invalidate();
     }
 
     public void RefreshData()
@@ -111,7 +111,7 @@ public sealed partial class SeasonsPanel
         if (groupsRefresh.TryCollect(now, dataGeneration, out var groups)) AcceptCommunityGroups(groups);
         if (hubRefresh.TryCollect(now, dataGeneration, out var groupHub)) hub = groupHub;
         if (inspectorRefresh.TryCollect(now, dataGeneration, out var inspector) && memberInventoryFor == inspector.CharacterId)
-        { memberHoldings = inspector.Page.Items; memberHoldingCursor = inspector.Page.NextCursor; }
+        { memberHoldings = inspector.Page.Items; }
         if (iconRefresh.TryCollect(now, dataGeneration, out var icon) && icon.Key == iconReadKey)
             icons.Update(icon.Key, icon.Bytes, icon.Custom);
         if (logoRefresh.TryCollect(now, dataGeneration, out var logo) && logo.Key == logoReadKey)
@@ -138,8 +138,7 @@ public sealed partial class SeasonsPanel
         hubRefresh.Start(now, dataGeneration, ct, c => client.GetAsync<GroupHub>(uri, $"api/v2/seasons/{id}/group-hub", token, c));
         if (memberInventoryFor is { } target && (owner || active.MyCapabilities.Contains("inventory.remove")))
         {
-            var inspectorCount = memberHoldings.Length;
-            inspectorRefresh.Start(now, dataGeneration, ct, c => LoadInspectorAsync(uri, token, id, target, inspectorCount, c));
+            inspectorRefresh.Start(now, dataGeneration, ct, c => LoadInspectorAsync(uri, token, id, target, c));
         }
         else { inspectorRefresh.Reset(); memberHoldings = []; memberInventoryFor = null; memberHoldingSelection = null; }
         TickCommunityImages(uri, token, active, actor, now, ct);
@@ -174,14 +173,14 @@ public sealed partial class SeasonsPanel
         catch (FoundationApiException error) when (error.Status == HttpStatusCode.NotFound) { return null; }
     }
 
-    private async Task<MemberInventoryState> LoadInspectorAsync(Uri uri, string token, Guid id, Guid target, int count, CancellationToken ct)
+    private async Task<MemberInventoryState> LoadInspectorAsync(Uri uri, string token, Guid id, Guid target, CancellationToken ct)
     {
         var path = MemberInventoryPath(id, target);
         try
         {
             var page = await client.GetAsync<HoldingPage>(uri, path, token, ct);
             var rows = page.Items.ToList();
-            while (page.NextCursor != null && rows.Count < count)
+            while (page.NextCursor != null)
             {
                 page = await client.GetAsync<HoldingPage>(uri, path + "&cursor=" + Uri.EscapeDataString(page.NextCursor), token, ct);
                 rows.AddRange(page.Items);

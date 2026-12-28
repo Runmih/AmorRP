@@ -115,6 +115,7 @@ public static class UserFeedback
         CommandKind.AcceptTrade => "Trade request accepted. Build your offer below.",
         CommandKind.EditTradeOffer => "Your trade offer was saved.",
         CommandKind.ConfirmTrade => "Offer accepted. Both players must complete the final review.",
+        CommandKind.ReopenTrade => "Offers unlocked. Both players must accept again.",
         CommandKind.FinalConfirmTrade => "Final confirmation saved. Waiting for the other player.",
         CommandKind.CancelTrade => "Trade cancelled. Your items and currency have been released.",
         CommandKind.EditGroupTrust => "Automatic billing trust saved.",

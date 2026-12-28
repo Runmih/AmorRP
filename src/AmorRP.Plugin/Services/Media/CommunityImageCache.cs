@@ -31,6 +31,7 @@ public sealed class SeasonImageCache(ITextureProvider textures, string label, bo
         pending = null;
     }
     public bool HasImage => current != null;
+    public float AspectRatio => current == null ? 1f : (float)current.Width / current.Height;
     public void DrawInBox(System.Numerics.Vector2 position, System.Numerics.Vector2 size, bool cover = false)
     {
         if (current == null || size.X <= 0 || size.Y <= 0) return;

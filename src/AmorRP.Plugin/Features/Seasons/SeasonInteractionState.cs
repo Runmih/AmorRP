@@ -34,7 +34,7 @@ public sealed partial class SeasonsPanel
         scheduledPolicyDraft = null;
         ClearHomeViews(); editDescription = editCurrencyName = ""; iconPath = "";
         ClearMemberBalance();
-        reason = delta = ""; tradingAllowed = true; grantDefinitions = false;
+        reason = delta = ""; permissionDraft.Clear();
         ClearInventoryViews();
         ClearAuthorizationViews();
     }

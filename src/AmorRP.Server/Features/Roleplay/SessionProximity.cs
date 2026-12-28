@@ -104,13 +104,15 @@ public sealed class SessionProximity(AmorDbContext db, IMemoryCache observations
             && ids.Contains(row.CharacterId) && row.Status == "active").ToDictionaryAsync(row => row.CharacterId, ct);
         if (!members.ContainsKey(actor)) return;
         var learned = await db.CombatSheets.AsNoTracking().Where(row => row.CommunityId == season.Id && ids.Contains(row.CharacterId))
-            .ToDictionaryAsync(row => row.CharacterId, row => row.LearnedSkills, ct);
+            .ToDictionaryAsync(row => row.CharacterId, ct);
+        var gear = (await Equipment.ReadAsync(db, season.Id, learned.Values.ToArray(), ct)).ToLookup(x => x.Character);
         var linked = await ResolveEffectsAsync(season.Id, spells.SelectMany(spell => spell.Effects).Select(effect => effect.Status).OfType<StatusEffectReference>(), ct);
         var classes = SeasonClassService.Classes(season);
         var applied = new List<Applied>();
         foreach (var member in members.Values)
         {
-            var granted = CombatService.GrantedSkillIds(classes, member, learned.GetValueOrDefault(member.CharacterId) ?? []);
+            var granted = CombatService.GrantedSkillIds(classes, member, learned.GetValueOrDefault(member.CharacterId)?.LearnedSkills ?? []);
+            granted.UnionWith(gear[member.CharacterId].SelectMany(x => x.Gear.GrantedSkills ?? []));
             foreach (var reference in spells.Where(spell => granted.Contains(spell.Id)).SelectMany(spell => spell.Effects)
                          .Select(effect => effect.Status).OfType<StatusEffectReference>().Distinct())
                 if (linked.TryGetValue(reference, out var effect) && effect.Proximity != null)

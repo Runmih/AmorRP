@@ -85,7 +85,7 @@ public sealed class BootstrapTests : IAsyncLifetime
         Assert.Equal(new[] { "potion", "poison", "explosive", "drug", "medicine", "meal", "drink", "dessert", "alchemy-supplies",
             "cooking-supplies", "tome", "weapon", "armor", "shield", "temp-armor", "other", "supply", "book", "letter", "note" },
             result.SupportedTypes.Select(x => x.Id));
-        Assert.Equal(new[] { "items.blacksmith.create", "items.blacksmith.define", "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", "permits.list.manage", "items.gather.create", "gm.rewards", "season.draft.preview" }, result.GrantableCapabilities);
+        Assert.Equal(new[] { "season.profile", "badges.manage", "currency.settings", "combat.health", "classes.edit", "effects.edit", "skills.edit", "spells.edit", "enemies.edit", "terrain.edit", "tomes.edit", "other.edit", "crafting.bonuses", "items.blacksmith.create", "items.blacksmith.define", "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", "permits.list.manage", "items.gather.create", "gm.rewards", "season.draft.preview" }, result.GrantableCapabilities);
         Assert.Equal(new[] { "emote", "say", "party", "linkshell", "crossworld-linkshell" }, result.ChatDestinationKinds);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v2/seasons", null, TestContext.Current.CancellationToken)).StatusCode);
     }

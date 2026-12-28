@@ -54,6 +54,7 @@ public sealed class MainWindow : Window, IDisposable
     public void SelectGroupsPage() => communities.SelectGroupsPage();
     public bool CanOpenRecipeCreation => communities.CanOpenRecipeCreation;
     internal void DrawCraftingPoints(float height) => communities.DrawCraftingPoints(height);
+    internal void DrawWorldHeader(float height) => communities.DrawWorldHeader(height);
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;
     internal bool OnboardingActive => communities.OnboardingActive;
     internal void OfferOnboarding() => communities.OfferOnboarding();

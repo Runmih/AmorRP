@@ -23,7 +23,8 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
         var extraSlots = holdings.Count(x => x.Quantity > 0) - occupiedBefore;
         if (extraSlots > 0)
         {
-            ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0 && x.LetterId == null, ct) + extraSlots <= InventorySlots.Capacity,
+            var worn = await Combat.Equipment.WornAsync(db, season, character, ct);
+            ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0 && x.LetterId == null && !worn.Contains(x.Id), ct) + extraSlots <= InventorySlots.Capacity,
                 409, "inventory_full", "The inventory has 30 item slots. Free a slot before adding another stack.");
             ApiFault.Require(await owned.CountAsync(x => x.Quantity > 0, ct) + extraSlots <= policy.Value.MaxHoldingsPerCharacterCommunity,
                 409, "inventory_full", "Inventory holding limit reached.");
@@ -75,10 +76,12 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
     internal static int CountCarried(IReadOnlyCollection<HoldingRow> inventory, Guid character) =>
         inventory.Count(x => x.CharacterId == character && x.Quantity > 0 && x.LetterId == null);
 
-    public void RequireCapacity(List<HoldingRow> inventory, Guid character, int previousCarried)
+    public async Task RequireCapacityAsync(Guid season, List<HoldingRow> inventory, Guid character, int previousCarried, CancellationToken ct)
     {
         // Existing over-cap inventories can shrink or exchange stacks without increasing their slot count.
-        ApiFault.Require(CountCarried(inventory, character) <= Math.Max(InventorySlots.Capacity, previousCarried),
+        var worn = await Combat.Equipment.WornAsync(db, season, character, ct);
+        var equipped = inventory.Count(x => x.CharacterId == character && x.Quantity > 0 && worn.Contains(x.Id));
+        ApiFault.Require(CountCarried(inventory, character) <= Math.Max(InventorySlots.Capacity + equipped, previousCarried),
             409, "inventory_full", "The inventory has 30 item slots. Free a slot before receiving another stack.");
         ApiFault.Require(inventory.Count(x => x.CharacterId == character && x.Quantity > 0) <= policy.Value.MaxHoldingsPerCharacterCommunity,
             409, "inventory_full", "Inventory holding limit reached.");
@@ -116,6 +119,6 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
             source.Quantity -= quantity;
             source.Version++;
         }
-        RequireCapacity(inventory, to, previousCarried);
+        await RequireCapacityAsync(season, inventory, to, previousCarried, ct);
     }
 }

@@ -1,5 +1,7 @@
 namespace AmorRP.Contracts.Inventory;
 
+public sealed record EffectDamage(int Count, int Sides, int Turns);
+
 public sealed record StatusEffectReference(Guid Id, int Revision);
 
 public sealed record StatusDispel(string Kind, Guid? EffectId = null);
@@ -20,14 +22,16 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool RestoreFull = false,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AllowOverflow = false,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Proximity = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusEffectReference[]? OnKill = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusEffectReference[]? OnKill = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] EffectDamage? Damage = null)
 {
     public const string Resurrection = "resurrection";
     public const string Stun = "stun";
     public const string ArmorHp = "armor-hp";
     public const string KillTrigger = "on-kill";
     public const int MaximumKillEffects = 16;
-    public bool CanTriggerOnKill() => Modifier is not (KillTrigger or "upgrade" or Resurrection);
+    public bool CanTriggerOnKill() => Modifier is not (KillTrigger or "upgrade" or Resurrection or "dot");
+    public bool CanTriggerOnHit() => Proximity == null && Modifier is not (KillTrigger or "upgrade" or Resurrection or "recover");
     public StatusEffectReference Reference() => new(Id, Revision);
 
     [System.Text.Json.Serialization.JsonIgnore]

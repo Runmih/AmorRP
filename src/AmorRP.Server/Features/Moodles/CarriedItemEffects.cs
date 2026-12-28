@@ -1,5 +1,6 @@
 using AmorRP.Contracts.Inventory;
 using AmorRP.Core.Items;
+using AmorRP.Server.Features.Combat;
 using AmorRP.Server.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +30,23 @@ internal static class CarriedItemEffects
             var revision = design.MaxBy(item => item.Revision)!;
             if (StatusEffectService.Decode(revision.StatusEffectJson) is { CanApplyWhileCarried: true } effect)
                 active.Add((revision.CharacterId, new(revision.DefinitionId, effect)));
+        }
+        var sheets = await db.CombatSheets.AsTracking().Where(x => x.CommunityId == season && characters.Contains(x.CharacterId)).ToArrayAsync(ct);
+        var equipped = await Equipment.ReadAsync(db, season, sheets, ct);
+        var links = equipped.SelectMany(x => (x.Gear.EquippedEffects ?? []).Select(link => (x.Character, x.Holding, Link: link))).ToArray();
+        if (links.Length != 0)
+        {
+            var ids = links.Select(x => x.Link.Id).Distinct().ToArray();
+            var versions = await db.StatusEffectRevisions.AsNoTracking().Where(row => row.CommunityId == season && ids.Contains(row.Id))
+                .ToDictionaryAsync(row => new StatusEffectReference(row.Id, row.Revision), ct);
+            foreach (var link in links)
+                if (versions.TryGetValue(link.Link, out var row) && StatusEffectService.Decode(row.EffectJson) is { } effect)
+                {
+                    var bytes = link.Holding.ToByteArray();
+                    var key = effect.Id.ToByteArray();
+                    for (var j = 0; j < bytes.Length; j++) bytes[j] ^= key[j];
+                    active.Add((link.Character, new(new Guid(bytes), effect)));
+                }
         }
         return active.ToLookup(row => row.Character, row => row.Effect);
     }

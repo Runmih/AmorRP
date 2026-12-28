@@ -93,9 +93,8 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
             ApiFault.Require(TradeReservations.Active(row) && row.ExpiresAt > time.GetUtcNow(), 409, "trade_closed", "Trade ended. Read its current outcome.");
             var expected = body is TradeOfferWrite offer ? offer.ExpectedTradeRevision : ((TradeRevision)body).ExpectedTradeRevision;
             // Cancel is not an approval of an offer, so an old revision cannot prevent it.
-            // An edit after either first approval ends the entire trade, even if stale.
-            if (kind == "cancel" || kind == "offer" && (row.InitiatorConfirmed || row.RecipientConfirmed || row.State == "confirming"))
-                await reservations.EndAsync(row, "cancelled", kind == "cancel" ? "Cancelled by a participant." : "Offer edited after confirmation started; trade cancelled.", ct);
+            if (kind == "cancel")
+                await reservations.EndAsync(row, "cancelled", "Cancelled by a participant.", ct);
             else
             {
                 ApiFault.Require(expected == row.Revision, 409, "trade_changed", "Offer changed. Review the current trade before acting.");
@@ -109,6 +108,16 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
                     ApiFault.Require(actor == row.RecipientId && row.State == "invited", 409, "trade_not_invited", "Only the recipient can accept a pending invitation.");
                     row.State = "open"; row.Revision++;
                 }
+                else if (kind == "reopen")
+                {
+                    var approved = actor == row.InitiatorId ? row.InitiatorConfirmed : row.RecipientConfirmed;
+                    ApiFault.Require(approved && row.State is "open" or "confirming",
+                        409, "trade_changed", "You have no approval to withdraw.");
+                    row.State = "open";
+                    row.InitiatorConfirmed = row.RecipientConfirmed = false;
+                    row.InitiatorFinalConfirmed = row.RecipientFinalConfirmed = false;
+                    row.Revision++;
+                }
                 else if (kind == "final-confirm")
                 {
                     ApiFault.Require(row.State == "confirming" && row.InitiatorConfirmed && row.RecipientConfirmed, 409, "final_review_required", "Both players must accept the offer before final confirmation.");
@@ -119,8 +128,13 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
                 }
                 else
                 {
-                    ApiFault.Require(row.State == "open", 409, "trade_not_open", "Recipient must accept before editing or confirming offers.");
-                    if (kind == "offer") await SetOfferAsync(row, actor, (TradeOfferWrite)body, ct);
+                    ApiFault.Require(row.State == "open", 409, "trade_not_open", "Offers can only be edited during the open stage. Go back to leave final review.");
+                    if (kind == "offer")
+                    {
+                        ApiFault.Require(!(actor == row.InitiatorId ? row.InitiatorConfirmed : row.RecipientConfirmed),
+                            409, "trade_locked", "Withdraw your acceptance before editing your offer.");
+                        await SetOfferAsync(row, actor, (TradeOfferWrite)body, ct);
+                    }
                     else
                     {
                         ApiFault.Require(row.InitiatorCurrency != 0 || row.RecipientCurrency != 0 || await db.TradeLines.AnyAsync(x => x.CommunityId == communityId && x.TradeId == row.Id, ct), 422, "empty_trade", "Add currency or an item before confirming.");

@@ -64,7 +64,9 @@ public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess s
         var groups = await ClassGroupsAsync(season.Id, member.CharacterId, ct);
         var available = policy.Classes.Where(entry => CanSelect(entry, member, groups)).ToArray();
         var availablePolicy = policy with { Classes = available };
-        var visible = season.OwnerCharacterId == member.CharacterId ? policy : availablePolicy;
+        var visible = SeasonAccess.HasAction(season, member, "classes.edit") ? policy : availablePolicy;
+        if (SeasonAccess.HasAction(season, member, "tomes.edit") && visible != policy)
+            visible = policy with { Classes = policy.Classes.Where(c => c.Visibility == "private" || available.Contains(c)).ToArray() };
         var publishedIds = visible.Classes.SelectMany(c => c.SkillIds ?? []).ToHashSet();
         var abilities = CombatService.Library(season).Skills.Where(skill => publishedIds.Contains(skill.Id)).ToArray();
         return new(visible, season.ClassPolicyVersion, member.ClassIds, member.ClassSelectionVersion, NeedsCorrection(availablePolicy, member),
@@ -88,13 +90,16 @@ public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess s
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, [scope, "season:" + id], ct);
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Owner(season, actor);
+        SeasonAccess.Action(season, member, "classes.edit");
         var replay = await commands.ReplayAsync(h, scope, edit, ct);
         if (replay != null) return commands.Replay(replay);
         ApiFault.Require(edit.ExpectedVersion == season.ClassPolicyVersion, 409, "class_policy_changed", "Reload the class settings.");
         var policy = edit.Policy;
         ApiFault.Require(policy != null && policy.Slots is >= 1 and <= 8 &&
             policy.GroupRecipeLimit is >= 0 and <= 100 && policy.Classes is { Length: <= 32 }, 422, "invalid_class_policy", "Choose valid class slots and recipe limits.");
+        ApiFault.Require(season.OwnerCharacterId == actor ||
+            policy!.Slots == season.ClassSlots && policy.GroupRecipeLimit == season.GroupRecipeLimit,
+            403, "owner_required", "Only the owner can change class slots and group recipe limits.");
         var previousClasses = Classes(season);
         var seen = new HashSet<Guid>();
         var groupIds = await db.Groups.Where(group => group.CommunityId == id && !group.Deleted).Select(group => group.Id).ToArrayAsync(ct);
@@ -147,6 +152,7 @@ public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess s
                 chosen.ClassSelectionVersion++;
             }
             ApplyGrants(policy, chosen);
+            await Equipment.RecheckAsync(db, season, chosen, ct);
             var capacity = PotionCapacity(policy.Classes, chosen.ClassIds);
             if (previousCapacity != capacity) changedCapacity.Add(chosen.CharacterId, Math.Min(previousCapacity, capacity));
         }
@@ -193,6 +199,7 @@ public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess s
         member.ClassIds = selected;
         member.ClassSelectionVersion++;
         ApplyGrants(policy, member);
+        await Equipment.RecheckAsync(db, season, member, ct);
         season.InventoryVersion++;
         var op = commands.New(h, scope, edit, actor, id, "classes.select");
         op.SubjectCharacterId = actor;
@@ -227,6 +234,7 @@ public sealed partial class SeasonClassService(AmorDbContext db, SessionAccess s
             member.ClassIds = retained;
             member.ClassSelectionVersion++;
             ApplyGrants(policy, member);
+            await Equipment.RecheckAsync(db, season, member, ct);
             var newCapacity = PotionCapacity(policy.Classes, retained);
             if (newCapacity < oldCapacity && await db.CombatSheets.FindAsync([seasonId, member.CharacterId], ct) is { } sheet)
                 CombatService.TrimPotionSlots(sheet, newCapacity);

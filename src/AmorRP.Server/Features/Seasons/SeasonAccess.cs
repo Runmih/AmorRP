@@ -14,7 +14,7 @@ namespace AmorRP.Server.Features.Seasons;
 
 public sealed class SeasonAccess(AmorDbContext db, IOptions<SeasonPolicyOptions> policy)
 {
-    public static readonly string[] GrantableActions = [CraftingTypes.BlacksmithPermission, CraftingTypes.BlacksmithRecipePermission, "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", AmorRP.Server.Features.Permits.PermitService.ManageListings, AmorRP.Core.Items.CraftingTypes.GatherPermission, AmorRP.Contracts.Inventory.ItemReward.Permission, SeasonCapabilities.PreviewDraft];
+    public static readonly string[] GrantableActions = [.. SeasonCapabilities.Additional, CraftingTypes.BlacksmithPermission, CraftingTypes.BlacksmithRecipePermission, "currency.manage", "items.potion.create", "inventory.remove", "items.potion.define", "items.cooking.create", "items.cooking.define", "season.moderate", "announcements.manage", "members.gameplay.manage", "groups.create", "groups.manage", AmorRP.Server.Features.Permits.PermitService.ManageListings, AmorRP.Core.Items.CraftingTypes.GatherPermission, AmorRP.Contracts.Inventory.ItemReward.Permission, SeasonCapabilities.PreviewDraft];
 
     public async Task<bool> IsAdministratorAsync(Guid actor, CancellationToken ct)
     {
@@ -41,7 +41,7 @@ public sealed class SeasonAccess(AmorDbContext db, IOptions<SeasonPolicyOptions>
     public static bool HasAction(CommunityRow season, MembershipRow member, string capability) =>
         season.OwnerCharacterId == member.CharacterId ||
         (!member.BlockedGameplayGrants.Contains(capability) &&
-            (member.Capabilities.Contains(capability) || member.ClassCapabilities.Contains(capability)));
+            (SeasonCapabilities.Includes(member.Capabilities, capability) || member.ClassCapabilities.Contains(capability)));
     public static void Action(CommunityRow community, MembershipRow member, string capability) =>
         ApiFault.Require(HasAction(community, member, capability), 403, "capability_required", "This action requires an individual authorization.");
     public async Task<MembershipRow> TargetAsync(Guid communityId, Guid target, bool activeOnly, CancellationToken ct)

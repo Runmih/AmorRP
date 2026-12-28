@@ -4,10 +4,13 @@ using System.Text.Json.Serialization;
 namespace AmorRP.Contracts.Combat;
 
 public sealed record CombatGear(string Form, string? Ability, int Value, int DiceCount = 0, int DiceSides = 0, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TwoHanded = false,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? WeaponType = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? WeaponType = null,
+    int Range = 1, int? DexterityCap = null, EquipmentRequirements? Requirements = null,
+    StatusEffectReference[]? EquippedEffects = null, StatusEffectReference[]? HitEffects = null, Guid[]? GrantedSkills = null);
+public sealed record EquipmentRequirements(Dictionary<string, int> Scores, Guid[] Classes, string[] Proficiencies);
 public sealed record EquippedItem(Guid HoldingId, string Name, CombatGear Gear);
 public sealed record CombatAttackProfile(string Weapon, string Ability, int AbilityModifier, int Proficiency, int StatusModifier,
-    int BaseDamage, int DamageDiceCount, int DamageDiceSides)
+    int BaseDamage, int DamageDiceCount, int DamageDiceSides, int Range = 1)
 {
     public int Accuracy => AbilityModifier + Proficiency + StatusModifier;
     public int DamageBonus => BaseDamage + AbilityModifier;

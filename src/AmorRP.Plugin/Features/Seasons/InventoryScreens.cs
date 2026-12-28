@@ -21,7 +21,7 @@ public sealed partial class SeasonsPanel
     private Quotas? quotas;
     private HoldingDetails? details;
     private Guid? holdingSelection;
-    private string? compactCursor, memberHoldingCursor;
+    private string? compactCursor;
     private Guid? memberInventoryFor, memberHoldingSelection;
     private Holding? discardTarget;
     private int discardQuantity = 1, removeQuantity = 1;
@@ -69,7 +69,7 @@ public sealed partial class SeasonsPanel
     {
         textEditor.Clear();
         categories = []; definitions = []; compact = []; memberHoldings = []; quotas = null; details = null;
-        holdingSelection = memberInventoryFor = memberInventoryRequestedFor = null; compactCursor = memberHoldingCursor = null;
+        holdingSelection = memberInventoryFor = memberInventoryRequestedFor = null; compactCursor = null;
         memberHoldingSelection = null;
         discardTarget = null; removeItemsConfirmed = false; discardQuantity = removeQuantity = 1; itemRemovalReason = "";
         ClearCreationDrafts(); NewRewardItem(); destination = -1;

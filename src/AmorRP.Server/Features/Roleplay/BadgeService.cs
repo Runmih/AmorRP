@@ -70,7 +70,7 @@ public sealed class BadgeService(AmorDbContext db, SessionAccess sessions, Seaso
     }
 
     private async Task<bool> CanEdit(CommunityRow season, MembershipRow member, CancellationToken ct) =>
-        season.SeasonState == "active" && (SeasonAccess.HasAction(season, member, "season.moderate")
+        season.SeasonState == "active" && (SeasonAccess.HasAction(season, member, "badges.manage")
             || await seasonService.IsAdministratorAsync(member.CharacterId, ct));
 
     private async Task<IResult> ReadSettings(HttpContext h, Guid id, CancellationToken ct)

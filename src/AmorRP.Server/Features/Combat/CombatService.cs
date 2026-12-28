@@ -61,7 +61,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             "weapon" => gear is { Form: "melee", Ability: not null, Value: 0, DiceCount: >= 1 and <= 20, DiceSides: >= 1 and <= 200 }
                 && CombatRules.Abilities.Contains(gear.Ability) && (gear.WeaponType == null || CombatRules.WeaponTypes.Contains(gear.WeaponType)),
             "armor" => gear is { Form: "armor", Ability: null, WeaponType: null, Value: >= 10 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false },
-            "shield" => gear is { Form: "shield", Ability: null, WeaponType: null, Value: 2, DiceCount: 0, DiceSides: 0, TwoHanded: false },
+            "shield" => gear is { Form: "shield", Ability: null, WeaponType: null, Value: >= 0 and <= 25, DiceCount: 0, DiceSides: 0, TwoHanded: false },
             CraftingTypes.TempArmor => gear is { Form: CraftingTypes.TempArmor, Ability: null, WeaponType: null,
                 Value: >= 1 and <= ArmorProtection.MaximumLayer, DiceCount: 0, DiceSides: 0, TwoHanded: false },
             _ => false
@@ -127,7 +127,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             c.WeaponProficiencies?.Contains(weapon.Gear.WeaponType ?? CombatRules.OtherWeaponType) == true)
                 ? CombatRules.WeaponProficiency : 0;
         return new(weapon?.Name ?? CombatRules.UnarmedName, ability, Modifier(sheet, ability, active), proficiency, status,
-            weapon == null ? CombatRules.UnarmedBaseDamage : 0, weapon?.Gear.DiceCount ?? 0, weapon?.Gear.DiceSides ?? 0);
+            weapon == null ? CombatRules.UnarmedBaseDamage : 0, weapon?.Gear.DiceCount ?? 0, weapon?.Gear.DiceSides ?? 0, weapon?.Gear.Range ?? 1);
     }
 
     private static int MaximumHp(CombatSheetRow sheet) =>
@@ -146,7 +146,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     }
 
     private static int ArmorClass(CombatSheetRow sheet, EquippedItem? armor, EquippedItem? shield, ActiveCombatEffect[] active) =>
-        (armor?.Gear.Value ?? 10 + Modifier(sheet, "DEX", active)) + (shield?.Gear.Value ?? 0) + sheet.BonusArmorClass
+        (armor?.Gear.Value ?? 10) + (armor?.Gear.DexterityCap == -1 ? 0 :
+            Math.Min(armor?.Gear.DexterityCap ?? int.MaxValue, Modifier(sheet, "DEX", active))) + (shield?.Gear.Value ?? 0) + sheet.BonusArmorClass
         + EffectTotal(active, "ac");
 
     internal Task<int> ConstitutionEffectAsync(Guid season, Guid character, CancellationToken ct) =>
@@ -199,7 +200,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         var protection = await ProtectionAsync(season.Id, member.CharacterId, reinforcement, ct);
         return new(sheet.Version, CombatRules.Abilities.Select((_, index) => CharacterProgression.Score(sheet, index)).ToArray(), Available(season, sheet), sheet.BonusPoints,
             vitals.HitPoints, vitals.MaxHitPoints, ArmorClass(sheet, armor, shield, active), weapon, armor, !member.CombatRestricted, sheet.ResetPotions,
-            library.Version, GrantedActions(season, member, sheet, library), shield,
+            library.Version, await GrantedActionsAsync(season, member, sheet, library, ct), shield,
             await EquippedPotionsAsync(sheet, SeasonClassService.PotionCapacity(season, member), ct), AttackProfile(season, member, sheet, weapon, active), vitals.Movement,
             vitals.AbilityPoints, vitals.MaxAbilityPoints, sheet.PermanentScores, active, reinforcement == null ? null
                 : new(reinforcement.Holding.Id, reinforcement.Holding.Name, new(CraftingTypes.TempArmor, null, reinforcement.Maximum)),
@@ -289,7 +290,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
                 await EquipPotionAsync(sheet, potionSlot, body.HoldingId, ct);
             }
             else
-                await EquipGearAsync(sheet, body.Slot, body.HoldingId, ct);
+                await EquipGearAsync(season, member, sheet, body.Slot, body.HoldingId, ct);
             sheet.Version++;
             operation.Summary = "Updated equipped " + body.Slot + ".";
             return await ViewAsync(season, member, sheet, ct);
@@ -309,12 +310,14 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         sheet.EquippedPotionIds[index] = holdingId;
     }
 
-    private async Task EquipGearAsync(CombatSheetRow sheet, string slot, Guid? id, CancellationToken ct)
+    private async Task EquipGearAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, string slot, Guid? id, CancellationToken ct)
     {
         ApiFault.Require(slot is "weapon" or "armor" or "offhand" or CraftingTypes.TempArmor,
             422, "invalid_slot", "Choose Weapon, Armor, Off-hand, Temp Armor or a potion slot.");
         var gear = await GearAsync(sheet, id, slot == "offhand" ? "shield" : slot, ct);
         ApiFault.Require(id == null || gear != null, 409, "gear_unavailable", "Choose an available item that fits this slot.");
+        ApiFault.Require(Equipment.Eligible(season, member, sheet, gear?.Gear?.Requirements),
+            409, "gear_requirements", "Your permanent stats, classes or proficiencies do not meet this item's requirements.");
         switch (slot)
         {
             case "weapon":
@@ -386,12 +389,15 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             var armor = default(ArmorDamage);
             var stayedStanding = false;
             if (damage > 0 && target != null) (stayedStanding, armor) = await ApplyDamageAsync(season, targetMember!, target, damage, ct);
-            if (enemy != null && damage > 0) { armor = enemy.Damage(damage); enemy.Save(); }
+            if (enemy != null && damage > 0) armor = enemy.Damage(damage);
+            var triggered = hit && weapon != null ? await ApplyWeaponEffects(id, weapon.Gear, enemy, target, ct) : [];
+            enemy?.Save();
             var names = await db.Characters.Where(c => c.Id == member.CharacterId || c.Id == body.TargetId)
                 .ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
             var targetName = enemy?.Stats.Name ?? names[body.TargetId];
             var hp = enemy?.Stats.HitPoints ?? target!.HitPoints;
             var onKill = hp == 0 ? await effects.TriggerOnKillAsync(id, member.CharacterId, ct) : null;
+            if (triggered.Count > 0) onKill = string.Join(", ", triggered.Append(onKill).Where(x => x != null));
             operation.SubjectCharacterId = targetId;
             operation.Summary = hit ? $"Hit {targetName} with {attack.Weapon} for {damage} damage." : $"Missed {targetName} with {attack.Weapon}.";
             if (armor != null) operation.Summary += " " + ArmorSummary(armor) + ".";
@@ -403,7 +409,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
     private Task<IResult> HealthAsync(HttpContext h, Guid id, Guid character, CombatHealthEdit body, CancellationToken ct) =>
         CommandAsync(h, id, body, "combat.health", async (season, member, operation) =>
         {
-            SeasonAccess.Action(season, member, "season.moderate");
+            SeasonAccess.Action(season, member, "combat.health");
             var target = await seasons.TargetAsync(id, character, true, ct);
             var sheet = await SheetAsync(id, character, true, ct);
             var maximum = CharacterProgression.MaximumHp(sheet, await ConstitutionEffectAsync(id, character, ct));
@@ -470,6 +476,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
             ApplyMaximumHpChange(sheet, oldMaximum);
             sheet.Version++;
             member.ClassIds = [];
+            await Equipment.RecheckAsync(db, season, member, ct);
             member.ClassCapabilities = [];
             member.ClassSelectionVersion++;
             Array.Clear(sheet.EquippedPotionIds);
@@ -503,7 +510,11 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
                 var battle = PlaySessionService.Turns(battleRoom)!;
                 PlaySessionService.CheckTurn(battle, token, actor);
                 if (body is CombatAttack strike)
-                    RequireRange(battleRoom, actor, strike.TargetId, strike.EnemyId, 1);
+                {
+                    var attacker = await SheetAsync(seasonId, actor, false, ct);
+                    var weapon = await GearAsync(attacker, attacker.WeaponId, "weapon", ct);
+                    RequireRange(battleRoom, actor, strike.TargetId, strike.EnemyId, weapon?.Gear.Range ?? 1);
+                }
                 PlaySessionService.Store(battleRoom, battle with { Acted = true });
             }
             else

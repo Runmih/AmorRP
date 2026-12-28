@@ -198,10 +198,10 @@ public sealed partial class SeasonsPanel
 
     private static string GearLabel(CombatGear gear) => gear.Form switch
     {
-        "armor" => $"Armor class {gear.Value}",
+        "armor" => $"Base AC {gear.Value}" + (gear.DexterityCap switch { null => " + DEX", -1 => " · No DEX", var cap => $" + DEX (max {cap})" }),
         "shield" => $"+{gear.Value} AC",
         CraftingTypes.TempArmor => $"{gear.Value} Armor HP per piece",
-        _ => $"{gear.WeaponType ?? CombatRules.OtherWeaponType} · {gear.Ability} · {gear.DiceCount}d{gear.DiceSides}" + (gear.TwoHanded ? " · Two-handed" : "")
+        _ => $"{gear.WeaponType ?? CombatRules.OtherWeaponType} · {gear.Ability} · {gear.DiceCount}d{gear.DiceSides} · Range {gear.Range}" + (gear.TwoHanded ? " · Two-handed" : "")
     };
 
     public CombatSheet[] HealthHudRows() => combatSheet is { } sheet && community?.SeasonState == "active" ? [sheet] : [];
@@ -307,15 +307,19 @@ public sealed partial class SeasonsPanel
         combatPolicyRefresh.Invalidate();
     }
 
-    private void DrawCombatHealthAdmin(Member target)
+    private void DrawCombatHealthAdmin(Member target) =>
+        DrawHealthEditor(target.Character.Id, ref staffHp, CombatRules.HighestHitPoints + ProgressionRules.MaximumPermanentBonus);
+
+    private void DrawHealthEditor(Guid character, ref int hp, int maximum)
     {
-        if (!ImGui.CollapsingHeader("Combat health")) return;
-        if (ImGui.InputInt("Set HP", ref staffHp))
-            staffHp = Math.Clamp(staffHp, 0, CombatRules.HighestHitPoints + ProgressionRules.MaximumPermanentBonus);
-        if (ActionButton("Apply HP")) Mutate("PUT", CombatPath + "/health/" + target.Character.Id, new CombatHealthEdit(staffHp));
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 9);
+        ImGui.InputInt("Set HP", ref hp);
+        hp = Math.Clamp(hp, 0, maximum);
+        var path = CombatPath + "/health/" + character;
+        if (ActionButton("Apply HP")) Mutate("PUT", path, new CombatHealthEdit(hp));
         ImGui.SameLine();
         if (ActionButton("Restore full HP"))
-            Mutate("PUT", CombatPath + "/health/" + target.Character.Id, new CombatHealthEdit(0, RestoreFull: true));
+            Mutate("PUT", path, new CombatHealthEdit(0, RestoreFull: true));
     }
 
     private void ApplyCombatSuccess(CommandRequest request, CommandResponse response, bool recovering)
@@ -404,6 +408,9 @@ public sealed partial class SeasonsPanel
                     $"{skill.Actor} uses {skill.Skill} on {skill.Target}{rollDetails}.");
                 break;
             }
+            case CommandKind.AdjustCombatHealth:
+                playSessionRefresh.Invalidate();
+                break;
             case CommandKind.EditCombatPolicy:
                 AcceptCombatPolicySave(ReadCommand<CombatPolicy>(response.Json),
                     JsonSerializer.Deserialize<CombatPolicy>(request.Json!, FoundationClient.Json)!);

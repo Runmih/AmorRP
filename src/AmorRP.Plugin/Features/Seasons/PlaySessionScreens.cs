@@ -141,6 +141,9 @@ public sealed partial class SeasonsPanel
         ImGui.EndTable();
     }
 
+    private float sessionActionShare = .64f;
+    private int sessionHpDraft;
+
     private void DrawSessionRollPanel(PlaySessionView room, float height)
     {
         var reveal = enemySlide.Advance(.2f);
@@ -156,7 +159,11 @@ public sealed partial class SeasonsPanel
             UiPanels.EndSurface();
             return;
         }
-        var actionHeight = Math.Max(ImGui.GetFrameHeight() * 5, height * .64f);
+        var frame = ImGui.GetFrameHeight();
+        var divider = Math.Max(8f, frame * .4f);
+        var panels = Math.Max(frame * 11, height - divider - 2 * ImGui.GetStyle().ItemSpacing.Y);
+        var actionHeight = Math.Clamp(panels * sessionActionShare, frame * 5, Math.Max(frame * 5, panels - frame * 4));
+        var top = ImGui.GetCursorScreenPos().Y;
         if (UiPanels.BeginSurface("SessionActionPanel", new(0, actionHeight), UiPanels.NoScroll))
         {
             ImGui.PushID(room.Id.ToString());
@@ -194,7 +201,20 @@ public sealed partial class SeasonsPanel
             ImGui.PopID();
         }
         UiPanels.EndSurface();
-        var rollHeight = Math.Max(ImGui.GetFrameHeight() * 4, height - actionHeight - ImGui.GetStyle().ItemSpacing.Y);
+        var start = ImGui.GetCursorScreenPos();
+        var dividerWidth = Math.Max(1, ImGui.GetContentRegionAvail().X);
+        ImGui.InvisibleButton("##ActionLogDivider", new Vector2(dividerWidth, divider));
+        var dragging = ImGui.IsItemActive();
+        var hovered = ImGui.IsItemHovered();
+        if (hovered || dragging) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
+        if (dragging)
+            sessionActionShare = Math.Clamp((ImGui.GetMousePos().Y - top - divider / 2 - ImGui.GetStyle().ItemSpacing.Y) / panels,
+                frame * 5 / panels, Math.Max(frame * 5 / panels, 1 - frame * 4 / panels));
+        var color = ImGui.GetColorU32(hovered || dragging ? ImGuiCol.SeparatorActive : ImGuiCol.Separator);
+        var mid = start + new Vector2(dividerWidth / 2, divider / 2);
+        var handle = new Vector2(dividerWidth * .16f, 0);
+        ImGui.GetWindowDrawList().AddLine(mid - handle, mid + handle, color, 3);
+        var rollHeight = panels - actionHeight;
         if (UiPanels.BeginSurface("SessionRollPanel", new(0, rollHeight), UiPanels.NoScroll))
         {
             DrawSectionHeading("Action Log");
@@ -372,6 +392,22 @@ public sealed partial class SeasonsPanel
             }
             if (person.Vitals is { } vitals)
             {
+                if (CanEdit("combat.health"))
+                {
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("Edit HP"))
+                    {
+                        sessionHpDraft = vitals.HitPoints;
+                        ImGui.OpenPopup("SessionHealth");
+                    }
+                    if (ImGui.BeginPopup("SessionHealth"))
+                    {
+                        ImGui.TextColored(InventoryGold, person.Name);
+                        ImGui.TextUnformatted($"Current HP {vitals.HitPoints} / {vitals.MaxHitPoints}");
+                        DrawHealthEditor(person.Id, ref sessionHpDraft, vitals.MaxHitPoints);
+                        ImGui.EndPopup();
+                    }
+                }
                 DrawSessionUnitVitals(vitals);
                 if (person.Scores is { Length: 6 } scores)
                 {

@@ -97,7 +97,7 @@ public sealed partial class SeasonsPanel
 
         ImGui.BeginChild("OtherOffer", new(0, offerHeight), true);
         ImGui.TextUnformatted($"{other.Character.DisplayName} offers · {other.Items.Length} / {lineLimit}");
-        ImGui.TextUnformatted(other.CurrencyAmount + " " + community.Currency.Name);
+        ImGui.TextUnformatted(other.CurrencyAmount + " " + community.Currency.Name + (other.Confirmed ? " · Accepted" : ""));
         columns = TradeColumns(cell);
         for (var i = 0; i < other.Items.Length; i++)
         {

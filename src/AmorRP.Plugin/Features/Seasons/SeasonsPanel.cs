@@ -62,9 +62,6 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
     private string name = "", description = "", currencyName = "Coins", symbol = "C";
     private int initialLetters = 5;
     private Guid? memberSelection;
-    private bool grantGameMaster, grantPermitListings, grantGathering, grantBlacksmithing, grantBlacksmithDefinitions, combatAllowed;
-    private bool grantCoins, grantPotions, grantRemoval, grantDefinitions, grantGeneralModeration, grantAnnouncements, grantGameplayPermissions, grantGroupCreation, grantGroupManagement, grantCooking, grantCookingDefinitions;
-    private bool tradingAllowed = true;
     private string reason = "", delta = "";
     private Balance? selectedMemberBalance;
     private Guid? balanceFor;
@@ -305,8 +302,8 @@ public sealed partial class SeasonsPanel(IPlayerState player, Configuration conf
         PumpContextTargetResolution(); TickTradeInbox(); TickTrades(); TickAnnouncements();
     }
     private bool Owner => community != null && session?.Character.Id == community.OwnerCharacterId;
-    private bool CanManageGameplay => Owner || community?.MyCapabilities.Contains("members.gameplay.manage") == true;
-    private bool CanGeneralModerate => Owner || community?.MyCapabilities.Contains("season.moderate") == true;
+    private bool CanEdit(string permission) => Owner || community != null && SeasonCapabilities.Includes(community.MyCapabilities, permission);
+    private bool CanGeneralModerate => CanEdit("season.profile");
     private bool CanAnnounce => Owner || community?.MyCapabilities.Contains("announcements.manage") == true;
     private bool CanCraftPotions => Owner || community?.MyCapabilities.Contains("items.potion.create") == true;
     private bool CanCraftCooking => Owner || community?.MyCapabilities.Contains("items.cooking.create") == true;

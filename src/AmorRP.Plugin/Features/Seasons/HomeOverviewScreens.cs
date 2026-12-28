@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using System.Numerics;
 using AmorRP.Contracts.Seasons;
 using Dalamud.Bindings.ImGui;
@@ -16,83 +17,117 @@ public sealed partial class SeasonsPanel
     {
         var season = community!;
         TickWorldGuide();
-        DrawWorldHeader(season);
         if (worldGuideRefresh.Error != null) DrawRefreshState(worldGuideRefresh, "World guide");
-
         var description = worldGuide?.Content.Description;
-        var synopsis = string.IsNullOrWhiteSpace(description) ? season.Description : description;
-        if (worldArtwork.HasImage && BeginFormColumns("WorldGuideIntroduction", 37, 1, 1.15f))
-        {
-            ImGui.TableNextColumn();
-            DrawWorldSynopsis(synopsis);
-            ImGui.TableNextColumn();
-            DrawWorldArtwork();
-            ImGui.EndTable();
-        }
-        else
-        {
-            DrawWorldSynopsis(synopsis);
-            if (worldArtwork.HasImage) DrawWorldArtwork();
-        }
+        DrawIntroduction(string.IsNullOrWhiteSpace(description) ? season.Description : description);
         if (worldArtworkRefresh.Error != null) DrawRefreshState(worldArtworkRefresh, "Season artwork");
-
-        var columns = BeginFormColumns("WorldGuideInformation", 39, 1.1f, 1);
-        if (columns) ImGui.TableNextColumn();
-        DrawWorldLocations();
-        if (columns) ImGui.TableNextColumn();
-        DrawWorldStory();
-        BeginContentCard("WorldGuideAnnouncements", "Announcements");
-        DrawAnnouncementPosts();
-        EndContentCard();
-        if (columns) ImGui.EndTable();
+        DrawArchives();
     }
 
-    private void DrawWorldHeader(Season season)
+    internal void DrawWorldHeader(float height)
     {
-        BeginContentCard("WorldGuideHeader", null);
-        var hasInvite = !string.IsNullOrEmpty(season.DiscordInviteUrl);
-        var columns = hasInvite && ImGui.GetContentRegionAvail().X >= JoinDiscordButtonWidth + ImGui.GetFontSize() * 13
-            && ImGui.BeginTable("SeasonHeading", 2, ImGuiTableFlags.NoPadOuterX);
-        if (columns)
+        if (height > ImGui.GetFrameHeight())
         {
-            ImGui.TableSetupColumn("Season name", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Discord invite", ImGuiTableColumnFlags.WidthFixed, JoinDiscordButtonWidth + ImGui.GetStyle().FramePadding.X);
-            ImGui.TableNextColumn();
+            ImGui.SameLine();
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (height - ImGui.GetTextLineHeight()) / 2);
+            ImGui.TextColored(InventoryGold, "HOME");
         }
-        if (logos.HasImage)
+        if (community is not { } season || (requestedCommunityPage ?? activeCommunityPage) != CommunityBrowserPage.Overview) return;
+        var invite = !string.IsNullOrEmpty(season.DiscordInviteUrl);
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var size = new Vector2(ImGui.GetFrameHeight());
+        var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+        var available = right - (ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X) - gap;
+        var button = invite ? JoinDiscordButtonWidth : 0;
+        var name = ImGui.CalcTextSize(season.Name).X + (invite ? gap : 0);
+        var showName = name + button <= available;
+        var logo = logos.HasImage && name + button + size.X + gap <= available;
+        if (!showName && (!invite || button > available)) return;
+        ImGui.SameLine(right - button - (showName ? name : 0) - (logo ? size.X + gap : 0));
+        var y = height > size.Y ? (height - size.Y) / 2 : ImGui.GetCursorPosY();
+        if (logo)
         {
-            var size = new Vector2(ImGui.GetFrameHeight() * 1.7f);
-            var position = ImGui.GetCursorScreenPos();
+            ImGui.SetCursorPosY(y);
+            logos.DrawInBox(ImGui.GetCursorScreenPos(), size);
             ImGui.Dummy(size);
-            logos.DrawInBox(position, size);
             ImGui.SameLine();
         }
-        ImGui.AlignTextToFramePadding();
-        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
-        Wrapped(season.Name);
-        ImGui.PopStyleColor();
-        if (columns) ImGui.TableNextColumn();
-        if (hasInvite) DrawJoinDiscordButton(season.DiscordInviteUrl);
-        if (columns) ImGui.EndTable();
-        EndContentCard();
+        if (showName)
+        {
+            ImGui.SetCursorPosY(y + ImGui.GetStyle().FramePadding.Y);
+            ImGui.TextColored(InventoryGold, season.Name);
+            if (invite) ImGui.SameLine();
+        }
+        if (invite)
+        {
+            ImGui.SetCursorPosY(y);
+            DrawJoinDiscordButton(season.DiscordInviteUrl);
+        }
     }
 
-    private void DrawWorldSynopsis(string text)
+    private void DrawIntroduction(string text)
     {
-        BeginContentCard("WorldGuideSynopsis", "The world");
-        if (string.IsNullOrWhiteSpace(text)) ImGui.TextDisabled("No world description yet.");
-        else Wrapped(text);
-        EndContentCard();
+        var font = ImGui.GetFontSize();
+        var width = Math.Max(1, ImGui.GetContentRegionAvail().X - font * 1.3f);
+        var stacked = width < font * 44;
+        var gap = ImGui.GetStyle().ItemSpacing;
+        var imageWidth = stacked ? width : (width - gap.X) * .55f;
+        var imageHeight = worldArtwork.HasImage ? Math.Min(imageWidth / worldArtwork.AspectRatio, font * 22) : 0;
+        var beside = !stacked && worldArtwork.HasImage;
+        var height = beside ? Math.Max(imageHeight, font * 10) : font * 9;
+        var total = height + (stacked && worldArtwork.HasImage ? imageHeight + gap.Y : 0);
+        if (UiPanels.BeginSurface("WorldGuideIntroduction", new(0, total + font * 1.3f + 2), UiPanels.NoScroll))
+        {
+            if (worldArtwork.HasImage)
+            {
+                DrawWorldArtwork(new(imageWidth, beside ? height : imageHeight));
+                if (beside) ImGui.SameLine();
+            }
+            if (ImGui.BeginChild("Synopsis", new(0, height)))
+            {
+                var lines = text.Trim().Split('\n', 2);
+                var body = lines.Length > 1 ? lines[1].Trim() : "";
+                var wrap = Math.Max(1, ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ScrollbarSize);
+                var measured = ImGui.CalcTextSize(lines[0], false, wrap / 1.2f).Y * 1.2f
+                    + (body.Length == 0 ? 0 : ImGui.CalcTextSize(body, false, wrap).Y + gap.Y);
+                ImGui.SetCursorPosY(Math.Max(0, (height - measured) / 2));
+                if (lines[0].Length == 0) ImGui.TextDisabled("No world description yet.");
+                else
+                {
+                    ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+                    ImGui.SetWindowFontScale(1.2f);
+                    Wrapped(lines[0]);
+                    ImGui.SetWindowFontScale(1);
+                    ImGui.PopStyleColor();
+                    var last = body.LastIndexOf("\n\n", StringComparison.Ordinal);
+                    if (last > 0 && body.Length - last < 80)
+                    {
+                        Wrapped(body[..last]);
+                        ImGui.PushStyleColor(ImGuiCol.Text, InventoryGold);
+                        Wrapped(body[(last + 2)..]);
+                        ImGui.PopStyleColor();
+                    }
+                    else if (body.Length > 0) Wrapped(body);
+                }
+            }
+            ImGui.EndChild();
+        }
+        UiPanels.EndSurface();
     }
 
     private void DrawWorldArtwork()
     {
         var width = ImGui.GetContentRegionAvail().X;
-        var size = new Vector2(width, Math.Min(width * .52f, ImGui.GetFontSize() * 14));
+        DrawWorldArtwork(new(width, Math.Min(width / worldArtwork.AspectRatio, ImGui.GetFontSize() * 14)));
+    }
+
+    private void DrawWorldArtwork(Vector2 size)
+    {
         var position = ImGui.GetCursorScreenPos();
         ImGui.Dummy(size);
-        worldArtwork.DrawInBox(position, size, cover: true);
+        worldArtwork.DrawInBox(position, size);
     }
+
     private void DrawCommunityLogo()
     {
         var size = new Vector2(104, 104); var position = ImGui.GetCursorScreenPos();

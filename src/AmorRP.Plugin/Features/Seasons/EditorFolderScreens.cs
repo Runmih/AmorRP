@@ -14,7 +14,8 @@ public sealed partial class SeasonsPanel
     private Guid? renameEditorEntry;
 
     private string FolderPath(string list) => $"api/v2/seasons/{community!.Id}/editor-folders/{list}";
-    private bool CanEditFolders => Owner && !WriteBlocked && !SeasonReadOnly;
+    private bool CanEditFolders(FolderList state) => !WriteBlocked && !SeasonReadOnly &&
+        (Owner || SeasonCapabilities.MayOrganize(state.Key, CanEdit));
 
     private void ResetEditorFolders()
     {
@@ -47,13 +48,13 @@ public sealed partial class SeasonsPanel
         if (state.Data is { } data)
         {
             DrawFolderEdit(state, data);
-            if (Owner)
+            if (CanEditFolders(state))
             {
                 var fullLabel = "+ New folder";
                 var footerWidth = ImGui.CalcTextSize(fullLabel).X + ImGui.CalcTextSize(state.Root).X
                     + ImGui.GetStyle().FramePadding.X * 4 + ImGui.GetStyle().ItemSpacing.X;
                 var label = ImGui.GetContentRegionAvail().X >= footerWidth ? fullLabel : "+ Folder";
-                ImGui.BeginDisabled(!CanEditFolders || data.Folders.Length >= EditorFolders.MaximumFolders);
+                ImGui.BeginDisabled(!CanEditFolders(state) || data.Folders.Length >= EditorFolders.MaximumFolders);
                 if (ImGui.SmallButton(label + "###NewEditorFolder")) BeginFolderNameEdit(state, data, null, null);
                 ImGui.EndDisabled();
                 ImGui.SameLine();
@@ -61,7 +62,7 @@ public sealed partial class SeasonsPanel
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(InventoryGold, state.Root);
             AcceptFolderDrop(state, data, null);
-            if (Owner && ImGui.IsItemHovered()) ImGui.SetTooltip("Drop here to move to the top level.");
+            if (CanEditFolders(state) && ImGui.IsItemHovered()) ImGui.SetTooltip("Drop here to move to the top level.");
 
             var path = FolderNames(data, ParentOfSelectedEntry(state));
             if (state.SelectedEntryName != null) path += " › " + state.SelectedEntryName;
@@ -142,9 +143,9 @@ public sealed partial class SeasonsPanel
         }
         AcceptFolderDrop(state, data, folder.Id);
         DrawFolderDrag(state, data, folder.Id, true, folder.Name);
-        if (Owner && ImGui.BeginPopupContextItem($"EditorFolderMenu##{folder.Id:N}"))
+        if (CanEditFolders(state) && ImGui.BeginPopupContextItem($"EditorFolderMenu##{folder.Id:N}"))
         {
-            ImGui.BeginDisabled(!CanEditFolders);
+            ImGui.BeginDisabled(!CanEditFolders(state));
             if (ImGui.MenuItem("New subfolder", "", false, data.Folders.Length < EditorFolders.MaximumFolders))
                 BeginFolderNameEdit(state, data, null, folder.Id);
             if (ImGui.MenuItem("Rename")) BeginFolderNameEdit(state, data, folder, folder.ParentId);
@@ -172,9 +173,9 @@ public sealed partial class SeasonsPanel
         if (saved && state.Data is { } data)
         {
             DrawFolderDrag(state, data, item, false, name);
-            if (Owner && ImGui.BeginPopupContextItem($"EditorEntryMenu##{item:N}"))
+            if (CanEditFolders(state) && ImGui.BeginPopupContextItem($"EditorEntryMenu##{item:N}"))
             {
-                ImGui.BeginDisabled(!CanEditFolders);
+                ImGui.BeginDisabled(!CanEditFolders(state));
                 if (canRename && ImGui.MenuItem("Rename")) { renameEditorEntry = item; picked = true; }
                 if (ImGui.MenuItem("Move to…", "", false, data.Folders.Length > 0))
                     BeginFolderMove(state, data, item, false);
@@ -220,7 +221,7 @@ public sealed partial class SeasonsPanel
 
     private void DrawFolderDrag(FolderList state, EditorFolders data, Guid id, bool folder, string name)
     {
-        if (!CanEditFolders || community == null || !ImGui.BeginDragDropSource()) return;
+        if (!CanEditFolders(state) || community == null || !ImGui.BeginDragDropSource()) return;
         var payload = new FolderDrag(community.Id, data.Version, id, folder);
         ImGui.SetDragDropPayload(state.PayloadType, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref payload, 1)));
         ImGui.TextUnformatted(name);
@@ -229,7 +230,7 @@ public sealed partial class SeasonsPanel
 
     private unsafe void AcceptFolderDrop(FolderList state, EditorFolders data, Guid? destination)
     {
-        if (!CanEditFolders) return;
+        if (!CanEditFolders(state)) return;
         var active = ImGui.GetDragDropPayload();
         if (active.IsNull || !active.IsDataType(state.PayloadType) || active.DataSize != sizeof(FolderDrag)) return;
         var drag = *(FolderDrag*)active.Data;
@@ -295,7 +296,7 @@ public sealed partial class SeasonsPanel
             action = edit.Action == "create" ? "Create" : "Rename";
         }
         ImGui.SameLine();
-        ImGui.BeginDisabled(!CanEditFolders || !valid || stale);
+        ImGui.BeginDisabled(!CanEditFolders(state) || !valid || stale);
         if (ImGui.SmallButton(action)) ChangeFolder(state, edit);
         if (stale && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip("Folders changed. Reopen this action to continue.");

@@ -96,7 +96,7 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, ["character:" + session.CharacterId, "season:" + communityId], ct);
         var (community, member) = await access.RequireAsync(communityId, session.CharacterId, ct);
-        if (kind is "edit" or "currency") SeasonAccess.Action(community, member, "season.moderate");
+        if (kind is "edit" or "currency") SeasonAccess.Action(community, member, kind == "currency" ? "currency.settings" : "season.profile");
         else SeasonAccess.Owner(community, session.CharacterId);
         var scope = "character:" + session.CharacterId;
         var replay = await commands.ReplayAsync(http, scope, body, ct); if (replay != null) return commands.Replay(replay);
@@ -127,7 +127,7 @@ public sealed partial class SeasonResourceService(AmorDbContext db, SessionAcces
                 http.Response.Headers.ETag = CommandStore.ETag("policy", community.Id, community.PolicyVersion);
                 break;
             case CurrencyEdit edit:
-                ApiFault.Require(community.OwnerCharacterId == session.CharacterId || edit.Symbol == community.CurrencySymbol, 403, "owner_required", "General Moderation permits changing the currency name only.");
+                ApiFault.Require(community.OwnerCharacterId == session.CharacterId || edit.Symbol == community.CurrencySymbol, 403, "owner_required", "This permission allows changing the currency name only.");
                 CommandStore.Match(http, CommandStore.ETag("currency", community.CurrencyId, community.CurrencyVersion));
                 ApiFault.Text(edit.Name, 80); ApiFault.Text(edit.Symbol, 16, false); community.CurrencyName = edit.Name.Trim(); community.CurrencySymbol = edit.Symbol; community.CurrencyVersion++;
                 payload = SeasonAccess.Currency(community); http.Response.Headers.ETag = CommandStore.ETag("currency", community.CurrencyId, community.CurrencyVersion); break;

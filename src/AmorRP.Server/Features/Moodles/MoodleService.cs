@@ -66,6 +66,10 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         }
         if (season != null)
         {
+            if (await PlaySessionService.BattleFor(db, season.Id, actor, ct) is { } battle)
+                foreach (var dot in PlaySessionService.Turns(battle)!.Order.Single(x => x.Player == actor).TurnDamage ?? [])
+                    if (dot.Moodle is { } icon)
+                        active.Add(new(EffectId(season.Id, actor, "turn-damage", dot.Id.ToString("N")), icon, null));
             foreach (var item in await CarriedItemEffects.ReadAsync(db, season.Id, actor, ct))
                 if (item.Effect is { Proximity: null, Moodle: { } visual })
                     active.Add(new(EffectId(season.Id, actor, "carried-item", item.DefinitionId.ToString("N")), visual, null));

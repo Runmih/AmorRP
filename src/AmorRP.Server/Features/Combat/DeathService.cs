@@ -83,7 +83,7 @@ public sealed partial class CombatService
             if (room != null && turn != null)
             {
                 await db.SaveChangesAsync(ct);
-                await PlaySessionService.AdvanceTurn(db, room, turn, op.OccurredAt, ct);
+                await PlaySessionService.AdvanceTurn(db, this, room, turn, op.OccurredAt, ct);
             }
             return new DeathResult(die, dc, successes, failures, outcome, await ViewAsync(season, member, sheet, ct));
         }, ct);

@@ -17,7 +17,7 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
-    public async Task Private_reward_items_apply_only_their_pinned_consumable_or_carried_effect()
+    public async Task Private_reward_items_apply_their_revised_consumable_or_carried_effect()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -89,15 +89,18 @@ public sealed partial class FoundationTests
         focus = await SaveEffect(focus with { Amount = 3 });
         var revised = await Command<Definition>(owner, HttpMethod.Patch, root + "/item-definitions/" + charm.Id,
             charmDraft with { StatusEffect = focus.Reference() }, CommandStore.ETag("definition", charm.Id, charm.Revision));
-        Assert.Equal(2, (await Check()).StatusModifier);
+        Assert.Equal(3, (await Check()).StatusModifier);
         var newest = await Award(revised, 1);
         var sheet = (await player.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
         var carried = Assert.Single(sheet.ActiveEffects!);
         Assert.True(carried.WhileCarried);
         Assert.Equal(3, carried.Amount);
         await Discard(newest);
-        Assert.Equal(2, (await Check()).StatusModifier);
-        await Discard(original);
+        if (newest.Id != original.Id)
+        {
+            Assert.Equal(3, (await Check()).StatusModifier);
+            await Discard((await player.GetFromJsonAsync<HoldingDetails>(root + $"/inventory/{original.Id}", ct))!.Holding);
+        }
         Assert.Equal(0, (await Check()).StatusModifier);
         Assert.Empty((await player.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active);
     }
@@ -209,6 +212,10 @@ public sealed partial class FoundationTests
         foreach (var lesson in new[] { tome, recipeTome })
         {
             var reward = await Command<Holding>(gm, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(playerId, lesson.Id, lesson.Revision, 1));
+            var counts = await gm.GetFromJsonAsync<Dictionary<Guid, long>>(root + $"/inventory/rewards/{playerId}", ct);
+            Assert.Equal(1L, counts![lesson.Id]);
+            using var hiddenCounts = await player.GetAsync(root + $"/inventory/rewards/{playerId}", ct);
+            Assert.Equal(HttpStatusCode.Forbidden, hiddenCounts.StatusCode);
             await Command<ConsumptionResult>(player, HttpMethod.Post, root + $"/inventory/{reward.Id}/use", new ConsumptionRequest(reward.Version, false, ""));
         }
         var state = (await player.GetFromJsonAsync<ClassSelection>(root + "/classes", ct))!;

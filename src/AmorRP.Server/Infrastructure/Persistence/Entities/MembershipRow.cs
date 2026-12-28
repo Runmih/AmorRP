@@ -7,6 +7,7 @@ public sealed class MembershipRow
     public Guid[] ClassIds { get; set; } = [];
     public string[] ClassCapabilities { get; set; } = [];
     public string[] BlockedGameplayGrants { get; set; } = [];
+    public int? WritingBonus { get; set; }
     public int? AlchemyLimit { get; set; }
     public int? CookingLimit { get; set; }
     public int? GatheringLimit { get; set; }

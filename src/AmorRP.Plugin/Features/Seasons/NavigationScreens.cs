@@ -17,7 +17,7 @@ public sealed partial class SeasonsPanel
     private bool CanDefine(CraftingDiscipline discipline) => discipline switch
     {
         CraftingDiscipline.Cooking => CanDefineCooking,
-        CraftingDiscipline.Tomes => Owner,
+        CraftingDiscipline.Tomes => CanEdit("tomes.edit"),
         CraftingDiscipline.Blacksmithing => CanDefineBlacksmith,
         _ => CanDefinePotions
     };
@@ -101,7 +101,7 @@ public sealed partial class SeasonsPanel
         DrawRecipeEditorTab("Cooking recipes", CanDefineCooking, CraftingDiscipline.Cooking);
         DrawRecipeEditorTab("Blacksmithing recipes", CanDefineBlacksmith, CraftingDiscipline.Blacksmithing);
         DrawRecipeEditorTab("Tomes", CanDefine(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes);
-        if (Owner && ImGui.BeginTabItem("Other"))
+        if (CanEdit("other.edit") && ImGui.BeginTabItem("Other"))
         {
             DrawRewardItemEditor();
             ImGui.EndTabItem();

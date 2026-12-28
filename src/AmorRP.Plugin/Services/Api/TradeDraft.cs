@@ -18,6 +18,7 @@ public sealed class TradeDraft
         TradeId = trade.Id; baseline = Own(trade, actor); Currency = baseline.CurrencyAmount; Adopt(baseline);
     }
     public static TradeOffer Own(Trade t, Guid actor) => t.Initiator.Character.Id == actor ? t.Initiator : t.Recipient;
+    public static bool CanEdit(Trade trade, Guid actor) => trade.State == "open" && !Own(trade, actor).Confirmed;
     public bool Dirty => Currency != baseline.CurrencyAmount || !SameItems(Items, baseline.Items);
     private static bool SameItems(Dictionary<Guid, int> left, TradeItem[] right) => left.Count == right.Length && right.All(x => left.GetValueOrDefault(x.HoldingId) == x.Quantity);
     private static bool Same(TradeOffer a, TradeOffer b) => a.CurrencyAmount == b.CurrencyAmount && SameItems(a.Items.ToDictionary(x => x.HoldingId, x => x.Quantity), b.Items);

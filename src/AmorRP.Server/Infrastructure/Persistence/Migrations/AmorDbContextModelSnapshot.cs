@@ -1613,6 +1613,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("WritingBonus")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("AlchemyLimit")
                         .HasColumnType("integer");
 

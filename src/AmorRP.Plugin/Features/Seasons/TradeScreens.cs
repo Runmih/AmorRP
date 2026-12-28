@@ -37,7 +37,7 @@ public sealed partial class SeasonsPanel
     // A request we sent, or an accepted exchange, must be ended before switching.
     private bool TradeBlocksCommunitySwitch => ActiveTrade is { } t && (t.State != "invited" || t.Initiator.Character.Id == session?.Character.Id);
     private Trade? SelectedTrade => trades.FirstOrDefault(x => x.Id == tradeSelection) ?? ActiveTrade;
-    private bool Reviewing(Trade t) => confirmationStartedLocally || t.Initiator.Confirmed || t.Recipient.Confirmed || t.State == "confirming";
+    private bool Reviewing(Trade t) => confirmationStartedLocally || !TradeDraft.CanEdit(t, session!.Character.Id);
     public void SelectTradeTarget(CharacterTarget target)
     {
         if (!BeginTradeRequest()) return;
@@ -129,6 +129,14 @@ public sealed partial class SeasonsPanel
         tradeInbox.Observe(t.CommunityId, t);
         if (Active(t)) tradeSelection = t.Id;
         if (session == null) return;
+        if (tradeDraft?.TradeId == t.Id && previous != null && t.Revision > previous.Revision && t.State == "open")
+        {
+            confirmationStartedLocally = tradeReadyRequested = false;
+            popupForTrade = null;
+            finalReview = null;
+            if (previous.Initiator.Confirmed || previous.Recipient.Confirmed)
+                tradeFeedback = "Approval reset. Review both offers before accepting again.";
+        }
         var isOutgoingRequest = t.Initiator.Character.Id == session.Character.Id && t.Recipient.Character.Id == outgoingRecipient
             && (Active(t) || previous == null && !HasUnresolvedAction);
         if (t.State is "open" or "confirming" && (previous?.State == "invited" || previous == null && isOutgoingRequest)
@@ -257,10 +265,11 @@ public sealed partial class SeasonsPanel
                 var canRebase = tradeDraft?.CanRebase(fresh, session!.Character.Id) == true;
                 ObserveTrade(fresh);
                 if (!Active(fresh)) { tradeFeedback = fresh.EndReason ?? "Trade ended."; return; }
-                if (tradeCancelRequested || action == "offer" && Reviewing(fresh))
+                if (tradeCancelRequested)
                 { tradeCancelRequested = true; tradeReadyRequested = tradeAcceptRequested = false; Mutate("POST", path + "/cancel", new TradeRevision(fresh.Revision)); return; }
                 if (action == "offer")
                 {
+                    if (Reviewing(fresh)) { tradeDraft!.AdoptExternal(fresh, session.Character.Id); return; }
                     if (!canRebase) { tradeDraft!.AdoptExternal(fresh, session.Character.Id); tradeFeedback = tradeDraft.Error!; return; }
                     submittedTradeGeneration = tradeDraft!.Generation;
                     Mutate("PUT", path + "/offers/mine", tradeDraft.Request(fresh));
@@ -275,7 +284,7 @@ public sealed partial class SeasonsPanel
                 {
                     if (tradeDraft?.CurrencyFocused == true || tradeDraft?.Dirty == true) return;
                     tradeReadyRequested = false;
-                    if (fresh.State != "open") return;
+                    if (fresh.Revision != t.Revision || Reviewing(fresh)) return;
                     confirmationStartedLocally = true;
                     Mutate("POST", path + "/confirm", new TradeRevision(fresh.Revision));
                 }
@@ -311,10 +320,11 @@ public sealed partial class SeasonsPanel
             if (request.Operation.Kind == CommandKind.CancelTrade && failure is FoundationApiException { OutcomeUncertain: false })
                 tradeCancelRequested = false;
         }
+        if (request.Operation.Kind == CommandKind.ConfirmTrade) confirmationStartedLocally = false;
         tradeFeedback = status;
         if (failure is FoundationApiException { Code: "trade_changed", OutcomeUncertain: false } && ++tradeConflictRetries <= 3)
         {
-            if (request.Operation.Kind == CommandKind.ConfirmTrade) { tradeReadyRequested = true; confirmationStartedLocally = false; }
+            tradeReadyRequested = false;
             nextTradePoll = default; tradeFeedback = "The other offer changed; synchronizing automatically.";
         }
         else { tradeReadyRequested = false; if (tradeDraft != null) tradeDraft.Pause(status); }
@@ -327,7 +337,7 @@ public sealed partial class SeasonsPanel
         ObserveTrade(t); tradeSelection = t.Id; tradeConflictRetries = 0;
         if (tradeWindowCloseRequested && t.State is "open" or "confirming") RequestTradeCancel();
         if (!Active(t)) tradeOutcomeUntil = DateTimeOffset.UtcNow + FeedbackLifetime;
-        tradeFeedback = "";
+        if (request.Operation.Kind != CommandKind.EditTradeOffer) tradeFeedback = "";
         actionResult = t.State == "completed" ? "Trade completed. Items and currency have been exchanged." : t.State == "cancelled" ? t.EndReason ?? "Trade cancelled." : UserFeedback.Success(request);
         if (request.Operation.Kind == CommandKind.CreateTrade)
         {

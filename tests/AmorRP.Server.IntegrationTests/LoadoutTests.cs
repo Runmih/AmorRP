@@ -10,6 +10,40 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Loadout_rechecks_requirements_and_dex_on_armor_edits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var client = factory.CreateClient();
+        await Login(client, "28423");
+        var season = await Create(client);
+        var root = $"/api/v2/seasons/{season.Id}";
+        var category = Assert.Single((await client.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
+            c => c.AllowedTypeIds.Contains("armor"));
+        var armor = new CombatGear("armor", null, 12, Requirements: new(new() { ["DEX"] = 12 }, [], []));
+        var draft = new DefinitionWrite("armor", "Leather", category.Id, "", true, new(1, ""), Gear: armor);
+        var recipe = await Command<Definition>(client, HttpMethod.Post, root + "/item-definitions", draft);
+        var suit = (await Command<ProductionResult>(client, HttpMethod.Post, root + "/inventory/potions",
+            new PotionCreate(recipe.Id, recipe.Revision, 1))).Holding;
+        using (var request = Request(HttpMethod.Put, root + "/combat/equipment", new CombatEquip(1, "armor", suit.Id)))
+        using (var response = await client.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var trained = await Command<CombatSheet>(client, HttpMethod.Post, root + "/combat/stats", new CombatAllocation(1, [0, 7, 0, 0, 0, 0]));
+        var equipped = await Command<CombatSheet>(client, HttpMethod.Put, root + "/combat/equipment", new CombatEquip(trained.Version, "armor", suit.Id));
+        Assert.Equal(14, equipped.ArmorClass);
+        async Task<CombatSheet> Update(CombatGear change)
+        {
+            recipe = await Command<Definition>(client, HttpMethod.Patch, root + "/item-definitions/" + recipe.Id,
+                draft with { Gear = change }, $"\"definition:{recipe.Id:N}:{recipe.Revision}\"");
+            return (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        }
+        Assert.Equal(13, (await Update(armor with { DexterityCap = 1 })).ArmorClass);
+        Assert.Equal(12, (await Update(armor with { DexterityCap = -1 })).ArmorClass);
+        Assert.Null((await Update(armor with { Requirements = new(new() { ["DEX"] = 16 }, [], []) })).Armor);
+        Assert.Contains((await client.GetFromJsonAsync<HoldingPage>(root + "/inventory?backpack=true", ct))!.Items, x => x.Id == suit.Id);
+    }
+
+    [Fact]
     public async Task Loadout_routes_shields_and_two_handed_weapons_and_consumes_only_the_equipped_potion()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -41,8 +75,24 @@ public sealed partial class FoundationTests
         sheet = await Equip("offhand", shield);
         Assert.Equal(baseAc + 2, sheet.ArmorClass);
         Assert.Equal(shield.Id, sheet.OffHand!.HoldingId);
+        Assert.DoesNotContain((await client.GetFromJsonAsync<HoldingPage>(root + "/inventory?backpack=true", ct))!.Items, h => h.Id == shield.Id);
+        var ward = new StatusEffect(Guid.NewGuid(), 0, "Ward", 60, "ac", 1, null, null);
+        ward = await Command<StatusEffect>(client, HttpMethod.Put, root + "/status-effects/" + ward.Id, ward);
+        var strike = new CombatSkill(Guid.NewGuid(), "Bash", "", "skill", "magic", "selected", "automatic",
+            "STR", 12, [new("damage", 1, 1)]);
+        await Command<SkillLibrary>(client, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [strike]));
+        await Command<Definition>(client, HttpMethod.Patch, root + "/item-definitions/" + shieldRecipe.Id,
+            new DefinitionWrite("shield", "Tower shield", metal, "", true, new(1, ""),
+                Gear: new("shield", null, 4, EquippedEffects: [ward.Reference()], GrantedSkills: [strike.Id])),
+            $"\"definition:{shieldRecipe.Id:N}:{shieldRecipe.Revision}\"");
+        sheet = (await client.GetFromJsonAsync<CombatSheet>(root + "/combat", ct))!;
+        Assert.Equal(shield.Id, sheet.OffHand!.HoldingId);
+        Assert.Equal(baseAc + 5, sheet.ArmorClass);
+        Assert.Contains(sheet.Skills!, skill => skill.Id == strike.Id);
         sheet = await Equip("weapon", weapon);
         Assert.True(sheet.Weapon!.Gear.TwoHanded);
+        Assert.DoesNotContain(sheet.Skills!, skill => skill.Id == strike.Id);
+        Assert.Contains((await client.GetFromJsonAsync<HoldingPage>(root + "/inventory?backpack=true", ct))!.Items, h => h.Id == shield.Id);
         Assert.Null(sheet.OffHand);
         Assert.Equal(baseAc, sheet.ArmorClass);
         using (var blocked = Request(HttpMethod.Put, gearPath, new CombatEquip(sheet.Version, "offhand", shield.Id)))

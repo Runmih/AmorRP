@@ -31,14 +31,14 @@ public sealed partial class SeasonResourceService
         if (after.HasValue) query = query.Where(x => x.CharacterId.CompareTo(after.Value) > 0);
         var rows = await query.OrderBy(x => x.CharacterId).Take(limit + 1).ToArrayAsync(ct);
         var characters = await db.Characters.Where(x => rows.Select(m => m.CharacterId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var canManage = SeasonAccess.HasAction(community, actor, "members.gameplay.manage");
+        var canManage = SeasonAccess.HasAction(community, actor, "crafting.bonuses");
         var items = new List<Member>();
         foreach (var row in rows.Take(limit))
         {
             var character = characters[row.CharacterId];
             items.Add(new(SessionAccess.View(character), row.Status, community.OwnerCharacterId == row.CharacterId,
                 community.OwnerCharacterId == row.CharacterId ? SeasonAccess.GrantableActions : row.Capabilities, row.TradingRestricted, row.Version, SeasonAccess.MemberETag(row), row.Description, row.CombatRestricted, row.BlockedGameplayGrants,
-                canManage || row.CharacterId == session.CharacterId ? CraftingLimits(row) : null, row.Nickname));
+                canManage || row.CharacterId == session.CharacterId ? CraftingLimits(community, row) : null, row.Nickname));
         }
         return Results.Json(new MemberPage(items.ToArray(), rows.Length > limit ? pages.Write(rows[limit-1].CharacterId, scope) : null, community.Version.ToString(), null));
     }
@@ -47,7 +47,8 @@ public sealed partial class SeasonResourceService
         var session = await sessions.GetAsync(http, ct); await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, ["character:" + session.CharacterId, "character:" + characterId, "season:" + communityId], ct);
         var (community, actorMember) = await access.RequireAsync(communityId, session.CharacterId, ct);
-        if (kind is "capabilities" or "crafting-limits") SeasonAccess.Action(community, actorMember, "members.gameplay.manage");
+        if (kind == "crafting-limits") SeasonAccess.Action(community, actorMember, "crafting.bonuses");
+        else if (kind == "capabilities") SeasonAccess.Action(community, actorMember, "members.gameplay.manage");
         else SeasonAccess.Owner(community, session.CharacterId);
         var scope = "character:" + session.CharacterId;
         var replay = await commands.ReplayAsync(http, scope, body, ct); if (replay != null) return commands.Replay(replay);
@@ -85,9 +86,10 @@ public sealed partial class SeasonResourceService
                 op.Summary = "Member permissions updated; trading " + (target.TradingRestricted ? "disabled." : "enabled.");
                 break;
             case MemberCraftingLimits limits:
-                ApiFault.Require(new[] { limits.Alchemy, limits.Cooking, limits.Gathering, limits.Blacksmithing }
+                ApiFault.Require(new[] { limits.Alchemy, limits.Cooking, limits.Gathering, limits.Blacksmithing, limits.Writing }
                     .All(limit => limit == null || limit >= 0 && limit <= policy.Value.MaxWeeklyPotionPoints),
                     422, "invalid_crafting_limit", "Choose nonnegative crafting limits within the supported range.");
+                target.WritingBonus = limits.Writing;
                 target.AlchemyLimit = limits.Alchemy;
                 target.CookingLimit = limits.Cooking;
                 target.GatheringLimit = limits.Gathering;
@@ -112,13 +114,20 @@ public sealed partial class SeasonResourceService
         var target = await access.TargetAsync(communityId, characterId, actor != community.OwnerCharacterId, ct);
         h.Response.Headers.ETag = SeasonAccess.MemberETag(target);
         return Results.Json(await MemberViewAsync(community, target, ct,
-            actor == characterId || SeasonAccess.HasAction(community, member, "members.gameplay.manage")));
+            actor == characterId || SeasonAccess.HasAction(community, member, "crafting.bonuses")));
     }
     private async Task<Member> MemberViewAsync(CommunityRow g, MembershipRow m, CancellationToken ct, bool includeCraftingLimits = true) => new(
         SessionAccess.View(await db.Characters.SingleAsync(x => x.Id == m.CharacterId, ct)), m.Status,
         m.CharacterId == g.OwnerCharacterId, m.CharacterId == g.OwnerCharacterId ? SeasonAccess.GrantableActions : m.Capabilities,
-        m.TradingRestricted, m.Version, SeasonAccess.MemberETag(m), m.Description, m.CombatRestricted, m.BlockedGameplayGrants, includeCraftingLimits ? CraftingLimits(m) : null, m.Nickname);
+        m.TradingRestricted, m.Version, SeasonAccess.MemberETag(m), m.Description, m.CombatRestricted, m.BlockedGameplayGrants, includeCraftingLimits ? CraftingLimits(g, m) : null, m.Nickname);
 
-    private static MemberCraftingLimits CraftingLimits(MembershipRow m) =>
-        new(m.AlchemyLimit, m.CookingLimit, m.GatheringLimit, m.BlacksmithingLimit);
+    private MemberCraftingLimits CraftingLimits(CommunityRow season, MembershipRow m)
+    {
+        int Base(string kind) => SeasonClassService.CraftingAllowance(season, m, kind);
+        int Upgrade(string kind) => m.CraftingUpgrades[AmorRP.Core.Combat.ProgressionRules.CraftingIndex(kind)];
+        const string smith = AmorRP.Core.Combat.CombatRules.BlacksmithingQuota;
+        return new(m.AlchemyLimit, m.CookingLimit, m.GatheringLimit, m.BlacksmithingLimit, m.WritingBonus,
+            new(Base("potion_points"), Base("cooking_points"), Base("gathering_points"), Base(smith), SeasonAccess.Policies(season, time.GetUtcNow()).Current.Letters),
+            new(Upgrade("potion_points"), Upgrade("cooking_points"), Upgrade("gathering_points"), Upgrade(smith), 0));
+    }
 }

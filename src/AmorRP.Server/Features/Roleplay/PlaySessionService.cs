@@ -101,8 +101,7 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             where profile.CommunityId == season.Id && playerIds.Contains(row.Id)
             select new { row.Id, DisplayName = profile.Nickname ?? row.DisplayName, row.HomeWorldId }).ToDictionaryAsync(row => row.Id, ct);
         var host = room.HostId == member.CharacterId;
-        var visible = host ? roster : roster.Where(player => player.CharacterId == member.CharacterId).ToArray();
-        var vitals = await RosterVitals(season, visible, ct);
+        var vitals = await RosterVitals(season, roster, ct);
         var stats = new Dictionary<Guid, (int[] Scores, int ArmorClass)>();
         foreach (var id in vitals.Keys) stats[id] = await combat.SessionStats(season.Id, id, ct);
         var players = roster.OrderBy(row => row.JoinedAt ?? row.AddedAt).ThenBy(row => row.CharacterId)

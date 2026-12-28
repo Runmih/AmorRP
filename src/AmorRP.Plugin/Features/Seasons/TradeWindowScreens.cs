@@ -114,17 +114,22 @@ public sealed partial class SeasonsPanel
         var other = t.Initiator.Character.Id == session.Character.Id ? t.Recipient : t.Initiator;
         DrawTradeBalance(own);
         DrawTradeGrids(t, own, other);
-        if (own.Confirmed) ImGui.TextUnformatted(t.State == "confirming" ? "Final review required" : "Accepted; waiting for the other player");
+        if (t.State == "confirming") ImGui.TextUnformatted("Final review");
+        else if (own.Confirmed)
+        {
+            if (ActionButton("Withdraw acceptance")) ReopenTrade(t);
+        }
         else if (ImGui.Button("Accept offer"))
         {
             if (!tradeDraft.CommitCurrency()) return;
-            tradeReadyRequested = true;
+            if (!tradeDraft.Dirty) tradeReadyRequested = true;
+            else tradeFeedback = "Saving your changes. Review both offers before accepting.";
         }
         ImGui.SameLine(); if (ImGui.Button("Cancel trade")) RequestTradeCancel();
-        ImGui.TextUnformatted($"Expires {t.ExpiresAt.LocalDateTime:T}. Offers lock when either player accepts.");
+        ImGui.TextUnformatted($"Expires {t.ExpiresAt.LocalDateTime:T}. Offers lock when both players accept.");
         if (switchAfterTrade != null) Wrapped("Cancel this trade to switch to " + switchAfterTrade.Name + ".");
         DrawTradeQuantity(t, own);
-        if (t.State == "confirming" && popupForTrade != t.Id)
+        if (t.State == "confirming" && (popupForTrade != t.Id || finalReview?.Revision != t.Revision))
         { finalReview = t; popupForTrade = t.Id; ImGui.OpenPopup("Final trade confirmation"); }
         DrawFinalConfirmation(t);
     }
@@ -139,11 +144,14 @@ public sealed partial class SeasonsPanel
     }
     private void ChangeOfferItem(Trade t, Guid id, int quantity)
     {
-        if (Reviewing(t) || tradeReadyRequested) { RequestTradeCancel(); return; }
+        if (Reviewing(t) || tradeReadyRequested) return;
         if (quantity > 0 && tradeDraft!.Items.GetValueOrDefault(id) == 0 && tradeDraft.Items.Count >= (serviceLimits?.MaxTradeLinesPerSide ?? 20))
         { tradeFeedback = "The offer has reached its item-line limit."; return; }
         tradeDraft!.ChangeItem(id, quantity); tradeConflictRetries = 0;
     }
+    private void ReopenTrade(Trade t) =>
+        Mutate("POST", $"api/v2/seasons/{t.CommunityId}/trades/{t.Id}/reopen", new TradeRevision(t.Revision));
+
     private void DrawFinalConfirmation(Trade current)
     {
         if (!ImGui.BeginPopupModal("Final trade confirmation", ImGuiWindowFlags.AlwaysAutoResize)) return;
@@ -158,6 +166,8 @@ public sealed partial class SeasonsPanel
                 Mutate("POST", $"api/v2/seasons/{current.CommunityId}/trades/{current.Id}/final-confirm", new TradeRevision(finalReview.Revision));
             ImGui.SameLine();
         }
+        if (ActionButton("Back to offers")) ReopenTrade(current);
+        ImGui.SameLine();
         if (ImGui.Button("Cancel trade")) { RequestTradeCancel(); ImGui.CloseCurrentPopup(); }
         ImGui.EndPopup();
     }

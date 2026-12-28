@@ -129,6 +129,7 @@ internal enum CommandKind
     EditBadgeSettings,
     EditPlaySession,
     EditBadge,
+    ReopenTrade,
 }
 
 internal enum CommandHandler { None, SeasonForm, Home, Balance, Policy, Member, Inventory, Trade, GroupProfile, GroupActivity, Treasury, Billing, BillingPolicy, GroupBilling, Shop, Permit, Gathering, Discord, Combat, SignOut }
@@ -258,6 +259,7 @@ internal static class CommandRoutes
         new("POST", "api/v2/seasons/{seasonId}/trades/{tradeId}/accept", new(CommandKind.AcceptTrade, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
         new("PUT", "api/v2/seasons/{seasonId}/trades/{tradeId}/offers/mine", new(CommandKind.EditTradeOffer, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
         new("POST", "api/v2/seasons/{seasonId}/trades/{tradeId}/confirm", new(CommandKind.ConfirmTrade, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
+        new("POST", "api/v2/seasons/{seasonId}/trades/{tradeId}/reopen", new(CommandKind.ReopenTrade, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
         new("POST", "api/v2/seasons/{seasonId}/trades/{tradeId}/final-confirm", new(CommandKind.FinalConfirmTrade, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
         new("POST", "api/v2/seasons/{seasonId}/trades/{tradeId}/cancel", new(CommandKind.CancelTrade, CommandHandler.Trade, RefreshTargets.Season | RefreshTargets.Inventory)),
         new("PUT", "api/v2/seasons/{seasonId}/groups/{groupId}/features", new(CommandKind.EditGroupFeatures, CommandHandler.GroupProfile, RefreshTargets.Groups)),

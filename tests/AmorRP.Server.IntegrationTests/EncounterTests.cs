@@ -188,15 +188,19 @@ public sealed partial class FoundationTests
         var path = root + "/play-session";
         var stun = new StatusEffect(Guid.NewGuid(), 0, "Daze", 15, StatusEffect.Stun, 1, null, null);
         stun = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + stun.Id, stun);
+        var fire = new StatusEffect(Guid.NewGuid(), 0, "Flame", 0, "damage", 2, null, null, Damage: new(0, 6, 0));
+        fire = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + fire.Id, fire);
+        var burn = fire with { Id = Guid.NewGuid(), Revision = 0, Name = "Burn", Modifier = "dot", Damage = new(0, 6, 2) };
+        burn = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + burn.Id, burn);
         var spell = new CombatSkill(Guid.NewGuid(), "Shock", "", "spell", "magic", "selected", "automatic",
-            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference())], 2, Range: 2, Pattern: [17, 10]);
+            "INT", 12, [new("damage", 1, 1), new("status", Status: stun.Reference()), new("status", Status: burn.Reference())], 2, Range: 2, Pattern: [17, 10]);
         var category = Assert.Single((await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items,
             c => c.AllowedTypeIds.Contains("weapon"));
         var gear = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions",
-            new DefinitionWrite("weapon", "Training bow", category.Id, "", true, new(1, ""), Gear: new("melee", "DEX", 0, 2, 1, WeaponType: "Bow")));
+            new DefinitionWrite("weapon", "Training bow", category.Id, "", true, new(1, ""), Gear: new("melee", "DEX", 0, 2, 1, WeaponType: "Bow", Range: 5, HitEffects: [fire.Reference()])));
         var made = await Command<ProductionResult>(host, HttpMethod.Post, root + "/inventory/potions", new PotionCreate(gear.Id, gear.Revision, 1));
         var equipped = await Command<CombatSheet>(host, HttpMethod.Put, root + "/combat/equipment", new CombatEquip(1, "weapon", made.Holding.Id));
-        var snipe = spell with { Id = Guid.NewGuid(), Name = "Snipe", Kind = "skill", Pattern = null, Effects = [new("weapon", WeaponTypes: ["Bow"])] };
+        var snipe = spell with { Id = Guid.NewGuid(), Name = "Snipe", Kind = "skill", TriggerWeaponEffects = true, Pattern = null, Effects = [new("weapon", WeaponTypes: ["Bow"])] };
         var slash = snipe with { Id = Guid.NewGuid(), Name = "Slash", Effects = [new("weapon", WeaponTypes: ["Sword"])] };
         var library = await Command<SkillLibrary>(host, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell, snipe, slash]));
         var mage = new SeasonClass(Guid.NewGuid(), "Mage", "", [], [spell.Id, snipe.Id, slash.Id]);
@@ -271,6 +275,8 @@ public sealed partial class FoundationTests
         Assert.Equal(turn.Round + 1, next.Round);
         Assert.Contains("A", next.Skipped);
         Assert.Contains("B", next.Skipped);
+        Assert.All((await View()).Figurines!.Where(p => p.Enemy != null), p => Assert.Equal(7, p.Enemy!.HitPoints));
+        Assert.Equal(5, equipped.Attack!.Range);
         var log = (await View()).Rolls;
         Assert.Contains(log, row => row.Action == "Skipped turn · Stunned" && row.Roller == next.Skipped);
         Assert.DoesNotContain(log, row => row.Action == "Skipped turn" && row.Roller != "A" && row.Roller != "B");
@@ -281,6 +287,7 @@ public sealed partial class FoundationTests
         await Reject(uses, shot with { SkillId = slash.Id });
         var hit = await Command<SkillResult>(host, HttpMethod.Post, uses, shot);
         Assert.Equal(2, hit.RolledEffect);
+        Assert.Equal(4, (await View()).Figurines!.Single(p => p.Id == targets[0]).Enemy!.HitPoints);
         Assert.Equal(equipped.Attack!.AbilityModifier, hit.EffectModifier);
         await Edit(new("place_figurine", room, Figurine: new(Index: 6, Enemy: true, DesignId: design.Id)));
         var updated = await View();

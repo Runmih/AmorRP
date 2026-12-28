@@ -83,14 +83,17 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         var (community, member) = await communities.RequireAsync(communityId, actor, ct);
         var groupIds = await GroupRecipes.Memberships(db, communityId, actor).ToArrayAsync(ct);
         var canSeeAll = SeasonAccess.HasAction(community, member, ItemReward.Permission);
+        var otherEditor = SeasonAccess.HasAction(community, member, "other.edit");
+        var tomeEditor = SeasonAccess.HasAction(community, member, "tomes.edit");
         bool CanCraft(DefinitionRow row) => !CraftingTypes.IsRewardItem(row.TypeId)
             && (!row.Private || member.LearnedRecipeIds.Contains(row.Id))
             && (row.GroupId == null || groupIds.Contains(row.GroupId.Value));
         var visibleTypes = CraftingTypes.All.Where(CraftingTypes.IsRecipe).Where(type =>
             type == CraftingTypes.Tome || SeasonAccess.HasAction(community, member, CraftingTypes.CraftPermission(type)) ||
             SeasonAccess.HasAction(community, member, CraftingTypes.RecipePermission(type))).ToArray();
+        var lessonTypes = CraftingTypes.All.Where(CraftingTypes.IsRecipe).ToArray();
         var query = db.Definitions.Where(x => x.CommunityId == communityId &&
-            (canSeeAll || (!CraftingTypes.RewardItems.Contains(x.TypeId) && (!x.Private || member.LearnedRecipeIds.Contains(x.Id))
+            (canSeeAll || (tomeEditor && x.Private && lessonTypes.Contains(x.TypeId)) || (otherEditor && CraftingTypes.RewardItems.Contains(x.TypeId)) || (tomeEditor && x.TypeId == CraftingTypes.Tome) || (!CraftingTypes.RewardItems.Contains(x.TypeId) && (!x.Private || member.LearnedRecipeIds.Contains(x.Id))
                 && (x.GroupId == null || (groupIds.Contains(x.GroupId.Value) && visibleTypes.Contains(x.TypeId))))));
         if (id.HasValue)
         {
@@ -117,19 +120,19 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
         var rewardItem = CraftingTypes.IsRewardItem(type);
         if (rewardItem)
         {
-            SeasonAccess.Owner(community, actor);
+            SeasonAccess.Action(community, member, "other.edit");
             ApiFault.Require(body?.GroupId == null, 422, "reward_item_scope", "Reward items are private to the season.");
         }
         var groupId = id.HasValue ? row!.GroupId : body?.GroupId;
         await GroupRecipes.RequireAsync(db, communityId, actor, groupId, ct);
-        if (row!.Private || body?.Private == true) SeasonAccess.Owner(community, actor);
-        if (body != null && id.HasValue && body.GroupId != row.GroupId)
+        if (!rewardItem && type != CraftingTypes.Tome && (row!.Private || body?.Private == true)) SeasonAccess.Owner(community, actor);
+        if (body != null && id.HasValue && body.GroupId != row!.GroupId)
             SeasonAccess.Owner(community, actor);
         ApiFault.Require(body is not { Private: true, GroupId: not null }, 422, "recipe_scope", "Choose either private or group recipe access.");
         if (body != null && body.GroupId != groupId)
             await GroupRecipes.RequireAsync(db, communityId, actor, body.GroupId, ct);
         ApiFault.Require(row == null || !CraftingTypes.IsSupply(row.TypeId), 422, "invalid_type", "Use Gathering settings for supply packages.");
-        if (type == CraftingTypes.Tome) SeasonAccess.Owner(community, actor);
+        if (type == CraftingTypes.Tome) SeasonAccess.Action(community, member, "tomes.edit");
         else if (!rewardItem) SeasonAccess.Action(community, member, CraftingTypes.RecipePermission(type));
         var scope = "character:" + actor; var replay = await commands.ReplayAsync(h, scope, body, ct); if (replay != null) return commands.Replay(replay);
         ApiFault.Require(id.HasValue || await db.Definitions.CountAsync(x => x.CommunityId == communityId, ct) < policy.Value.MaxDefinitionsPerCommunity, 409, "catalog_full", "Definition limit reached.");
@@ -154,6 +157,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             ApiFault.Require(body.MaxStackSize == null || (CraftingTypes.HasStackLimit(body.TypeId) && body.MaxStackSize is >= 1 and <= 9999),
                 422, "invalid_stack_size", "Alchemy and Temp Armor stack sizes must be between 1 and 9,999.");
             var gear = CombatService.EncodeGear(body.TypeId, body.Gear);
+            if (body.Gear != null) await Equipment.ValidateAsync(community, body.Gear, effects, ct);
             var previous = id.HasValue ? await db.DefinitionRevisions.SingleAsync(x => x.CommunityId == communityId
                 && x.DefinitionId == row.Id && x.Revision == row.Revision, ct) : null;
             ApiFault.Require(body.StatPoints == 0 || body.StatPoints == previous?.StatPoints,
@@ -184,6 +188,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
             if (id.HasValue) row.Revision++;
             rev = new() { CommunityId = communityId, DefinitionId = row.Id, Revision = row.Revision, Name = body.Name!.Trim(), CategoryId = body.CategoryId, Description = body.Description ?? "", Enabled = body.Enabled, CreationCost = rewardItem ? 1 : body.Potion!.CreationCost, UseTarget = targeting, UseMessage = optionalMessage ? "" : body.Potion!.UseMessage, StatusEffectJson = effect == null ? null : StatusEffectService.Encode(effect), AppliesWhileCarried = body.AppliesWhileCarried, GearJson = gear, StatPoints = body.StatPoints, MaxStackSize = body.MaxStackSize ?? previousStackSize, TomeSkillId = body.TomeSkillId, TomeSkillName = body.TomeSkillId == null ? null : lesson?.Name, TomeUnlockJson = lesson != null && body.TomeSkillId == null ? JsonSerializer.Serialize(lesson) : null };
             db.DefinitionRevisions.Add(rev); if (!id.HasValue) db.Definitions.Add(row);
+            else await Equipment.ReviseAsync(db, community, rev, ct);
         }
         else
         {

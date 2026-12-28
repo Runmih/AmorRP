@@ -80,8 +80,8 @@ public sealed partial class TradeService
             }
             else await delivery.ReceiveAsync(holdings, recipient, source, line.Quantity, ct);
         }
-        delivery.RequireCapacity(holdings, row.InitiatorId, initiatorSlots);
-        delivery.RequireCapacity(holdings, row.RecipientId, recipientSlots);
+        await delivery.RequireCapacityAsync(row.CommunityId, holdings, row.InitiatorId, initiatorSlots, ct);
+        await delivery.RequireCapacityAsync(row.CommunityId, holdings, row.RecipientId, recipientSlots, ct);
         row.State = "completed"; row.EndReason = "Both participants completed final confirmation of this revision.";
     }
     private async Task<string> CompletionSummaryAsync(TradeRow row, CancellationToken ct)

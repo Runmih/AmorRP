@@ -11,6 +11,7 @@ public static class TradeEndpoints
         app.MapPost("/api/v2/seasons/{seasonId}/trades/{tradeId}/accept", (HttpContext h, Guid seasonId, Guid tradeId, TradeRevision b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "accept", ct));
         app.MapPut("/api/v2/seasons/{seasonId}/trades/{tradeId}/offers/mine", (HttpContext h, Guid seasonId, Guid tradeId, TradeOfferWrite b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "offer", ct));
         app.MapPost("/api/v2/seasons/{seasonId}/trades/{tradeId}/confirm", (HttpContext h, Guid seasonId, Guid tradeId, TradeRevision b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "confirm", ct));
+        app.MapPost("/api/v2/seasons/{seasonId}/trades/{tradeId}/reopen", (HttpContext h, Guid seasonId, Guid tradeId, TradeRevision b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "reopen", ct));
         app.MapPost("/api/v2/seasons/{seasonId}/trades/{tradeId}/final-confirm", (HttpContext h, Guid seasonId, Guid tradeId, TradeRevision b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "final-confirm", ct));
         app.MapPost("/api/v2/seasons/{seasonId}/trades/{tradeId}/cancel", (HttpContext h, Guid seasonId, Guid tradeId, TradeRevision b, TradeService s, CancellationToken ct) => s.CommandAsync(h, seasonId, tradeId, b, "cancel", ct));
     }

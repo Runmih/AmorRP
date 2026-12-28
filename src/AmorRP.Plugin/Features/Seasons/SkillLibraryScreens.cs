@@ -52,7 +52,7 @@ public sealed partial class SeasonsPanel
 
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
         ImGui.BeginDisabled(skillEditor.Skills.Count >= SkillLibraryRules.MaximumSkills);
-        if (ImGui.Button("Add ability")) skillEditor.Add();
+        if (ImGui.Button("Add ability")) skillEditor.Add(CanEdit("skills.edit") ? "skill" : "spell");
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.BeginDisabled(!skillEditor.IsDirty || skillEditor.Skills.Any(skill =>
@@ -71,7 +71,7 @@ public sealed partial class SeasonsPanel
                 ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
                 ListActionsColumn();
                 ImGui.TableHeadersRow();
-                DrawEditorFolderRows(folders, skillEditor.Skills.OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
+                DrawEditorFolderRows(folders, skillEditor.Skills.Where(x => CanEdit(x.Kind == "spell" ? "spells.edit" : "skills.edit")).OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
                 {
                     ImGui.PushID(skill.Id.ToString());
                     if (SelectEditorTreeEntry(folders, branch, skill.Id, SkillLabel(skill) + "###Skill_" + skill.Id,
@@ -94,7 +94,7 @@ public sealed partial class SeasonsPanel
             EndEditorFolderTree(folders);
             NextModeratorEditorColumn();
             ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-            if (skillEditor.Selected is { } selected)
+            if (skillEditor.Selected is { } selected && CanEdit(selected.Kind == "spell" ? "spells.edit" : "skills.edit"))
                 skillEditor.EditSelected(DrawSkillFields(selected));
             ImGui.EndDisabled();
             EndModeratorEditor();
@@ -127,7 +127,10 @@ public sealed partial class SeasonsPanel
         ImGui.InputTextWithHint("##AbilityName", "Name", ref name, SkillLibraryRules.MaximumNameLength * 4 + 1);
         FieldLabel("Description");
         ImGui.InputTextMultiline("##AbilityDescription", ref description, SkillLibraryRules.MaximumDescriptionLength * 4 + 1, new(-1, ImGui.GetTextLineHeightWithSpacing() * 3));
+        ImGui.BeginDisabled(!CanEdit("skills.edit") || !CanEdit("spells.edit"));
         ImGui.Combo("Category", ref kind, ["Skill", "Spell"], 2);
+        ImGui.EndDisabled();
+        var trigger = skill.TriggerWeaponEffects;
         if (kind == 1) ImGui.Checkbox("Always active", ref alwaysActive);
         else alwaysActive = false;
         if (alwaysActive)
@@ -143,9 +146,10 @@ public sealed partial class SeasonsPanel
                 pattern = PaintPattern(pattern, caster: true);
                 if (pattern == null) ImGui.InputInt("Area radius (0 = single)", ref radius);
                 else radius = 0;
-                if (radius > 0 || pattern != null) Wrapped(skill.Effects.Any(effect => effect.Kind is "damage" or "weapon")
+                if (radius > 0 || pattern != null) Wrapped(trigger || skill.Effects.Any(effect => effect.Kind is "damage" or "weapon" || statusEffects.Any(s => s.Id == effect.Status?.Id && s.Damage != null))
                     ? "Hits enemy pawns in the highlighted area." : "Affects players in the highlighted area.");
             }
+            if (target != 0) ImGui.Checkbox("Trigger weapon effects on hit", ref trigger);
             DrawSectionHeading("Resolution");
             ImGui.Combo("Roll", ref resolution, ["Automatic", "Attack vs. AC", "Target saving throw"], 3);
             if (resolution != 0)
@@ -175,6 +179,7 @@ public sealed partial class SeasonsPanel
         ImGui.PopID();
         return skill with
         {
+            TriggerWeaponEffects = !alwaysActive && target != 0 && trigger,
             Name = name, Description = description, Kind = kind == 1 ? "spell" : "skill", Icon = icon,
             Target = alwaysActive || target == 0 ? "self" : "selected",
             Resolution = alwaysActive ? "automatic" : resolution switch { 1 => "attack", 2 => "save", _ => "automatic" },

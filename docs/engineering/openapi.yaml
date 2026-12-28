@@ -4753,12 +4753,12 @@ paths:
       operationId: setTradeOffer
       tags:
       - Trading
-      summary: Replace own offer; reserve resources; cancel if acceptance started
+      summary: Replace an unapproved offer and reset first approvals before final review
       security:
       - Session: []
       responses:
         '200':
-          description: Replace own offer; reserve resources; cancel if acceptance started
+          description: Replace an unapproved offer and reset first approvals before final review
           content:
             application/json:
               schema:
@@ -4826,6 +4826,73 @@ paths:
       responses:
         '200':
           description: Accept exact revision; both approvals open final review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmTradeResult'
+          headers:
+            Idempotency-Replayed:
+              schema: *id001
+              description: True means original response; never automatically repeat chat.
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Participant; both active/unrestricted
+      x-implementation-status: implemented
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema: *id002
+      - name: tradeId
+        in: path
+        required: true
+        schema: *id002
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUIDv7. Same logical request retains key; see API guide for replay and age rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeRevisionRequest'
+  /api/v2/seasons/{seasonId}/trades/{tradeId}/reopen:
+    post:
+      operationId: reopenTrade
+      tags:
+      - Trading
+      summary: Withdraw approval and reopen both offers without releasing reservations
+      security:
+      - Session: []
+      responses:
+        '200':
+          description: Withdraw approval and reopen both offers without releasing reservations
           content:
             application/json:
               schema:

@@ -13,18 +13,17 @@ public sealed partial class SeasonsPanel
 {
     private readonly Dictionary<Guid, int> announcementUnread = [];
     private AnnouncementSummary[] announcements = [];
-    private Announcement? openAnnouncement;
     private Task<Action>? announcementWork;
     private DateTimeOffset nextAnnouncementPoll;
     private long announcementEpoch;
-    private bool announcementsLoaded, openAnnouncementReader;
+    private bool announcementsLoaded;
     private string announcementTitle = "", announcementBody = "", announcementError = "", announcementPostError = "";
     public int UnreadAnnouncements => session != null && community != null ? announcementUnread.GetValueOrDefault(community.Id) : 0;
     private void InvalidateAnnouncements() { announcementEpoch++; nextAnnouncementPoll = default; }
     private void ClearSelectedAnnouncements()
     {
-        announcements = []; announcementsLoaded = false; openAnnouncement = null;
-        openAnnouncementReader = false;
+        announcements = []; announcementsLoaded = false; reader = null;
+        showReader = false;
         announcementTitle = announcementBody = announcementError = announcementPostError = ""; InvalidateAnnouncements();
     }
     private void ClearAnnouncementNotifications()
@@ -77,40 +76,31 @@ public sealed partial class SeasonsPanel
         if (announcementError.Length > 0) Wrapped(announcementError);
         else if (!announcementsLoaded) ImGui.TextDisabled("Loading announcements…");
         else if (announcements.Length == 0) ImGui.TextDisabled("No announcements yet.");
-        foreach (var post in announcements)
-        {
-            ImGui.PushID(post.Id.ToString());
-            var position = ImGui.GetCursorScreenPos();
-            if (ImGui.Selectable("##AnnouncementTitle", false, ImGuiSelectableFlags.None, new(0, ImGui.GetTextLineHeightWithSpacing() * 2))) OpenAnnouncement(post.Id);
-            if (post.Unread) AmorRP.Plugin.Features.Shell.NotificationBadge.Draw(announcement: true);
-            var title = post.Title;
-            var available = Math.Max(30, ImGui.GetContentRegionAvail().X - 18);
-            if (ImGui.CalcTextSize(title).X > available)
-            {
-                var boundaries = StringInfo.ParseCombiningCharacters(title); var count = boundaries.Length;
-                while (count > 1 && ImGui.CalcTextSize(title[..boundaries[count - 1]] + "…").X > available) count--;
-                title = title[..boundaries[Math.Max(0, count - 1)]] + "…";
-            }
-            ImGui.GetWindowDrawList().AddText(position, ImGui.GetColorU32(ImGuiCol.Text), title);
-            ImGui.GetWindowDrawList().AddText(position + new Vector2(0, ImGui.GetTextLineHeightWithSpacing()), ImGui.GetColorU32(ImGuiCol.TextDisabled), post.PublishedAt.LocalDateTime.ToString("d"));
-            ImGui.PopID();
-        }
+        DrawGuideRows("Announcements", AnnouncementEntries());
     }
-    private void OpenAnnouncement(Guid id)
+
+    private void OpenAnnouncement(Guid id, GuideReader selection)
     {
+        void ShowPost(Announcement post)
+        {
+            var author = post.Author.DisplayName + " @ " + post.Author.HomeWorldName;
+            selection.Entries[selection.Index] = new(post.Id, post.Title, author + " · " + post.PublishedAt.LocalDateTime.ToString("g"), post.Body, selection.Entries[selection.Index].Tag);
+            ShowEntry(selection);
+        }
+
         var communityId = community!.Id; var uri = origin!; var token = session!.AccessToken;
         var preview = DraftPreview;
         Start(async ct =>
         {
             var path = $"api/v2/seasons/{communityId}/announcements/{id}";
             var post = await client.GetAsync<Announcement>(uri, path, token, ct);
-            if (preview) return () => { if (community?.Id == communityId) { openAnnouncement = post; openAnnouncementReader = true; } };
+            if (preview) return () => { if (community?.Id == communityId) { ShowPost(post); } };
             var json = await client.CommandAsync(uri, new CommandRequest("PUT", path + "/read", null, null), Guid.CreateVersion7(), token, ct);
             var read = JsonSerializer.Deserialize<AnnouncementReadResult>(json, FoundationClient.Json)!;
             return () =>
             {
                 if (community?.Id != communityId) return;
-                openAnnouncement = post; openAnnouncementReader = true;
+                ShowPost(post);
                 announcementUnread[communityId] = read.UnreadCount;
                 announcements = announcements.Select(x => x.Id == id ? x with { Unread = false } : x).ToArray();
                 InvalidateAnnouncements();
@@ -140,24 +130,6 @@ public sealed partial class SeasonsPanel
         { sharedDialogsFrame = frame; files.Draw(); }
         // Popup IDs belong to their opening window. Keep checking each window so
         // opening another workspace cannot strand an already-open announcement.
-        DrawAnnouncementDialogs();
-    }
-    private void DrawAnnouncementDialogs()
-    {
-        if (openAnnouncementReader) { ImGui.OpenPopup("Announcement###ReadAnnouncement"); openAnnouncementReader = false; }
-        ImGui.SetNextWindowSize(new Vector2(600, 450), ImGuiCond.FirstUseEver);
-        if (ImGui.BeginPopupModal("Announcement###ReadAnnouncement", ImGuiWindowFlags.NoCollapse))
-        {
-            if (openAnnouncement == null) ImGui.CloseCurrentPopup();
-            else
-            {
-                Wrapped(openAnnouncement.Title);
-                ImGui.TextDisabled(openAnnouncement.Author.DisplayName + " @ " + openAnnouncement.Author.HomeWorldName + " · " + openAnnouncement.PublishedAt.LocalDateTime.ToString("g"));
-                ImGui.BeginChild("AnnouncementBody", new(0, -ImGui.GetFrameHeightWithSpacing()), true);
-                Wrapped(openAnnouncement.Body); ImGui.EndChild();
-                if (ImGui.Button("Close")) ImGui.CloseCurrentPopup();
-            }
-            ImGui.EndPopup();
-        }
+        DrawGuideReader();
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class SeasonClassService
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
         var entry = Classes(season).FirstOrDefault(c => c.Id == classId && c.ArtworkId == asset);
-        ApiFault.Require(entry != null && (season.OwnerCharacterId == actor ||
+        ApiFault.Require(entry != null && (SeasonAccess.HasAction(season, member, "classes.edit") ||
             CanSelect(entry, member, await ClassGroupsAsync(id, actor, ct))), 404, "not_found", "No class artwork.");
         var bytes = await db.MediaAssets.Where(x => x.CommunityId == id && x.Id == asset && x.Purpose == ArtworkPurpose)
             .Select(x => x.Png).SingleOrDefaultAsync(ct);
@@ -33,7 +33,7 @@ public sealed partial class SeasonClassService
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (initial, initialMember) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Owner(initial, actor);
+        SeasonAccess.Action(initial, initialMember, "classes.edit");
         var image = upload ? await StaticImageUpload.ReadAsync(h, 8 * 1024 * 1024, 4096, 1080, 2 * 1024 * 1024, ct, webp: true) : null;
         var scope = "character:" + actor;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -41,7 +41,7 @@ public sealed partial class SeasonClassService
         await db.Entry(initial).ReloadAsync(ct);
         await db.Entry(initialMember).ReloadAsync(ct);
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Owner(season, actor);
+        SeasonAccess.Action(season, member, "classes.edit");
         var body = MediaAssets.Fingerprint(image);
         var replay = await commands.ReplayAsync(h, scope, body, ct);
         if (replay != null) return commands.Replay(replay);

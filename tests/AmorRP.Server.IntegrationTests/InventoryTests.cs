@@ -100,14 +100,15 @@ public sealed partial class FoundationTests
         await using var scope = f.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AmorDbContext>(); Assert.Equal(4, await db.Operations.CountAsync(x => x.Kind == "potion.create", TestContext.Current.CancellationToken)); Assert.Equal(1, await db.Operations.CountAsync(x => x.Kind == "potion.use", TestContext.Current.CancellationToken));
     }
     [Fact]
-    public async Task Recipe_revisions_preserve_owned_messages_and_stale_cost_previews_fail()
+    public async Task Recipe_revisions_update_owned_messages_and_stale_cost_previews_fail()
     {
         using var f = Factory(); await Migrate(f); using var c = f.CreateClient(); await Login(c, "301"); var g = await Create(c); var recipe = await Recipe(c, g);
         var old = await Command<ProductionResult>(c, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/potions", new PotionCreate(recipe.Id, 1, 1));
         var newer = await Command<Definition>(c, HttpMethod.Patch, $"/api/v2/seasons/{g.Id}/item-definitions/{recipe.Id}", new DefinitionWrite("potion", "Greater healing potion", recipe.CategoryId, "More potent.", true, new(6, "drinks a stronger potion.")), $"\"definition:{recipe.Id:N}:1\"");
         using var stale = Request(HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/potions", new PotionCreate(recipe.Id, 1, 1)); Assert.Equal(HttpStatusCode.Conflict, (await c.SendAsync(stale, TestContext.Current.CancellationToken)).StatusCode);
-        var fresh = await Command<ProductionResult>(c, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/potions", new PotionCreate(recipe.Id, newer.Revision, 1)); Assert.NotEqual(old.Holding.Id, fresh.Holding.Id);
-        var used = await Command<ConsumptionResult>(c, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/{old.Holding.Id}/use", new ConsumptionRequest(old.Holding.Version, true, "say")); Assert.Equal(recipe.Potion.UseMessage, used.Message);
+        var fresh = await Command<ProductionResult>(c, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/potions", new PotionCreate(recipe.Id, newer.Revision, 1)); Assert.Equal(old.Holding.Id, fresh.Holding.Id);
+        Assert.Equal(2, fresh.Holding.Quantity);
+        var used = await Command<ConsumptionResult>(c, HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/{old.Holding.Id}/use", new ConsumptionRequest(fresh.Holding.Version, true, "say")); Assert.Equal(newer.Potion.UseMessage, used.Message);
         Assert.Equal(9, (await c.GetFromJsonAsync<Quotas>($"/api/v2/seasons/{g.Id}/quotas", TestContext.Current.CancellationToken))!.Items.Single(x => x.Kind == "potion_points").Used);
     }
     [Fact]

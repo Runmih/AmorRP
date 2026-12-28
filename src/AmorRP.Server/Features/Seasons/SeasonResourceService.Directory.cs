@@ -29,7 +29,7 @@ public sealed partial class SeasonResourceService
         var (season, actor) = await access.RequireAsync(id, login.CharacterId, ct);
         var management = http.Request.Query["management"] == "true" &&
             (season.OwnerCharacterId == login.CharacterId || actor.Capabilities.Any(x => x is "season.moderate"
-                or "members.gameplay.manage" or "currency.manage" or "gm.rewards" or "inventory.remove")
+                or "permits.list.manage" or "combat.health" or "crafting.bonuses" or "members.gameplay.manage" or "currency.manage" or "gm.rewards" or "inventory.remove")
                 || await access.IsAdministratorAsync(login.CharacterId, ct));
         var now = time.GetUtcNow();
         var cutoff = now.AddDays(-30);

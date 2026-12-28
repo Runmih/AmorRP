@@ -56,7 +56,7 @@ public sealed partial class SeasonsPanel
         int limit, string? cursor, Guid? selectedItem, CancellationToken ct)
     {
         var path = $"api/v2/seasons/{seasonId}/inventory";
-        var query = "?sort=name&typeIds=" + string.Join(",", InventoryCompanionQuery.VisibleInventoryTypes);
+        var query = "?backpack=true&sort=name&typeIds=" + string.Join(",", InventoryCompanionQuery.VisibleInventoryTypes);
         var rows = new List<Holding>(InventorySlots.Capacity);
         HoldingPage page;
         do

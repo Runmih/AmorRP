@@ -13,15 +13,15 @@ public sealed partial class CombatService
     private async Task<IResult> ReadTerrain(HttpContext h, Guid id, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (season, _) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Owner(season, actor);
+        var (season, editor) = await seasons.RequireAsync(id, actor, ct);
+        SeasonAccess.Action(season, editor, "terrain.edit");
         return Results.Json(PlaySessionService.Terrain(season));
     }
 
     private Task<IResult> SaveTerrain(HttpContext h, Guid id, TerrainLibrary body, CancellationToken ct) =>
         CommandAsync(h, id, body, "combat.terrain", (season, member, op) =>
         {
-            SeasonAccess.Owner(season, member.CharacterId);
+            SeasonAccess.Action(season, member, "terrain.edit");
             var current = PlaySessionService.Terrain(season);
             ApiFault.Require(body.Version == current.Version && body.Tiles != null && body.Tiles.Length >= current.Tiles.Length,
                 409, "terrain_changed", "Reload the current palette.");
@@ -38,16 +38,16 @@ public sealed partial class CombatService
     private async Task<IResult> ReadEnemies(HttpContext h, Guid seasonId, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        var (season, editor) = await seasons.RequireAsync(seasonId, actor, ct);
         var library = Enemies(season);
-        return Results.Json(actor == season.OwnerCharacterId ? library :
+        return Results.Json(SeasonAccess.HasAction(season, editor, "enemies.edit") ? library :
             library with { Entries = library.Entries.Where(e => e.Enabled).ToArray() });
     }
 
     private Task<IResult> SaveEnemies(HttpContext h, Guid seasonId, EnemyLibrary body, CancellationToken ct) =>
         CommandAsync(h, seasonId, body, "combat.enemies", (season, member, op) =>
         {
-            SeasonAccess.Owner(season, member.CharacterId);
+            SeasonAccess.Action(season, member, "enemies.edit");
             ApiFault.Require(Enemies(season).Version == body.Version, 409, "library_changed", "Reload enemy designs before editing.");
             ApiFault.Require(body.Entries is { Length: <= 256 } entries && entries.All(e =>
                 e is { Enabled: _, Stats: { } stats, Hit.IsValid: true, Damage.IsValid: true } && e.Id != Guid.Empty &&
@@ -66,7 +66,7 @@ public sealed partial class CombatService
     private async Task<IResult> Inspect(HttpContext h, Guid seasonId, Guid characterId, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
+        var (season, editor) = await seasons.RequireAsync(seasonId, actor, ct);
         var target = await seasons.TargetAsync(seasonId, characterId, true, ct);
         var sheet = await SheetAsync(seasonId, characterId, false, ct);
         var gear = new List<string>();

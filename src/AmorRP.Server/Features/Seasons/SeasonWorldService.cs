@@ -40,7 +40,7 @@ public sealed class SeasonWorldService(AmorDbContext db, SessionAccess sessions,
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await CommandStore.LockAsync(db, [scope, "season:" + id], ct);
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Action(season, member, "season.moderate");
+        SeasonAccess.Action(season, member, "season.profile");
         var replay = await commands.ReplayAsync(http, scope, body, ct);
         if (replay != null) return commands.Replay(replay);
         RequireEditable(season);
@@ -99,7 +99,7 @@ public sealed class SeasonWorldService(AmorDbContext db, SessionAccess sessions,
     {
         var actor = (await sessions.GetAsync(http, ct)).CharacterId;
         var (initial, initialMember) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Action(initial, initialMember, "season.moderate");
+        SeasonAccess.Action(initial, initialMember, "season.profile");
         var image = upload
             ? await StaticImageUpload.ReadAsync(http, SeasonWorldGuide.MaximumImageBytes, 2048, 1024, SeasonWorldGuide.MaximumImageBytes, ct)
             : null;
@@ -109,7 +109,7 @@ public sealed class SeasonWorldService(AmorDbContext db, SessionAccess sessions,
         await db.Entry(initial).ReloadAsync(ct);
         await db.Entry(initialMember).ReloadAsync(ct);
         var (season, member) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Action(season, member, "season.moderate");
+        SeasonAccess.Action(season, member, "season.profile");
         var body = MediaAssets.Fingerprint(image);
         var replay = await commands.ReplayAsync(http, scope, body, ct);
         if (replay != null) return commands.Replay(replay);

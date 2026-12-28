@@ -129,14 +129,14 @@ public sealed partial class SeasonsPanel
         BeginContentCard("SessionActions", $"Actions · {count}");
         Wrapped(targetName == null ? "Select a pawn or choose an area skill." : $"Target: {targetName}");
         DrawSectionHeading("Attack");
-        ImGui.BeginDisabled(!canAct || !CanReach(battle == null ? 0 : 1));
+        ImGui.BeginDisabled(!canAct || !CanReach(battle == null ? 0 : room.Attack?.Range ?? 1));
         var label = $"Attack · {(room.Attack?.Weapon ?? "Unarmed").Replace("##", "# #")}";
         if (UiPanels.TintedButton(label + "###SessionAttack", Vector2.Zero, PluginTheme.SelectedButton))
             Mutate("POST", path + "/attacks", new CombatAttack(target?.Player ?? Guid.Empty, CombatDestination(), room.Id, target?.Enemy, battle?.TurnId),
                 activity: $"Attack {targetName}");
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && room.Attack is { } profile)
-            UiTooltip.Show(AttackHint(profile) + (battle == null ? "" : "\nRange 1"));
+            UiTooltip.Show(AttackHint(profile) + (battle == null ? "" : $"\nRange {profile.Range}"));
         foreach (var group in (room.Skills ?? []).GroupBy(s => s.Kind))
         {
             DrawSectionHeading(group.Key == "spell" ? "Spells" : "Skills");

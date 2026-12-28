@@ -59,9 +59,9 @@ public sealed partial class PlaySessionService
     }
 
     private Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct) =>
-        AdvanceTurn(db, room, battle, time.GetUtcNow(), ct);
+        AdvanceTurn(db, combat, room, battle, time.GetUtcNow(), ct);
 
-    internal static async Task AdvanceTurn(AmorDbContext db, PlaySessionRow room, SessionEncounter battle, DateTimeOffset now, CancellationToken ct)
+    internal static async Task AdvanceTurn(AmorDbContext db, CombatService service, PlaySessionRow room, SessionEncounter battle, DateTimeOffset now, CancellationToken ct)
     {
         var figures = ReadFigurines(room);
         var down = await db.CombatSheets.Where(s => s.CommunityId == room.SeasonId && s.DeadUntil != null)
@@ -71,8 +71,43 @@ public sealed partial class PlaySessionService
         if (standing.Count == 0) room.Encounter = null;
         else
         {
-            var next = battle.Advance(standing, figures);
+            var starts = new List<Guid>();
+            var next = battle.Advance(standing, figures, starts.Add);
             Store(room, next);
+            foreach (var pawn in starts)
+            {
+                var unit = next.Order.Single(x => x.Pawn == pawn);
+                if (unit.TurnDamage is not { Length: > 0 } dots ||
+                    ReadFigurines(room).FirstOrDefault(x => x.Id == pawn) is not { } figure) continue;
+                var enemy = unit.Player == null ? new CombatService.SessionEnemy(room, figure, now) : null;
+                foreach (var dot in dots)
+                {
+                    int lost;
+                    if (enemy != null)
+                    {
+                        var before = enemy.Stats.HitPoints;
+                        enemy.Damage(CombatService.RollEffect(dot));
+                        lost = before - enemy.Stats.HitPoints;
+                    }
+                    else lost = await service.EffectDamageAsync(room.SeasonId, unit.Player!.Value, dot, ct);
+                    await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), figure.Label,
+                        $"{dot.Name} · {lost} HP lost", null, "", now), ct);
+                    if (enemy?.Stats.HitPoints == 0) break;
+                }
+                var updated = unit with { TurnDamage = dots.Where(d => d.Damage!.Turns > 1)
+                    .Select(d => d with { Damage = d.Damage! with { Turns = d.Damage.Turns - 1 } }).ToArray() };
+                next.Order[Array.IndexOf(next.Order, unit)] = updated;
+                var current = Turns(room)!;
+                current.Order[Array.FindIndex(current.Order, x => x.Pawn == pawn)] = updated;
+                Store(room, current);
+                enemy?.Save();
+            }
+            if (Turns(room) is { } after && after.Current.Pawn != next.Current.Pawn)
+            {
+                // The active pawn died before acting. Resume immediately before its successor.
+                await AdvanceTurn(db, service, room, after with { Index = (after.Index + after.Order.Length - 1) % after.Order.Length,
+                    Round = after.Round - (after.Index == 0 ? 1 : 0) }, now, ct);
+            }
             if (next.Skipped.Length > 0)
                 await AppendRoll(db, room.SeasonId, room.Id, new(Guid.CreateVersion7(), next.Skipped,
                     "Skipped turn · Stunned", null, "", now), ct);
@@ -101,10 +136,16 @@ public sealed partial class PlaySessionService
         var index = Array.FindIndex(battle.Order, unit => unit.Pawn == pawn);
         if (index < 0) return;
         var unit = battle.Order[index];
-        if (effect.Modifier == StatusEffect.Stun && effect.Amount >= unit.Stun)
+        if (effect.Modifier == "dot")
+            battle.Order[index] = unit with { TurnDamage = [.. (unit.TurnDamage ?? []).Where(d => d.Id != effect.Id), effect] };
+        else if (effect.Modifier == StatusEffect.Stun && effect.Amount >= unit.Stun)
             battle.Order[index] = unit with { Stun = effect.Amount, StunSource = effect.Id };
-        else if (effect.Dispel is { } d && (d.Kind == "debuffs" || d.Kind == "specific" && d.EffectId == unit.StunSource))
-            battle.Order[index] = unit with { Stun = 0, StunSource = null };
+        else if (effect.Dispel is { } d)
+        {
+            bool Removes(Guid? id) => d.Kind == "debuffs" || d.Kind == "specific" && d.EffectId == id;
+            if (Removes(unit.StunSource)) unit = unit with { Stun = 0, StunSource = null };
+            battle.Order[index] = unit with { TurnDamage = unit.TurnDamage?.Where(dot => !Removes(dot.Id)).ToArray() };
+        }
         else return;
         Store(room, battle);
     }

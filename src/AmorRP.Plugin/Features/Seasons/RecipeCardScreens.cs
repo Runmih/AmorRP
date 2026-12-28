@@ -93,7 +93,7 @@ public sealed partial class SeasonsPanel
     }
 
     private static string RecipeGearSummary(CombatGear gear) => gear.Form == "melee"
-        ? $"{gear.DiceCount}d{gear.DiceSides} + {gear.Ability} modifier"
+        ? $"{gear.DiceCount}d{gear.DiceSides} + {gear.Ability} modifier · Range {gear.Range}"
         : GearLabel(gear);
 
     private void DrawCraftingRecipeCard(Definition recipe)

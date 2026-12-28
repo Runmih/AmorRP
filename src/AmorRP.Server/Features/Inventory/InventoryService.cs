@@ -31,9 +31,10 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
             CombatRules.BlacksmithingQuota => member.BlacksmithingLimit,
             _ => null
         };
-        if (quota.Kind == "letters") return quota.Limit;
+        if (quota.Kind == "letters")
+            return (int)Math.Min(int.MaxValue, (long)SeasonAccess.Policies(season, quota.PeriodStart).Current.Letters + member.WritingBonus.GetValueOrDefault());
         var upgrade = ProgressionRules.CraftingIndex(quota.Kind);
-        var allowance = custom ?? SeasonClassService.CraftingAllowance(season, member, quota.Kind);
+        var allowance = (long)custom.GetValueOrDefault() + SeasonClassService.CraftingAllowance(season, member, quota.Kind);
         return (int)Math.Min(int.MaxValue, (long)allowance + (upgrade >= 0 ? member.CraftingUpgrades[upgrade] : 0));
     }
 
@@ -133,6 +134,11 @@ public sealed partial class InventoryService(AmorDbContext db, SessionAccess ses
         if (categoryText.Length > 0) { ApiFault.Require(Guid.TryParse(categoryText, out var parsed), 422, "invalid_request", "Invalid category."); category = parsed; }
         var scope = $"inventory:{communityId}:{actor}:{owner}:{type}:{typesText}:{category}:{search}:{sort}"; var (limit, after) = cursors.Read(h, scope);
         var query = db.Holdings.AsNoTracking().Where(x => x.CommunityId == communityId && x.CharacterId == owner && x.Quantity > 0);
+        if (h.Request.Query["backpack"] == "true")
+        {
+            var worn = await Combat.Equipment.WornAsync(db, communityId, owner, ct);
+            query = query.Where(x => !worn.Contains(x.Id));
+        }
         if (type.Length > 0) query = query.Where(x => x.TypeId == type);
         if (types.Length > 0) query = query.Where(x => types.Contains(x.TypeId));
         if (category.HasValue) query = query.Where(x => x.CategoryId == category);

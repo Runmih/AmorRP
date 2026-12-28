@@ -33,6 +33,7 @@ public sealed partial class FoundationTests
         var reserved = await CurrentHolding(a, g, potion.Id); Assert.Equal(2, reserved.Reserved); Assert.Equal(1, reserved.Available);
         using var discard = Request(HttpMethod.Post, $"/api/v2/seasons/{g.Id}/inventory/{potion.Id}/discard", new DiscardRequest(2, reserved.Version));
         Assert.Equal(HttpStatusCode.Conflict, (await a.SendAsync(discard, TestContext.Current.CancellationToken)).StatusCode);
+        t = await TradeCommand(a, g, t, "confirm");
         t = await Offer(b, g, t, "0", new TradeLine(letter.Id, 1)); Assert.False(t.Initiator.Confirmed); Assert.False(t.Recipient.Confirmed);
         Assert.DoesNotContain("PRIVATE BODY", await a.GetStringAsync($"/api/v2/seasons/{g.Id}/trades/{t.Id}", TestContext.Current.CancellationToken));
         Assert.Equal(HttpStatusCode.NotFound, (await a.GetAsync($"/api/v2/seasons/{g.Id}/letters/{letter.LetterId}", TestContext.Current.CancellationToken)).StatusCode);
@@ -63,6 +64,8 @@ public sealed partial class FoundationTests
     [Fact]
     public async Task Trade_restart_expiry_and_restriction_release_reservations_without_quota_refund()
     {
+        // Keep the eleven-minute expiry check within the same weekly quota period.
+        clock.UtcNow = new DateTimeOffset(clock.UtcNow.UtcDateTime.Date.AddHours(12), TimeSpan.Zero);
         AmorRP.Contracts.Auth.SessionTokens aa, bb; Season g; Trade t; Guid potionId;
         using (var f = Factory())
         {

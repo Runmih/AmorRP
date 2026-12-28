@@ -13,9 +13,9 @@ public sealed partial class SeasonsPanel
     private CommunityBrowserPage activeCommunityPage;
     public bool GroupsSelected => (requestedCommunityPage ?? activeCommunityPage) == CommunityBrowserPage.Groups;
     public void SelectGroupsPage() => requestedCommunityPage = CommunityBrowserPage.Groups;
-    public bool CanOpenRecipeCreation => session != null && (CanDefinePotions || CanDefineCooking || CanDefineBlacksmith);
+    public bool CanOpenRecipeCreation => session != null && (CanDefinePotions || CanDefineCooking || CanDefineBlacksmith || CanEdit("other.edit") || CanEdit("tomes.edit"));
     public bool CanOpenCommunityManagement => CanCreateSeasons || CanSelectSeason || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
-    private bool CanManageCommunityMembers => Owner || CanGeneralModerate || CanManageGameplay || CanCoins || CanGiveItemRewards || community?.MyCapabilities.Contains("inventory.remove") == true;
+    private bool CanManageCommunityMembers => Owner || CanNominatePermit || CanEdit("combat.health") || CanEdit("crafting.bonuses") || CanCoins || CanGiveItemRewards || community?.MyCapabilities.Contains("inventory.remove") == true;
 
     public void OpenWorkspace(WorkspaceKind kind) => OpenWorkspaceWindow?.Invoke(kind);
 
@@ -33,8 +33,9 @@ public sealed partial class SeasonsPanel
             DrawPlaySession();
             return;
         }
-        if (kind != WorkspaceKind.CommunityManagement)
+        if (kind != WorkspaceKind.CommunityManagement && (kind != WorkspaceKind.Season || !LauncherDock.IsHorizontal(InterfaceSettings.HubNavigationEdge)))
             ImGui.TextColored(InventoryGold, WorkspaceWindow.Title(kind).ToUpperInvariant());
+        if (kind == WorkspaceKind.Season && !LauncherDock.IsHorizontal(InterfaceSettings.HubNavigationEdge)) DrawWorldHeader(ImGui.GetFrameHeight());
         if (kind == WorkspaceKind.CommunityManagement && (CanCreateSeasons || CanSelectSeason)) DrawSeasonManagementSelection();
         DrawSeasonState();
         if (community == null && kind != WorkspaceKind.Season)
@@ -112,18 +113,18 @@ public sealed partial class SeasonsPanel
         Add("Community", "Members", CanManageCommunityMembers || IsSeasonAdministrator, () => DrawMembers(MemberView.Management));
         Add("Community", Owner ? "Group access" : "Groups", CanManageGroups, () => DrawCommunityGroups(administration: true));
         Add("Community", "GM rewards", CanGiveItemRewards, () => DrawMembers(MemberView.Management, rewardsOnly: true));
-        Add("Community", "Badges", (CanGeneralModerate || IsSeasonAdministrator) && community?.SeasonState == "active", DrawBadgeSettings);
+        Add("Community", "Badges", (CanEdit("badges.manage") || IsSeasonAdministrator) && community?.SeasonState == "active", DrawBadgeSettings);
         Add("Rules", "Character & combat", Owner, DrawStatPointSettings);
         Add("Rules", DeathManagementPage, Owner, DrawDeathSettings);
         Add("Rules", "Global Moodles", Owner, DrawOwnershipEffect);
         Add("Rules", "Adventuring", Owner, DrawHuntingManagement);
-        Add("Libraries", "Classes", Owner, DrawClassPolicy);
-        Add("Libraries", "Skills & spells", Owner, DrawSkillLibrary);
-        Add("Libraries", "Status effects", Owner, DrawStatusEffects);
+        Add("Libraries", "Classes", CanEdit("classes.edit"), DrawClassPolicy);
+        Add("Libraries", "Skills & spells", CanEdit("skills.edit") || CanEdit("spells.edit"), DrawSkillLibrary);
+        Add("Libraries", "Status effects", CanEdit("effects.edit"), DrawStatusEffects);
         Add("Libraries", "Recipes & items", CanOpenRecipeCreation && community != null, DrawRecipeCreationTabs);
-        Add("Session", "Enemies", Owner, DrawEnemyLibrary);
-        Add("Session", "Terrain", Owner, DrawTerrainLibrary);
-        Add("Economy", Owner ? "Currency & shop" : "Currency", CanGeneralModerate, DrawManagementCurrency);
+        Add("Session", "Enemies", CanEdit("enemies.edit"), DrawEnemyLibrary);
+        Add("Session", "Terrain", CanEdit("terrain.edit"), DrawTerrainLibrary);
+        Add("Economy", Owner ? "Currency & shop" : "Currency", CanEdit("currency.settings"), DrawManagementCurrency);
         Add("Economy", "Writing & billing", Owner, DrawManagementWriting);
         Add("Economy", "Discord rewards", Owner, () => { LoadHomeDrafts(); DrawDiscordPolicy(); });
         Add("Developer", "Testing", IsSeasonAdministrator, DrawManagementTesting);

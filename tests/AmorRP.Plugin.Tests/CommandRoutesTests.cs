@@ -38,6 +38,7 @@ public sealed class CommandRoutesTests
     }
 
     [Theory]
+    [InlineData("POST", "trades/{id}/reopen", (int)CommandKind.ReopenTrade)]
     [InlineData("POST", "trades/{id}/final-confirm", (int)CommandKind.FinalConfirmTrade)]
     [InlineData("POST", "trades/{id}/confirm", (int)CommandKind.ConfirmTrade)]
     [InlineData("PUT", "members/{id}/block", (int)CommandKind.Unknown)]

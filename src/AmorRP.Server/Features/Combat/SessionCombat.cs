@@ -40,7 +40,7 @@ public sealed partial class CombatService
         var sheet = await SheetAsync(season.Id, member.CharacterId, false, ct);
         var weapon = await GearAsync(sheet, sheet.WeaponId, "weapon", ct);
         var library = Library(season);
-        return (library.Version, GrantedActions(season, member, sheet, library), await AttackProfileAsync(season, member, sheet, weapon, ct),
+        return (library.Version, await GrantedActionsAsync(season, member, sheet, library, ct), await AttackProfileAsync(season, member, sheet, weapon, ct),
             !member.CombatRestricted && sheet.HitPoints > 0, sheet.AbilityPoints);
     }
 
@@ -121,7 +121,7 @@ public sealed partial class CombatService
         return (new(attacker.Stats.Name, targetName, "Attack", roll, armorClass, hit, critical, damage, hp, hp == 0, rolledDamage, dice, attack.Damage.Sides, stayedStanding, armor, HpLost: beforeHp - hp), attack);
     }
 
-    private sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
+    internal sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
     {
         private readonly List<PlaySessionEnemyEffect> active = (figure.Effects ?? []).Where(effect => effect.ExpiresAt > now).ToList();
         private bool effectsChanged;
@@ -156,11 +156,19 @@ public sealed partial class CombatService
 
         public (bool Applied, string? Message) Apply(StatusEffect effect)
         {
-            if (PlaySessionService.Turns(room) != null && (effect.Modifier == StatusEffect.Stun || effect.Dispel != null))
+            if (effect.Modifier == "damage")
+            {
+                var hp = Stats.HitPoints;
+                Damage(RollEffect(effect));
+                return (true, $"{effect.Name} · {hp - Stats.HitPoints} HP lost");
+            }
+            if (PlaySessionService.Turns(room) != null && (effect.Modifier is StatusEffect.Stun or "dot" || effect.Dispel != null))
             {
                 PlaySessionService.UpdateStun(room, figure.Id, effect);
+                if (effect.Modifier == "dot") return (true, $"{effect.Name} · {effect.Damage!.Turns} turns");
                 if (effect.Modifier == StatusEffect.Stun) return (true, $"Stunned for {effect.Amount} turn(s)");
             }
+            if (effect.Modifier == "dot") return (false, "Requires combat");
             if (effect.Dispel is { } dispel)
             {
                 var removed = active.Where(item => MatchesDispel(item.Definition, dispel)).ToArray();

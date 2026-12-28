@@ -11,25 +11,51 @@ public sealed partial class SeasonsPanel
 
     private void DrawMemberCraftingLimits(Member target)
     {
-        if (!ImGui.CollapsingHeader("Crafting limits")) return;
         var saved = target.CraftingLimits ?? new MemberCraftingLimits();
         if (craftingLimitsTarget != (community!.Id, target.Character.Id) || craftingLimitsDraft == savedCraftingLimits
             || craftingLimitsDraft == saved)
             LoadMemberCraftingLimits(target, saved);
 
         var stale = craftingLimitsEtag != target.Etag;
-        if (stale && ImGui.Button("Reload crafting limits")) LoadMemberCraftingLimits(target, saved);
+        if (stale && ImGui.Button("Reload crafting bonuses")) LoadMemberCraftingLimits(target, saved);
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || stale);
         var max = serviceLimits?.MaxWeeklyPotionPoints ?? 1000000;
-        craftingLimitsDraft = new(
-            DrawCraftingLimit("Alchemy", craftingLimitsDraft.Alchemy, max),
-            DrawCraftingLimit("Cooking", craftingLimitsDraft.Cooking, max),
-            DrawCraftingLimit("Adventuring", craftingLimitsDraft.Gathering, max),
-            DrawCraftingLimit("Blacksmithing", craftingLimitsDraft.Blacksmithing, max));
+        var basis = saved.Base ?? new ResourcePoints(0, 0, 0, 0, 0);
+        var upgrades = saved.Permanent ?? new ResourcePoints(0, 0, 0, 0, 0);
+        Wrapped("Weekly points · Base comes from classes, or the season's writing allowance. Set a moderator bonus to 0 to remove it.");
+        if (ImGui.BeginTable("WeeklyBonuses", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
+        {
+            ImGui.TableSetupColumn("Resource", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+            ImGui.TableSetupColumn("Base");
+            ImGui.TableSetupColumn("Permanent");
+            ImGui.TableSetupColumn("Moderator");
+            ImGui.TableSetupColumn("Total");
+            ImGui.TableHeadersRow();
+            craftingLimitsDraft = craftingLimitsDraft with
+            {
+                Alchemy = Row("Alchemy", basis.Alchemy, upgrades.Alchemy, craftingLimitsDraft.Alchemy),
+                Cooking = Row("Cooking", basis.Cooking, upgrades.Cooking, craftingLimitsDraft.Cooking),
+                Blacksmithing = Row("Blacksmithing", basis.Blacksmithing, upgrades.Blacksmithing, craftingLimitsDraft.Blacksmithing),
+                Gathering = Row("Adventuring", basis.Gathering, upgrades.Gathering, craftingLimitsDraft.Gathering),
+                Writing = Row("Writing", basis.Writing, 0, craftingLimitsDraft.Writing)
+            };
+            ImGui.EndTable();
+        }
+        int? Row(string label, int points, int permanent, int? bonus)
+        {
+            ImGui.TableNextColumn(); ImGui.TextUnformatted(label);
+            ImGui.TableNextColumn(); ImGui.TextUnformatted(points.ToString());
+            ImGui.TableNextColumn(); ImGui.TextUnformatted($"+{permanent}");
+            ImGui.TableNextColumn(); ImGui.SetNextItemWidth(-1);
+            var value = bonus.GetValueOrDefault();
+            if (ImGui.InputInt("##" + label, ref value, 0, 0)) bonus = Math.Clamp(value, 0, max);
+            ImGui.TableNextColumn(); ImGui.TextColored(InventoryGold, ((long)points + permanent + bonus.GetValueOrDefault()).ToString());
+            return bonus;
+        }
         ImGui.BeginDisabled(craftingLimitsDraft == saved);
-        if (ActionButton("Save crafting limits"))
+        if (ActionButton("Save crafting bonuses"))
             Mutate("PUT", $"api/v2/seasons/{community!.Id}/members/{target.Character.Id}/crafting-limits",
-                craftingLimitsDraft, craftingLimitsEtag, activity: $"Save crafting limits for {target.Character.DisplayName}");
+                craftingLimitsDraft with { Base = null, Permanent = null }, craftingLimitsEtag, activity: $"Save crafting bonuses for {target.Character.DisplayName}");
         ImGui.EndDisabled();
         ImGui.EndDisabled();
     }
@@ -39,21 +65,5 @@ public sealed partial class SeasonsPanel
         craftingLimitsTarget = (community!.Id, target.Character.Id);
         craftingLimitsEtag = target.Etag;
         craftingLimitsDraft = savedCraftingLimits = limits;
-    }
-
-    private static int? DrawCraftingLimit(string label, int? value, int maximum)
-    {
-        ImGui.PushID(label);
-        var custom = value.HasValue;
-        if (ImGui.Checkbox("Override " + label, ref custom)) value = custom ? 0 : null;
-        if (custom)
-        {
-            var points = value.GetValueOrDefault();
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
-            if (ImGui.InputInt("##points", ref points)) value = Math.Clamp(points, 0, maximum);
-        }
-        ImGui.PopID();
-        return value;
     }
 }

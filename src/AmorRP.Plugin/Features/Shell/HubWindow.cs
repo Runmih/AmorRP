@@ -20,14 +20,16 @@ internal sealed class HubWindow : Window
     private readonly Func<Configuration> configuration;
     private readonly Action<WorkspaceKind> draw;
     private readonly Action<float> drawCraftingPoints;
+    private readonly Action<float> drawWorldHeader;
     private readonly Func<bool> loaded, canCreateRecipes;
 
-    public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Func<bool> loaded, Func<bool> canCreateRecipes)
+    public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Action<float> drawWorldHeader, Func<bool> loaded, Func<bool> canCreateRecipes)
         : base("Amor RP - Main###AmorRPSeasonWorkspace", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.configuration = configuration;
         this.draw = draw;
         this.drawCraftingPoints = drawCraftingPoints;
+        this.drawWorldHeader = drawWorldHeader;
         this.loaded = loaded;
         this.canCreateRecipes = canCreateRecipes;
         Size = new(1040, 760);
@@ -104,6 +106,7 @@ internal sealed class HubWindow : Window
                 if (selected) ImGui.PopStyleColor();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(WorkspaceWindow.Title(page));
             }
+            if (horizontal && Page == WorkspaceKind.Season) drawWorldHeader(button);
             if (horizontal && Page == WorkspaceKind.Crafting)
             {
                 ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X * 2);

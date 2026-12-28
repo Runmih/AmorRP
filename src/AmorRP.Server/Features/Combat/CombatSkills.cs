@@ -22,33 +22,48 @@ public sealed partial class CombatService
     internal static HashSet<Guid> GrantedSkillIds(IEnumerable<SeasonClass> classes, MembershipRow member, IEnumerable<Guid> learned) =>
         classes.Where(entry => member.ClassIds.Contains(entry.Id)).SelectMany(entry => entry.SkillIds ?? []).Concat(learned).ToHashSet();
 
-    private static CombatSkill[] GrantedActions(CommunityRow season, MembershipRow member, CombatSheetRow sheet, SkillLibrary library)
+    private async Task<CombatSkill[]> GrantedActionsAsync(CommunityRow season, MembershipRow member, CombatSheetRow sheet, SkillLibrary library, CancellationToken ct)
     {
         var ids = GrantedSkillIds(SeasonClassService.Classes(season), member, sheet.LearnedSkills);
+        ids.UnionWith(await Equipment.SkillsAsync(db, sheet, ct));
         return library.Skills.Where(skill => !skill.AlwaysActive && ids.Contains(skill.Id)).ToArray();
     }
 
     private async Task<IResult> ReadSkillLibraryAsync(HttpContext h, Guid id, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (season, _) = await seasons.RequireAsync(id, actor, ct);
-        SeasonAccess.Owner(season, actor);
+        var (season, editor) = await seasons.RequireAsync(id, actor, ct);
+        ApiFault.Require(new[] { "classes.edit", "skills.edit", "spells.edit", "tomes.edit", "enemies.edit", CraftingTypes.BlacksmithRecipePermission }
+            .Any(key => SeasonAccess.HasAction(season, editor, key)), 403, "capability_required", "Library access required.");
         return Results.Json(Library(season));
     }
 
     private Task<IResult> SaveSkillLibraryAsync(HttpContext h, Guid id, SkillLibrary body, CancellationToken ct) =>
         CommandAsync(h, id, body, "combat.skills.configure", async (season, member, operation) =>
         {
-            SeasonAccess.Owner(season, member.CharacterId);
+            var skills = SeasonAccess.HasAction(season, member, "skills.edit");
+            var spells = SeasonAccess.HasAction(season, member, "spells.edit");
+            ApiFault.Require(skills || spells, 403, "capability_required", "Ability editor permission required.");
             ApiFault.Require(body.Version == season.SkillLibraryVersion, 409, "skill_library_changed", "Reload the skill library.");
             var ids = new HashSet<Guid>();
             ApiFault.Require(body.Skills is { Length: <= SkillLibraryRules.MaximumSkills } && body.Skills.All(skill =>
                 ValidSkill(skill) && ids.Add(skill.Id)), 422, "invalid_skill", "Choose valid names, targets, rolls, and dice for each ability.");
+            // Whole-library saves must preserve every entry outside this editor's scope.
+            bool Protected(CombatSkill skill) => skill.Kind == "spell" ? !spells : !skills;
+            ApiFault.Require(JsonSerializer.Serialize(Library(season).Skills.Where(Protected))
+                == JsonSerializer.Serialize(body.Skills!.Where(Protected)), 403, "capability_required",
+                "You cannot change abilities in the other category.");
             ApiFault.Require(SeasonClassService.Classes(season).SelectMany(c => c.SkillIds ?? []).All(ids.Contains),
                 409, "skill_in_use", "Remove the ability from its classes before deleting it.");
             var removed = Library(season).Skills.Select(skill => skill.Id).Where(skill => !ids.Contains(skill)).ToArray();
             if (removed.Length > 0)
             {
+                var designs = await db.DefinitionRevisions.Where(rev => rev.CommunityId == id && rev.GearJson != null &&
+                    (db.Definitions.Any(def => def.CommunityId == id && def.Id == rev.DefinitionId && !def.Retired && def.Revision == rev.Revision)
+                    || db.Holdings.Any(h => h.CommunityId == id && h.DefinitionId == rev.DefinitionId && h.DefinitionRevision == rev.Revision && h.Quantity > 0)))
+                    .Select(rev => rev.GearJson).ToArrayAsync(ct);
+                ApiFault.Require(!designs.Any(json => Gear(json)?.GrantedSkills?.Any(removed.Contains) == true),
+                    409, "skill_in_use", "Remove the ability from equipment first.");
                 ApiFault.Require(!await db.CombatSheets.AnyAsync(sheet => sheet.CommunityId == id && sheet.LearnedSkills.Any(skill => removed.Contains(skill)), ct),
                     409, "skill_in_use", "A character has already learned this ability from a tome.");
                 ApiFault.Require(!await db.DefinitionRevisions.AnyAsync(revision => revision.CommunityId == id
@@ -61,15 +76,20 @@ public sealed partial class CombatService
                             && product.DefinitionRevision == revision.Revision && product.Listed && !product.Deleted)), ct),
                     409, "skill_in_use", "This ability is still taught by a tome recipe, shop listing, or owned tome.");
             }
+            var damaging = new HashSet<StatusEffectReference>();
             foreach (var entry in body.Skills!.SelectMany(skill => skill.Effects.Where(effect => effect.Status != null)
                          .Select(effect => (Reference: effect.Status!, skill.AlwaysActive))).Distinct())
             {
                 var saved = await effects.FindAsync(id, entry.Reference, ct);
+                if (saved?.Damage != null) damaging.Add(entry.Reference);
                 ApiFault.Require(saved?.Modifier != "upgrade", 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
                 ApiFault.Require(!entry.AlwaysActive || saved?.Proximity != null, 422, "invalid_passive_effect",
                     "Always-active spells require saved proximity effects.");
             }
-            season.SkillCatalog = JsonSerializer.Serialize(body.Skills);
+            season.SkillCatalog = JsonSerializer.Serialize(body.Skills!.Select(skill => skill with
+            {
+                DamageStatus = skill.Effects.Any(e => e.Status != null && damaging.Contains(e.Status))
+            }));
             season.SkillLibraryVersion++;
             operation.Summary = "Updated the skill and spell library.";
             return Library(season);
@@ -83,6 +103,7 @@ public sealed partial class CombatService
         && skill.Kind is "skill" or "spell"
         && SkillIconIds.All.Contains(skill.Icon)
         && skill.Target is "self" or "selected"
+        && (!skill.TriggerWeaponEffects || skill.Target == "selected" && !skill.AlwaysActive)
         && skill.Resolution is "automatic" or "attack" or "save"
         && CombatRules.Abilities.Contains(skill.RollAbility)
         && skill.SaveDc is >= 1 and <= 30
@@ -112,9 +133,10 @@ public sealed partial class CombatService
             var library = Library(season);
             ApiFault.Require(body.LibraryVersion == library.Version, 409, "skill_library_changed", "Review the updated ability first.");
             var actor = await SheetAsync(id, member.CharacterId, true, ct);
-            var skill = GrantedActions(season, member, actor, library).FirstOrDefault(item => item.Id == body.SkillId);
+            var skill = (await GrantedActionsAsync(season, member, actor, library, ct)).FirstOrDefault(item => item.Id == body.SkillId);
             ApiFault.Require(skill != null, 403, "skill_not_granted", "Learn this ability from a tome or select a class that grants it.");
             ApiFault.Require(actor.AbilityPoints >= skill!.ApCost, 409, "insufficient_ap", $"This ability costs {skill.ApCost} AP.");
+            var hitGear = skill.TriggerWeaponEffects ? (await GearAsync(actor, actor.WeaponId, "weapon", ct))?.Gear : null;
             CombatAttackProfile? weaponAttack = null;
             if (skill.Effects.Any(e => e.Kind == "weapon"))
             {
@@ -242,7 +264,9 @@ public sealed partial class CombatService
                                 outcomes.Add($"Restored {enemy.Stats.HitPoints - previousHp} HP");
                                 continue;
                             }
+                            var prior = TargetHp();
                             var outcome = enemy != null ? enemy.Apply(status) : await effects.ApplyAsync(id, targetMember!.CharacterId, status, ct);
+                            if (status.Modifier == "damage") damage += prior - TargetHp();
                             if (!outcome.Applied) failures.Add($"A different revision of {status.Name} is already active.");
                             else if (outcome.Message != null) outcomes.Add(outcome.Message);
                             else
@@ -294,6 +318,12 @@ public sealed partial class CombatService
                         }
                     }
                 }
+                if (applied && TargetHp() > 0 && hitGear != null)
+                {
+                    var prior = TargetHp();
+                    outcomes.AddRange(await ApplyWeaponEffects(id, hitGear, enemy, target, ct));
+                    damage += Math.Max(0, prior - TargetHp());
+                }
                 if (damage > 0) outcomes.Insert(0, $"{damage} damage");
                 if (healing > 0) outcomes.Insert(damage > 0 ? 1 : 0, $"{healing} healing");
                 if (armorAbsorbed > 0) outcomes.Add($"Armor absorbed {armorAbsorbed}");
@@ -326,6 +356,30 @@ public sealed partial class CombatService
                     failures.Count == 0 ? null : string.Join(" ", failures), hasMoodle, summary, detail);
             }
         }, ct);
+
+    internal static int RollEffect(StatusEffect effect) => effect.Amount + RollDice(effect.Damage!.Count, effect.Damage.Sides);
+
+    internal async Task<int> EffectDamageAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    {
+        var community = (await db.Seasons.FindAsync([season], ct))!;
+        var member = await seasons.TargetAsync(season, character, true, ct);
+        return await HuntInjuryAsync(community, member, RollEffect(effect), ct);
+    }
+
+    private async Task<List<string>> ApplyWeaponEffects(Guid season, CombatGear gear, SessionEnemy? enemy, CombatSheetRow? target, CancellationToken ct)
+    {
+        var messages = new List<string>();
+        foreach (var link in gear.HitEffects ?? [])
+        {
+            if ((enemy?.Stats.HitPoints ?? target!.HitPoints) <= 0) break;
+            if (await effects.FindAsync(season, link, ct) is not { } effect) continue;
+            if (enemy != null && (effect.Proximity != null || effect.Modifier is "stat" or "upgrade" or "recover" or StatusEffect.Resurrection or StatusEffect.KillTrigger)) continue;
+            if (effect.Modifier == "dot" && target != null && await PlaySessionService.BattleFor(db, season, target.CharacterId, ct) == null) continue;
+            var result = enemy != null ? enemy.Apply(effect) : await effects.ApplyAsync(season, target!.CharacterId, effect, ct);
+            if (result.Applied) messages.Add(result.Message ?? effect.Name);
+        }
+        return messages;
+    }
 
     private async Task<(bool StayedStanding, ArmorDamage? Armor)> ApplyDamageAsync(CommunityRow season, MembershipRow member,
         CombatSheetRow sheet, int damage, CancellationToken ct)

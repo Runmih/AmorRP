@@ -9,6 +9,20 @@ namespace AmorRP.Server.Features.Inventory;
 
 public sealed partial class InventoryService
 {
+    public async Task<IResult> RewardCountsAsync(HttpContext h, Guid seasonId, Guid characterId, CancellationToken ct)
+    {
+        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
+        var (season, member) = await communities.RequireAsync(seasonId, actor, ct);
+        SeasonAccess.Action(season, member, ItemReward.Permission);
+        await communities.TargetAsync(seasonId, characterId, true, ct);
+        var counts = await db.Holdings.Where(x => x.CommunityId == seasonId && x.CharacterId == characterId
+                && x.DefinitionId != null && x.Quantity > 0)
+            .GroupBy(x => x.DefinitionId!.Value)
+            .Select(group => new { Id = group.Key, Total = group.Sum(x => (long)x.Quantity) })
+            .ToDictionaryAsync(x => x.Id, x => x.Total, ct);
+        return Results.Json(counts);
+    }
+
     public async Task<IResult> RewardAsync(HttpContext h, Guid seasonId, ItemReward body, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;

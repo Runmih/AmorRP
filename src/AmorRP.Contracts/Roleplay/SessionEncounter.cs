@@ -2,7 +2,7 @@ using AmorRP.Contracts.Combat;
 
 namespace AmorRP.Contracts.Roleplay;
 
-public sealed record SessionUnit(Guid Pawn, Guid? Player, int Initiative, int Movement, int Stun = 0, Guid? StunSource = null);
+public sealed record SessionUnit(Guid Pawn, Guid? Player, int Initiative, int Movement, int Stun = 0, Guid? StunSource = null, Inventory.StatusEffect[]? TurnDamage = null);
 
 public sealed record SessionEncounter(Guid TurnId, SessionUnit[] Order, int Index = 0, int Round = 1,
     int Moved = 0, bool Acted = false, string Skipped = "")
@@ -10,7 +10,7 @@ public sealed record SessionEncounter(Guid TurnId, SessionUnit[] Order, int Inde
     [System.Text.Json.Serialization.JsonIgnore]
     public SessionUnit Current => Order[Index];
 
-    public SessionEncounter Advance(ISet<Guid> standing, PlaySessionFigurine[] figures)
+    public SessionEncounter Advance(ISet<Guid> standing, PlaySessionFigurine[] figures, Action<Guid>? start = null)
     {
         var units = Order.ToArray();
         var skipped = new List<string>();
@@ -24,6 +24,7 @@ public sealed record SessionEncounter(Guid TurnId, SessionUnit[] Order, int Inde
             if (index == 0) round++;
             var unit = units[index];
             if (!standing.Contains(unit.Pawn)) continue;
+            start?.Invoke(unit.Pawn);
             if (unit.Stun <= 0) return new(Guid.NewGuid(), units, index, round, Skipped: string.Join(", ", skipped.Distinct()));
             skipped.Add(figures.First(f => f.Id == unit.Pawn).Label);
             units[index] = unit with { Stun = unit.Stun - 1 };
@@ -38,7 +39,7 @@ public static class SessionGrid
 
     public static PlaySessionFigurine[] Targets(PlaySessionFigurine[] pawns, int columns, int center, CombatSkill skill, int rotation = 0)
     {
-        var damage = skill.Effects.Any(effect => effect.Kind is "damage" or "weapon");
+        var damage = skill.DamageStatus || skill.TriggerWeaponEffects || skill.Effects.Any(effect => effect.Kind is "damage" or "weapon");
         return pawns.Where(p => (damage ? p.Enemy is { HitPoints: > 0 } : p.OwnerId.HasValue)
             && (skill.Pattern is { } pattern ? AttackPattern.Covers(pattern, center, p.Index, columns, rotation) : Distance(center, p.Index, columns) <= skill.Radius)).OrderBy(p => p.Index).ToArray();
     }
