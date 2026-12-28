@@ -21,6 +21,7 @@ public sealed partial class SeasonsPanel
     {
         foreach (var list in editorFolders.Values) list.Refresh.Dispose();
         editorFolders.Clear();
+        ResetCreator();
         renameEditorEntry = null;
     }
 
@@ -54,7 +55,7 @@ public sealed partial class SeasonsPanel
                 var footerWidth = ImGui.CalcTextSize(fullLabel).X + ImGui.CalcTextSize(state.Root).X
                     + ImGui.GetStyle().FramePadding.X * 4 + ImGui.GetStyle().ItemSpacing.X;
                 var label = ImGui.GetContentRegionAvail().X >= footerWidth ? fullLabel : "+ Folder";
-                ImGui.BeginDisabled(!CanEditFolders(state) || data.Folders.Length >= EditorFolders.MaximumFolders);
+                ImGui.BeginDisabled(!CanEditFolders(state) || data.Folders.Length >= (state.Key == "creator" ? EditorFolders.CreatorLimit : EditorFolders.MaximumFolders));
                 if (ImGui.SmallButton(label + "###NewEditorFolder")) BeginFolderNameEdit(state, data, null, null);
                 ImGui.EndDisabled();
                 ImGui.SameLine();
@@ -148,7 +149,7 @@ public sealed partial class SeasonsPanel
             ImGui.BeginDisabled(!CanEditFolders(state));
             if (state.Key == "terrain" && ImGui.MenuItem("New terrain", "", false, CanAddTerrain))
                 AddTerrain(folder.Id);
-            if (ImGui.MenuItem("New subfolder", "", false, data.Folders.Length < EditorFolders.MaximumFolders))
+            if (ImGui.MenuItem("New subfolder", "", false, data.Folders.Length < (state.Key == "creator" ? EditorFolders.CreatorLimit : EditorFolders.MaximumFolders)))
                 BeginFolderNameEdit(state, data, null, folder.Id);
             if (ImGui.MenuItem("Rename")) BeginFolderNameEdit(state, data, folder, folder.ParentId);
             if (ImGui.MenuItem("Move to…")) BeginFolderMove(state, data, folder.Id, true);

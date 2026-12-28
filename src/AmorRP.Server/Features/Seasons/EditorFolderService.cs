@@ -35,7 +35,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         season.OwnerCharacterId == member.CharacterId ||
         SeasonCapabilities.MayOrganize(list, key => SeasonAccess.HasAction(season, member, key));
 
-    private static bool ValidList(string list) => RecipePermission(list) != null || list is "effects" or "classes" or "terrain" or "enemies" or "abilities" or "tomes" or "other";
+    private static bool ValidList(string list) => RecipePermission(list) != null || list is "creator" or "effects" or "classes" or "terrain" or "enemies" or "abilities" or "tomes" or "other";
 
     private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
         ? new(StringComparer.Ordinal)
@@ -52,13 +52,20 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
     }
 
     private static EditorFolders ReadList(Dictionary<string, EditorFolders> lists, string list) =>
-        lists.TryGetValue(list, out var folders) ? folders : new(0, [], []);
+        lists.TryGetValue(list, out var folders) ? folders : list == "creator" ? EditorFolders.Combine(lists) : new(0, [], []);
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid seasonId, string list, CancellationToken ct)
     {
         ApiFault.Require(ValidList(list), 404, "unknown_editor_list", "Choose an editor list.");
         var actor = (await sessions.GetAsync(h, ct)).CharacterId;
         var (season, member) = await seasons.RequireAsync(seasonId, actor, ct);
+        if (list == "creator")
+        {
+            ApiFault.Require(season.OwnerCharacterId == actor || SeasonCapabilities.Editors.Concat(
+                ["other.edit", "tomes.edit", "items.potion.define", "items.cooking.define", CraftingTypes.BlacksmithRecipePermission])
+                .Any(key => SeasonAccess.HasAction(season, member, key)), 403, "capability_required", "Missing creator access.");
+            return Results.Json(ReadList(Lists(season), list));
+        }
         if (RecipePermission(list) is { } capability)
             ApiFault.Require(SeasonAccess.HasAction(season, member, capability)
                 || SeasonAccess.HasAction(season, member, CraftingTypes.CraftPermission(RecipeTypes(list)[0])),
@@ -109,7 +116,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
             var name = body.Name!.Trim();
             if (body.Action == "create")
             {
-                ApiFault.Require(folder == null && body.FolderId is { } id && id != Guid.Empty && current.Folders.Length < EditorFolders.MaximumFolders,
+                ApiFault.Require(folder == null && body.FolderId is { } id && id != Guid.Empty && current.Folders.Length < (list == "creator" ? EditorFolders.CreatorLimit : EditorFolders.MaximumFolders),
                     422, "invalid_editor_folder", "A new folder needs an unused ID and space in the list.");
                 RequireParent(current, body.FolderId!.Value, body.ParentId);
                 RequireUniqueName(current, body.FolderId.Value, body.ParentId, name);
@@ -189,6 +196,28 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
 
     private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
     {
+        if (list == "creator")
+        {
+            foreach (var source in new[] { "classes", "terrain", "enemies", "abilities", "effects", "alchemy", "blacksmithing", "cooking", "tomes", "other" })
+            {
+                IEnumerable<Guid> ids;
+                if (source == "classes") ids = SeasonClassService.Classes(season).Select(x => x.Id);
+                else if (source == "terrain") ids = Enumerable.Range(1, PlaySessionService.Terrain(season).Tiles.Length - 1)
+                    .Select(AmorRP.Contracts.Roleplay.TerrainTile.FolderKey);
+                else if (source == "enemies") ids = CombatService.Enemies(season).Entries.Select(x => x.Id);
+                else if (source == "abilities") ids = CombatService.Library(season).Skills.Select(x => x.Id);
+                else if (source == "effects") ids = await db.StatusEffectRevisions.Where(x => x.CommunityId == season.Id)
+                    .Select(x => x.Id).Distinct().ToArrayAsync(ct);
+                else
+                {
+                    var allowedTypes = RecipeTypes(source);
+                    ids = await db.Definitions.Where(x => x.CommunityId == season.Id && allowedTypes.Contains(x.TypeId))
+                        .Select(x => x.Id).ToArrayAsync(ct);
+                }
+                if (ids.Any(key => EditorFolders.CreatorKey(source, key) == id)) return true;
+            }
+            return false;
+        }
         if (list == "classes") return SeasonClassService.Classes(season).Any(row => row.Id == id);
         if (list == "terrain") return Enumerable.Range(1, PlaySessionService.Terrain(season).Tiles.Length - 1)
             .Any(i => AmorRP.Contracts.Roleplay.TerrainTile.FolderKey(i) == id);

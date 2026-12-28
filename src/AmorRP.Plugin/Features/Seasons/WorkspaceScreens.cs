@@ -14,8 +14,15 @@ public sealed partial class SeasonsPanel
     public bool GroupsSelected => (requestedCommunityPage ?? activeCommunityPage) == CommunityBrowserPage.Groups;
     public void SelectGroupsPage() => requestedCommunityPage = CommunityBrowserPage.Groups;
     public bool CanOpenRecipeCreation => session != null && (CanDefinePotions || CanDefineCooking || CanDefineBlacksmith || CanEdit("other.edit") || CanEdit("tomes.edit"));
-    public bool CanOpenCommunityManagement => CanCreateSeasons || CanSelectSeason || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
+    public bool CanOpenCommunityManagement => CanOpenCreator || CanCreateSeasons || CanSelectSeason || WorkspaceAccess.CommunityManagement(community, session?.Character.Id);
     private bool CanManageCommunityMembers => Owner || CanNominatePermit || CanEdit("combat.health") || CanEdit("crafting.bonuses") || CanCoins || CanGiveItemRewards || community?.MyCapabilities.Contains("inventory.remove") == true;
+
+    public void OpenContentCreator()
+    {
+        if (!CanOpenCreator) return;
+        managementPage = "Content Creator";
+        OpenWorkspace(WorkspaceKind.CommunityManagement);
+    }
 
     public void OpenWorkspace(WorkspaceKind kind) => OpenWorkspaceWindow?.Invoke(kind);
 
@@ -47,7 +54,7 @@ public sealed partial class SeasonsPanel
         {
             case WorkspaceKind.Shop: DrawShop(); break;
             case WorkspaceKind.Crafting: DrawCraftingTabs(); break;
-            case WorkspaceKind.RecipeCreation: DrawRecipeCreationTabs(); break;
+            case WorkspaceKind.RecipeCreation: DrawContentCreator(); break;
             case WorkspaceKind.CommunityManagement:
                 if (CanOpenCommunityManagement) DrawCommunityManagementWorkspace();
                 else Wrapped("Season management requires an owner or a relevant delegated permission.");
@@ -118,12 +125,7 @@ public sealed partial class SeasonsPanel
         Add("Rules", DeathManagementPage, Owner, DrawDeathSettings);
         Add("Rules", "Global Moodles", Owner, DrawOwnershipEffect);
         Add("Rules", "Adventuring", Owner, DrawHuntingManagement);
-        Add("Libraries", "Classes", CanEdit("classes.edit"), DrawClassPolicy);
-        Add("Libraries", "Skills & spells", CanEdit("skills.edit") || CanEdit("spells.edit"), DrawSkillLibrary);
-        Add("Libraries", "Status effects", CanEdit("effects.edit"), DrawStatusEffects);
-        Add("Libraries", "Recipes & items", CanOpenRecipeCreation && community != null, DrawRecipeCreationTabs);
-        Add("Session", "Enemies", CanEdit("enemies.edit"), DrawEnemyLibrary);
-        Add("Session", "Terrain", CanEdit("terrain.edit"), DrawTerrainLibrary);
+        Add("Libraries", "Content Creator", CanOpenCreator, DrawContentCreator);
         Add("Economy", Owner ? "Currency & shop" : "Currency", CanEdit("currency.settings"), DrawManagementCurrency);
         Add("Economy", "Writing & billing", Owner, DrawManagementWriting);
         Add("Economy", "Discord rewards", Owner, () => { LoadHomeDrafts(); DrawDiscordPolicy(); });

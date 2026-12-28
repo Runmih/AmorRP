@@ -7,7 +7,7 @@ multi-character interaction still require [in-game acceptance](../delivery/accep
 | Window | Entry and purpose |
 | --- | --- |
 | Settings | `/amorrp` or `/amorrp settings`. Interface has collapsible sections alongside the Account and About tabs. |
-| Home | Icon tabs for Home, Shop, Crafting, Recipe Creation, and the Writing Log. Home includes Character, Members, Groups, Noticeboard, Events, and Badges. Recipe Creation appears beside Crafting when allowed. The `/amorrp season`, `/amorrp crafting`, and `/amorrp writing` commands select their respective tabs. |
+| Home | Icon tabs for Home, Shop, Crafting, Content Creator, and the Writing Log. Home includes Character, Members, Groups, Noticeboard, Events, and Badges. The Content Creator shortcut opens Management for permitted editors. The `/amorrp season`, `/amorrp crafting`, and `/amorrp writing` commands select their respective tabs. |
 | Groups | Home → Groups, the launcher flag, or `/amorrp groups`. Search and favorite groups from the directory. Open a profile for its activity and any controls you have permission to use. Group owners select members in the Members tab to manage staff permissions. |
 | Season management | `/amorrp manage` opens Season for the profile, announcements, and season list. Badge limits are under Gameplay. Server administrators can run the onboarding preview under Testing. |
 | Trade | The launcher or `/amorrp trade` opens the request popup. A member action or ♥ Amor RP → Trade sends the request directly. The exchange opens after acceptance. |
@@ -51,13 +51,21 @@ your character. **Smaller** and **Bigger** move by the chosen number of presets
 and display the selected height in cm. Reset or leave Testing to restore the
 previous settings.
 
-Status effects, classes, skills and spells, Recipe Creation, and Crafting
-show shared folders and entries in one expandable tree. Click a folder to
-expand or collapse it. Season owners can use **+ New folder** to create a
-top-level folder or right-click a folder to create a subfolder, rename, move,
-or remove it. Drag folders and entries onto another folder or the root.
-Removing a folder moves its contents up one level. Crafting shows the shared
-recipe placements for recipes the player can craft.
+**Management → Content Creator** combines classes, skills, spells, effects, enemies,
+terrain, recipes, tomes and reward items in a searchable tree. Use **+ Create**
+to start a draft, then save it before filing or linking it. Each editor keeps
+its own permissions. Player badges stay in Community.
+
+The season owner can create folders, right-click for subfolders and drag saved
+entries or folders onto a folder or the Library root. Removing a folder moves
+its contents up one level. The combined library starts with copies of existing
+folders, grouped by source. Its first folder edit saves that independent layout.
+Use the menu above the tree to organize player class, crafting and session enemy
+menus separately.
+
+Open an assignment slot in the editor to link compatible entries by click or
+drag. Cancel returns to browsing without linking. A link leaves the original
+entry in place. **Used by** shows references found among loaded creations.
 
 In **Status Effects**, **Ability score** changes the selected score and the
 modifier derived from it. **Ability checks** adds a bonus to the check roll.
@@ -204,7 +212,7 @@ its pool. **On kill** binds one or more saved effects to a timed buff. They appl
 to the bearer when they bring a standing target to zero HP with an attack or
 ability. The same action can trigger the buff only once.
 
-Season Management → Status Effects can make check, attack, armor class, and
+Management → Content Creator → Effect can make check, attack, armor class, and
 Hunting Risk modifiers depend on proximity. A Pack rule grants a stack for each
 nearby eligible ally up to its cap. An Aura rule affects participants near any
 eligible source. Eligibility is based on a configured class or group. For
@@ -234,7 +242,7 @@ effects, or both. Hunting Risk modifiers adjust each stage's injury chance in
 percentage points. Recovery effects replenish crafting resources, and overflow
 on weekly resources lasts until the shared reset.
 
-Recipe Creation → Other defines private **Other** and **Supply** items for GM
+Content Creator → Other defines private **Other** and **Supply** items for GM
 rewards and hunting pools. Every item has a saved status effect. Consumables
 spend one copy on use. Passive items apply one modifier per design while the
 character carries a copy, using the newest carried passive revision.

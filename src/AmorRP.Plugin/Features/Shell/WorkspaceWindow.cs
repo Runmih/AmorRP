@@ -22,7 +22,7 @@ public sealed class WorkspaceWindow : Window
         WorkspaceKind.Shop => "Shop",
         WorkspaceKind.Session => "Session",
         WorkspaceKind.Crafting => "Crafting",
-        WorkspaceKind.RecipeCreation => "Recipe Creation",
+        WorkspaceKind.RecipeCreation => "Content Creator",
         WorkspaceKind.Groups => "Groups",
         WorkspaceKind.CommunityManagement => "Season management",
         WorkspaceKind.Writing => "Writing Log",

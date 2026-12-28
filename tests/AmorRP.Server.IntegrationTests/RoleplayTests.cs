@@ -36,6 +36,11 @@ public sealed partial class FoundationTests
         var folder = Guid.NewGuid();
         var created = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(0, "create", folder, "Medicines"));
         var filed = await Command<EditorFolders>(host, HttpMethod.Put, path, new EditorFolderEdit(created.Version, "move", folder, ItemId: recipe.Id));
+        var shared = $"/api/v2/seasons/{season.Id}/editor-folders/creator";
+        var content = (await creator.GetFromJsonAsync<EditorFolders>(shared, ct))!;
+        Assert.Contains(EditorFolders.CreatorKey("alchemy", recipe.Id), content.Placements.Keys);
+        using (var edit = Request(HttpMethod.Put, shared, new EditorFolderEdit(content.Version, "create", Guid.NewGuid(), "Unauthorized")))
+        using (var result = await creator.SendAsync(edit, ct)) Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
         var visible = (await creator.GetFromJsonAsync<EditorFolders>(path, ct))!;
         Assert.Equal("Medicines", Assert.Single(visible.Folders).Name);
         Assert.Equal(folder, visible.Placements[recipe.Id]);

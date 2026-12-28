@@ -73,39 +73,10 @@ public sealed partial class SeasonsPanel
     }
 
     private static bool DrawCraftingInColumns => ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 38;
-    private static bool DrawRecipeEditorInColumns => ImGui.GetContentRegionAvail().X >= ImGui.GetFontSize() * 59;
 
     private static void BeginCraftingBody(string id, bool columns = false)
     {
         var flags = columns ? ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse : ImGuiWindowFlags.None;
         ImGui.BeginChild(id, System.Numerics.Vector2.Zero, false, flags);
-    }
-
-    private void DrawRecipeEditorTab(string label, bool allowed, CraftingDiscipline discipline)
-    {
-        if (!allowed || !ImGui.BeginTabItem(label)) return;
-        SetRecipeMode(discipline);
-        BeginCraftingBody("RecipeEditorBody" + discipline, DrawRecipeEditorInColumns);
-        DrawCatalogEditor();
-        ImGui.EndChild();
-        ImGui.EndTabItem();
-    }
-
-    private void DrawRecipeCreationTabs()
-    {
-        if (!CanOpenRecipeCreation) return;
-        DrawRefreshState(inventoryRefresh, "Recipe Creation");
-        if (!inventoryRefresh.HasLoaded && definitions.Length == 0) return;
-        if (!ImGui.BeginTabBar("RecipeCreationSubtabs")) return;
-        DrawRecipeEditorTab("Alchemy recipes", CanDefinePotions, CraftingDiscipline.Alchemy);
-        DrawRecipeEditorTab("Cooking recipes", CanDefineCooking, CraftingDiscipline.Cooking);
-        DrawRecipeEditorTab("Blacksmithing recipes", CanDefineBlacksmith, CraftingDiscipline.Blacksmithing);
-        DrawRecipeEditorTab("Tomes", CanDefine(CraftingDiscipline.Tomes), CraftingDiscipline.Tomes);
-        if (CanEdit("other.edit") && ImGui.BeginTabItem("Other"))
-        {
-            DrawRewardItemEditor();
-            ImGui.EndTabItem();
-        }
-        ImGui.EndTabBar();
     }
 }

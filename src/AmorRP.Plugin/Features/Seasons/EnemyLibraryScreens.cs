@@ -51,35 +51,10 @@ public sealed partial class SeasonsPanel
         DrawRefreshState(enemyRefresh, "Enemy library");
         if (enemyLibrary is not { } library) return;
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        if (ImGui.Button("+ New enemy"))
         {
-            enemyDraftVersion = library.Version;
-            enemyDraft = new(Guid.NewGuid(), true, new("New enemy"), new(1, 20, 0), new(1, 6, 0));
-        }
-        if (BeginModeratorEditor("EnemyEditor"))
-        {
-            var folders = BeginEditorFolderTree("enemies", "Enemies");
-            if (ImGui.BeginTable("EnemyList", 2, ListRows))
-            {
-                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-                ListActionsColumn();
-                DrawEditorFolderRows(folders, library.Entries.OrderBy(e => e.Stats.Name), e => e.Id, (e, branch) =>
-                {
-                    ImGui.PushID(e.Id.ToString());
-                    if (SelectEditorTreeEntry(folders, branch, e.Id, e.Stats.Name + "###Enemy", enemyDraft?.Id == e.Id, canRename: false))
-                    {
-                        enemyDraft = e;
-                        enemyDraftVersion = library.Version;
-                    }
-                    ImGui.TableNextColumn();
-                    if (RowAction(FontAwesomeIcon.PowerOff, e.Enabled ? "Disable" : "Enable", active: e.Enabled))
-                        SaveEnemy(e with { Enabled = !e.Enabled });
-                    ImGui.PopID();
-                });
-                ImGui.EndTable();
-            }
-            EndEditorFolderTree(folders);
-            NextModeratorEditorColumn();
+            if (library.Entries.FirstOrDefault(x => x.Id == enemyDraft?.Id) is { } entry &&
+                ImGui.Button(entry.Enabled ? "Disable enemy" : "Enable enemy"))
+                SaveEnemy(entry with { Enabled = !entry.Enabled });
             if (enemyDraft is { } draft)
             {
                 BeginContentCard("EnemyDesign", "Enemy pawn");
@@ -107,12 +82,8 @@ public sealed partial class SeasonsPanel
                         !e.WeaponTypes!.Contains(types[type])) == true ? " · Requires another weapon" : ""));
                     ImGui.PopID();
                 }
-                if (ImGui.BeginCombo("##EnemyAbilities", "+ Add skill or spell"))
-                {
-                    foreach (var skill in options.Where(s => !s.AlwaysActive && !ids.Contains(s.Id)).OrderBy(s => s.Name))
-                        if (ImGui.Selectable($"{skill.Name} · {skill.Kind}##{skill.Id}")) ids = [.. ids, skill.Id];
-                    ImGui.EndCombo();
-                }
+                if (CreatorSlot("+ Add skill or spell", "abilities", options.Where(s => !s.AlwaysActive && !ids.Contains(s.Id)).Select(s => s.Id)) is { } added)
+                    ids = [.. ids, added];
                 Wrapped("One action per turn. Enemies use their own dice and spend no AP.");
                 enemyDraft = draft with { Stats = new(name.TrimStart(), hp, hp, movement, ac), Hit = hit, Damage = damage, SkillIds = ids, WeaponType = types[type] };
                 if (enemyDraftVersion != library.Version) Wrapped("Library changed. Select the enemy again.");
@@ -122,7 +93,6 @@ public sealed partial class SeasonsPanel
                 ImGui.EndDisabled();
                 EndContentCard();
             }
-            EndModeratorEditor();
         }
         ImGui.EndDisabled();
     }

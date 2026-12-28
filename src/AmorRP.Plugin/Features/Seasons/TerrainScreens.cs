@@ -45,7 +45,7 @@ public sealed partial class SeasonsPanel
         ImGui.PopFont();
     }
 
-    private void DrawTerrainLibrary()
+    private void ReadCreatorTerrain()
     {
         if (origin is not { } uri || session is not { } actor) return;
         var path = CombatPath + "/terrain";
@@ -55,37 +55,14 @@ public sealed partial class SeasonsPanel
             terrainDraft = result;
             savedTileCount = result.Tiles.Length;
         }
-        if (terrainDraft is not { } draft)
+        if (terrainDraft == null)
         {
             terrainRefresh.Start(now, dataGeneration, requests.Token, ct => client.GetAsync<TerrainLibrary>(uri, path, actor.AccessToken, ct));
             DrawRefreshState(terrainRefresh, "Terrain");
             return;
         }
-        ReadStatusEffects();
-        ImGui.BeginDisabled(!CanAddTerrain);
-        if (ImGui.Button("+ Terrain")) AddTerrain(null);
-        ImGui.EndDisabled();
-        if (draft != terrainDraft || !BeginModeratorEditor("TerrainEditor")) return;
-        ImGui.InputTextWithHint("##SearchTerrain", "Search terrain…", ref terrainSearch, 128);
-        var folders = BeginEditorFolderTree("terrain", "Terrain");
-        if (ImGui.BeginTable("TerrainList", 1, ListRows))
-        {
-            DrawEditorFolderRows(folders, Enumerable.Range(1, draft.Tiles.Length - 1)
-                .Where(i => draft.Tiles[i].Name.Contains(terrainSearch, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(i => draft.Tiles[i].Name), TerrainTile.FolderKey, (i, branch) =>
-            {
-                if (SelectEditorTreeEntry(folders, branch, TerrainTile.FolderKey(i), draft.Tiles[i].Name + "###Tile" + i,
-                    terrainIndex == i, saved: i < savedTileCount)) terrainIndex = i;
-            }, terrainSearch.Length > 0);
-            ImGui.EndTable();
-        }
-        EndEditorFolderTree(folders);
-        NextModeratorEditorColumn();
-        if (terrainDraft == draft) DrawTileEditor(draft, path);
-        EndModeratorEditor();
     }
 
-    private string terrainSearch = "";
     private int savedTileCount;
     private bool CanAddTerrain => terrainDraft is { } d && d.Tiles.Length == savedTileCount && savedTileCount < 32;
 
@@ -93,7 +70,6 @@ public sealed partial class SeasonsPanel
     {
         if (!CanAddTerrain || terrainDraft is not { } draft) return;
         terrainIndex = draft.Tiles.Length;
-        terrainSearch = "";
         terrainDraft = draft with { Tiles = [.. draft.Tiles, new("New terrain", "Star", "655431", "")], NewFolder = folder };
         if (editorFolders.TryGetValue("terrain", out var state)) state.SelectedEntry = TerrainTile.FolderKey(terrainIndex);
     }
@@ -193,17 +169,10 @@ public sealed partial class SeasonsPanel
                 (match.Revision == link.Revision ? " · " + StatusSummary(match, continuous) : $" · revision {link.Revision}"));
             ImGui.PopID();
         }
-        if (links.Length < 12 && ImGui.Button("+ Add effect")) ImGui.OpenPopup("TileEffects");
-        if (ImGui.BeginPopup("TileEffects"))
-        {
-            var available = statusEffects.Where(e => TerrainTile.Allowed(e, continuous) &&
-                (e.Modifier != "recover" || e.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints)
-                && links.All(l => l.Id != e.Id)).ToArray();
-            if (available.Length == 0) ImGui.TextDisabled("No compatible effects");
-            foreach (var e in available)
-                if (ImGui.Selectable(e.Name + "###" + e.Id)) links = [.. links, e.Reference()];
-            ImGui.EndPopup();
-        }
+        if (links.Length < 12 && CreatorEffect("+ Add effect", e => TerrainTile.Allowed(e, continuous) &&
+            (e.Modifier != "recover" || e.Resource is ProgressionRules.Health or ProgressionRules.AbilityPoints)
+            && links.All(l => l.Id != e.Id)) is { } added)
+            links = [.. links, added.Reference()];
         EndContentCard();
         ImGui.PopID();
         return links;

@@ -51,10 +51,6 @@ public sealed partial class SeasonsPanel
         if (skillEditor.Saved is not { } saved) return;
 
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        ImGui.BeginDisabled(skillEditor.Skills.Count >= SkillLibraryRules.MaximumSkills);
-        if (ImGui.Button("Add ability")) skillEditor.Add(CanEdit("skills.edit") ? "skill" : "spell");
-        ImGui.EndDisabled();
-        ImGui.SameLine();
         ImGui.BeginDisabled(!skillEditor.IsDirty || skillEditor.Skills.Any(skill =>
             PlainText.Error(skill.Name, SkillLibraryRules.MaximumNameLength) != null || PlainText.Error(skill.Description, SkillLibraryRules.MaximumDescriptionLength, multiline: true, required: false) != null ||
             skill.Pattern is { Length: 0 } || skill.Effects.Length == 0 || skill.Effects.Any(e => e.Kind == "weapon" && e.WeaponTypes is not { Length: > 0 }) || skill.Effects.Any(effect => (skill.AlwaysActive || effect.Kind == "status") && effect.Status == null)));
@@ -62,42 +58,17 @@ public sealed partial class SeasonsPanel
         ImGui.EndDisabled();
 
         ImGui.EndDisabled();
-        if (BeginModeratorEditor("SkillEditor"))
         {
-            var folders = BeginEditorFolderTree("abilities", "Skills & Spells");
-            if (ImGui.BeginTable("AbilityList", 3, ListRows))
-            {
-                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthFixed);
-                ListActionsColumn();
-                ImGui.TableHeadersRow();
-                DrawEditorFolderRows(folders, skillEditor.Skills.Where(x => CanEdit(x.Kind == "spell" ? "spells.edit" : "skills.edit")).OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase), skill => skill.Id, (skill, branch) =>
-                {
-                    ImGui.PushID(skill.Id.ToString());
-                    if (SelectEditorTreeEntry(folders, branch, skill.Id, SkillLabel(skill) + "###Skill_" + skill.Id,
-                        skillEditor.SelectedId == skill.Id, saved: saved.Skills.Any(row => row.Id == skill.Id)))
-                        skillEditor.Select(skill.Id);
-                    ImGui.TableNextColumn();
-                    ImGui.AlignTextToFramePadding();
-                    ImGui.TextUnformatted(skill.AlwaysActive ? "Passive spell" : skill.Kind == "spell" ? "Spell" : "Skill");
-                    ImGui.TableNextColumn();
-                    var inUse = classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(skill.Id) == true) == true;
-                    ImGui.BeginDisabled(inUse);
-                    if (RowAction(FontAwesomeIcon.Trash, "Delete ability", destructive: true,
-                        tooltip: inUse ? "Remove this ability from its classes first" : null))
-                        skillEditor.Delete(skill.Id);
-                    ImGui.EndDisabled();
-                    ImGui.PopID();
-                });
-                ImGui.EndTable();
-            }
-            EndEditorFolderTree(folders);
-            NextModeratorEditorColumn();
             ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
+            if (skillEditor.SelectedId is { } id)
+            {
+                ImGui.BeginDisabled(classState?.Policy.Classes.Any(c => c.SkillIds?.Contains(id) == true) == true);
+                if (RowAction(FontAwesomeIcon.Trash, "Delete ability", destructive: true)) skillEditor.Delete(id);
+                ImGui.EndDisabled();
+            }
             if (skillEditor.Selected is { } selected && CanEdit(selected.Kind == "spell" ? "spells.edit" : "skills.edit"))
                 skillEditor.EditSelected(DrawSkillFields(selected));
             ImGui.EndDisabled();
-            EndModeratorEditor();
         }
     }
 

@@ -35,6 +35,22 @@ public sealed partial class FoundationTests
         await Command<TerrainLibrary>(host, HttpMethod.Put, root + "/combat/terrain", terrain);
         var tree = await host.GetFromJsonAsync<EditorFolders>(folders, ct);
         Assert.Equal(folder, tree!.Placements[TerrainTile.FolderKey(8)]);
+        var creator = root + "/editor-folders/creator";
+        var imported = (await host.GetFromJsonAsync<EditorFolders>(creator, ct))!;
+        var tile = EditorFolders.CreatorKey("terrain", TerrainTile.FolderKey(8));
+        var effectKey = EditorFolders.CreatorKey("effects", gravity.Id);
+        var branch = imported.Placements[tile];
+        Assert.Equal("Test", imported.Folders.Single(f => f.Id == branch).Name);
+        var mixed = await Command<EditorFolders>(host, HttpMethod.Put, creator,
+            new EditorFolderEdit(imported.Version, "move", branch, ItemId: effectKey));
+        Assert.Equal(branch, mixed.Placements[tile]);
+        Assert.Equal(branch, mixed.Placements[effectKey]);
+        Assert.NotEqual(tile, EditorFolders.CreatorKey("classes", TerrainTile.FolderKey(8)));
+        using (var creatorDenied = await guest.GetAsync(creator, ct)) Assert.Equal(HttpStatusCode.Forbidden, creatorDenied.StatusCode);
+        using (var command = Request(HttpMethod.Put, creator, new EditorFolderEdit(mixed.Version, "delete", branch)))
+        using (var creatorDenied = await guest.SendAsync(command, ct)) Assert.Equal(HttpStatusCode.Forbidden, creatorDenied.StatusCode);
+        var original = (await host.GetFromJsonAsync<EditorFolders>(folders, ct))!;
+        Assert.Equal(folder, Assert.Single(original.Placements).Value);
         Task<Guid> Edit(HttpClient client, PlaySessionEdit edit) => Command<Guid>(client, HttpMethod.Post, path + "/commands", edit);
         async Task<PlaySessionView> View(HttpClient client)
         {

@@ -37,36 +37,6 @@ public sealed partial class SeasonsPanel
             editingRewardItem = item;
     }
 
-    private void DrawRewardItemEditor()
-    {
-        if (ImGui.Button("+ New item")) NewRewardItem();
-        if (!BeginModeratorEditor("RewardItemEditor")) return;
-        var folders = BeginEditorFolderTree("other", "Other");
-        if (ImGui.BeginTable("RewardItemRows", 3, ListRows))
-        {
-            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
-            ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Effect use", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableHeadersRow();
-            var items = definitions.Where(item => CraftingTypes.IsRewardItem(item.TypeId)).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
-            DrawEditorFolderRows(folders, items, item => item.Id, (item, branch) =>
-            {
-                if (SelectEditorTreeEntry(folders, branch, item.Id, item.Name.Replace("##", "# #") + "###RewardItem" + item.Id,
-                    editingRewardItem?.Id == item.Id, canRename: !item.Retired))
-                    EditRewardItem(item);
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(TypeName(item.TypeId));
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(item.Retired ? "Retired" : item.AppliesWhileCarried ? "While carried" : "Consumable");
-            });
-            ImGui.EndTable();
-        }
-        EndEditorFolderTree(folders);
-        NextModeratorEditorColumn();
-        DrawRewardItemForm();
-        EndModeratorEditor();
-    }
-
     private void DrawRewardItemForm()
     {
         var draft = rewardItemDraft ?? new DefinitionWrite(CraftingTypes.OtherItem, "", Guid.Empty, "", true, new(1, ""), Private: true);

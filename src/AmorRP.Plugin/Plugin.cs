@@ -75,7 +75,7 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.SessionProximity = new SessionProximityReader(objects, clientState);
         mainWindow.CheckForPluginUpdates = CheckForUpdates;
         hub = new(() => InterfaceSettings, mainWindow.DrawWorkspace, mainWindow.DrawCraftingPoints, mainWindow.DrawWorldHeader,
-            () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation);
+            () => playerState.IsLoaded && (Onboarding != OnboardingStep.Walkthrough || !mainWindow.TouringSession), () => mainWindow.CanOpenRecipeCreation) { OpenCreator = mainWindow.OpenContentCreator };
         foreach (var kind in Enum.GetValues<WorkspaceKind>().Where(kind => kind != WorkspaceKind.Groups && !HubWindow.Contains(kind)))
             workspaceWindows[kind] = new(kind, mainWindow.DrawWorkspace,
                 () => playerState.IsLoaded && (kind != WorkspaceKind.Session || Onboarding != OnboardingStep.Walkthrough || mainWindow.TouringSession));

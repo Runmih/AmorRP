@@ -130,58 +130,10 @@ public sealed partial class SeasonsPanel
         if (type != CraftingTypes.TempArmor) recipeGear = DrawGearLinks(recipeGear);
     }
 
-    private void DrawCatalogEditor()
+    private void DrawRecipeForm()
     {
-        if (!CanDefine(recipeDiscipline)) return;
-        var narrow = !DrawRecipeEditorInColumns;
-        if (!ImGui.BeginTable("RecipeLayout", narrow ? 1 : 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
-        ImGui.TableSetupColumn("Recipes", ImGuiTableColumnFlags.WidthStretch, .35f); if (!narrow) ImGui.TableSetupColumn("Editor", ImGuiTableColumnFlags.WidthStretch, .65f);
-        ImGui.TableNextColumn(); ImGui.BeginChild("RecipeList", new(0, narrow ? ImGui.GetTextLineHeightWithSpacing() * 10 : 0), true);
-        if (ImGui.Button("+ New recipe")) NewRecipe();
-        var discipline = recipeDiscipline.ToString();
-        var folders = BeginEditorFolderTree(discipline.ToLowerInvariant(), discipline);
-        var recipes = definitions.Where(recipe => RecipeTypes.Contains(recipe.TypeId) && (Owner || recipe.TypeId == CraftingTypes.Tome && CanEdit("tomes.edit") || !recipe.Private
-            && (recipe.GroupId == null || communityGroups.Any(group => group.Id == recipe.GroupId && group.IsMember)))).ToArray();
-        if (ImGui.BeginTable("RecipeRows", 5, ListRows))
-        {
-            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 2);
-            ImGui.TableSetupColumn("Cost", ImGuiTableColumnFlags.WidthFixed);
-            ImGui.TableSetupColumn("Access", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed);
-            ListActionsColumn();
-            ImGui.TableHeadersRow();
-            DrawEditorFolderRows(folders, recipes.OrderBy(recipe => recipe.Name, StringComparer.OrdinalIgnoreCase), recipe => recipe.Id, (recipe, branch) =>
-            {
-                ImGui.PushID(recipe.Id.ToString());
-                if (SelectEditorTreeEntry(folders, branch, recipe.Id, recipe.Name.Replace("##", "# #") + "###Recipe",
-                    definitionEditId == recipe.Id, canRename: !recipe.Retired))
-                    SelectRecipe(recipe);
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted($"{recipe.Potion.CreationCost} pts");
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(RecipeAccessLabel(recipe.GroupId, recipe.Private));
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextDisabled(recipe.Retired ? "Retired" : recipe.Enabled ? "Enabled" : "Disabled");
-                ImGui.TableNextColumn();
-                if (!recipe.Retired && RowAction(FontAwesomeIcon.PowerOff, recipe.Enabled ? "Disable recipe" : "Enable recipe", active: recipe.Enabled))
-                {
-                    var body = new DefinitionWrite(recipe.TypeId, recipe.Name, recipe.CategoryId, recipe.Description,
-                        !recipe.Enabled, recipe.Potion, recipe.GroupId, recipe.StatusEffect?.Reference(), recipe.Gear, MaxStackSize: recipe.MaxStackSize, TomeSkillId: LessonSkill(recipe.Lesson), Private: recipe.Private, TomeClassId: recipe.Lesson?.ClassId, TomeRecipeId: recipe.Lesson?.RecipeId);
-                    Mutate("PATCH", $"api/v2/seasons/{community!.Id}/item-definitions/{recipe.Id}", body,
-                        ETag("definition", recipe.Id, recipe.Revision));
-                    if (definitionEditId == recipe.Id) definitionEnabled = body.Enabled;
-                }
-                ImGui.PopID();
-            });
-            ImGui.EndTable();
-        }
-        if (recipes.Length == 0) Wrapped("No recipes yet.");
-        EndEditorFolderTree(folders);
-        ImGui.EndChild(); ImGui.TableNextColumn();
         var title = definitionEditId == null ? $"New {recipeDiscipline} recipe" : $"Edit {recipeDiscipline} recipe";
-        if (narrow) BeginContentCard("RecipeEditor", title);
-        else BeginRecipeCard("RecipeEditor", title);
+        BeginContentCard("RecipeEditor", title);
         ImGui.PushItemWidth(-1);
         var editing = definitions.FirstOrDefault(x => x.Id == definitionEditId);
         DrawRecipeIdentity(readOnly: null, existingDraft: definitionEditId.HasValue);
@@ -267,25 +219,26 @@ public sealed partial class SeasonsPanel
             if (ActionButton("Retire selected recipe")) Mutate("POST", $"api/v2/seasons/{community!.Id}/item-definitions/{editing.Id}/retirement", null, ETag("definition", editing.Id, editing.Revision));
         }
         ImGui.PopItemWidth();
-        if (narrow) EndContentCard();
-        else EndCharacterPanel();
-        ImGui.EndTable();
+        EndContentCard();
     }
     private void DrawTomeLesson()
     {
         ReadSkillLibrary();
         FieldLabel("Teaches");
-        if (!ImGui.BeginCombo("##TomeLesson", recipeLesson?.Name.Replace("##", "# #") ?? "Choose a lesson")) return;
-        foreach (var skill in skillEditor.Saved?.Skills ?? [])
-            if (ImGui.Selectable(SkillLabel(skill) + "###TomeLesson" + skill.Id, recipeLesson?.SkillId == skill.Id))
-                recipeLesson = new(skill.Id, skill.Name);
-        foreach (var entry in (classState?.Policy.Classes ?? []).Where(entry => entry.Visibility == "private"))
-            if (ImGui.Selectable($"Class · {entry.Name}###LessonClass{entry.Id}", recipeLesson?.ClassId == entry.Id))
-                recipeLesson = new(Guid.Empty, entry.Name, ClassId: entry.Id);
-        foreach (var recipe in definitions.Where(entry => entry.Private && CraftingTypes.IsRecipe(entry.TypeId) && !entry.Retired && entry.Id != definitionEditId))
-            if (ImGui.Selectable($"Recipe · {recipe.Name}###LessonRecipe{recipe.Id}", recipeLesson?.RecipeId == recipe.Id))
-                recipeLesson = new(Guid.Empty, recipe.Name, RecipeId: recipe.Id);
-        ImGui.EndCombo();
+        Wrapped(recipeLesson?.Name ?? "Choose a lesson");
+        var skills = skillEditor.Saved?.Skills ?? [];
+        var classes = (classState?.Policy.Classes ?? []).Where(c => c.Visibility == "private").ToArray();
+        var recipes = definitions.Where(d => d.Private && CraftingTypes.IsRecipe(d.TypeId) && !d.Retired && d.Id != definitionEditId).ToArray();
+        if (CreatorSlot("+ Skill or spell", "abilities", skills.Select(s => s.Id)) is { } skillId)
+            recipeLesson = new(skillId, skills.First(s => s.Id == skillId).Name);
+        if (CreatorSlot("+ Private class", "classes", classes.Select(c => c.Id)) is { } classId)
+            recipeLesson = new(Guid.Empty, classes.First(c => c.Id == classId).Name, ClassId: classId);
+        foreach (var kind in Enum.GetValues<CraftingDiscipline>())
+        {
+            var options = recipes.Where(d => CraftingTypes.Types(kind).Contains(d.TypeId)).ToArray();
+            if (options.Length > 0 && CreatorSlot("+ " + kind + " recipe", kind.ToString().ToLowerInvariant(), options.Select(o => o.Id)) is { } recipeId)
+                recipeLesson = new(Guid.Empty, options.First(o => o.Id == recipeId).Name, RecipeId: recipeId);
+        }
     }
 
     private static Guid? LessonSkill(TomeLesson? lesson) => lesson is { SkillId: var id } && id != Guid.Empty ? id : null;

@@ -49,31 +49,16 @@ public sealed partial class SeasonsPanel
         ReadStatusEffects();
         DrawRefreshState(statusEffectRefresh, "Status effects");
         if (statusTestResult.Length > 0) Wrapped(statusTestResult);
-        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
-        if (ImGui.Button("New status effect"))
-            statusDraft = new(Guid.NewGuid(), 0, "", 300, "ac", 2, null, null);
-        ImGui.EndDisabled();
         const string deathLink = "Downed, Weakness & Dead Moodles";
-        AmorRP.Plugin.Services.Ui.UiPanels.ContinueLine(ImGui.CalcTextSize(deathLink).X + ImGui.GetStyle().FramePadding.X * 2);
-        if (ImGui.Button(deathLink))
+        if (Owner && ImGui.Button(deathLink))
         {
             deathMoodleIndex = 1;
             managementPage = DeathManagementPage;
         }
-        if (BeginModeratorEditor("StatusEffectEditor"))
         {
-            var folders = BeginEditorFolderTree("effects", "Effects");
-            if (ImGui.BeginTable("EffectRows", 2, ListRows))
+            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
+            if (statusEffects.FirstOrDefault(e => e.Id == statusDraft?.Id) is { } effect)
             {
-                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-                ListActionsColumn(2);
-                DrawEditorFolderRows(folders, statusEffects.OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase), effect => effect.Id, (effect, branch) =>
-                {
-                    ImGui.PushID(effect.Id.ToString());
-                    if (SelectEditorTreeEntry(folders, branch, effect.Id, StatusLabel(effect) + "###Status_" + effect.Id, statusDraft?.Id == effect.Id))
-                        statusDraft = effect;
-
-                    ImGui.TableNextColumn();
                     var path = StatusEffectsPath + "/" + effect.Id;
                     var etag = ETag("status-effect", effect.Id, effect.Revision);
                     ImGui.BeginDisabled(DraftPreview);
@@ -87,14 +72,7 @@ public sealed partial class SeasonsPanel
                     ImGui.SameLine();
                     if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
                         Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
-                    ImGui.PopID();
-                });
-                ImGui.EndTable();
             }
-            EndEditorFolderTree(folders);
-            NextModeratorEditorColumn();
-            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
-
             if (statusDraft is { } draft)
             {
                 var latest = statusEffects.FirstOrDefault(effect => effect.Id == draft.Id);
@@ -216,7 +194,6 @@ public sealed partial class SeasonsPanel
                 EndContentCard();
             }
             ImGui.EndDisabled();
-            EndModeratorEditor();
         }
     }
 
@@ -233,17 +210,8 @@ public sealed partial class SeasonsPanel
             ImGui.TextUnformatted(label);
         }
         if (children.Length >= StatusEffect.MaximumKillEffects) return children;
-        if (!ImGui.BeginCombo("##AddKillEffect", "+ Add an effect")) return children;
-        foreach (var choice in statusEffects.Where(effect => effect.Id != effectId && effect.CanTriggerOnKill()
-                     && children.All(entry => entry.Id != effect.Id)).OrderBy(effect => effect.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            if (ImGui.Selectable(StatusLabel(choice) + "###KillChoice_" + choice.Id))
-            {
-                children = [.. children, choice.Reference()];
-                break;
-            }
-        }
-        ImGui.EndCombo();
+        if (CreatorEffect("+ Add effect", e => e.Id != effectId && e.CanTriggerOnKill() &&
+            children.All(entry => entry.Id != e.Id)) is { } added) children = [.. children, added.Reference()];
         return children;
     }
 
@@ -262,7 +230,12 @@ public sealed partial class SeasonsPanel
             : (classState?.Policy.Classes ?? []).Select(entry => (entry.Id, entry.Name));
         var selected = rule.GroupId ?? rule.ClassId;
         FieldLabel(source == 0 ? "Group" : "Class");
-        if (ImGui.BeginCombo("##ProximitySource", options.FirstOrDefault(option => option.Id == selected).Name ?? "Choose a source"))
+        if (source == 1)
+        {
+            Wrapped(options.FirstOrDefault(o => o.Id == selected).Name ?? "Choose a class");
+            selected = CreatorSlot("+ Choose class", "classes", options.Select(o => o.Id)) ?? selected;
+        }
+        else if (ImGui.BeginCombo("##ProximitySource", options.FirstOrDefault(option => option.Id == selected).Name ?? "Choose a source"))
         {
             foreach (var option in options.OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase))
                 if (ImGui.Selectable(option.Name.Replace("##", "# #") + "###Proximity_" + option.Id, option.Id == selected))
@@ -284,14 +257,10 @@ public sealed partial class SeasonsPanel
         var label = selected == null ? "None" : saved != null ? StatusLabel(saved) : "Saved effect";
         if (selected != null && saved?.Revision != selected.Revision) label += $" (revision {selected.Revision})";
         FieldLabel("Effect on aura bearer");
-        if (ImGui.BeginCombo("##AuraBearerEffect", label))
-        {
-            if (ImGui.Selectable("None", selected == null)) selected = null;
-            foreach (var effect in statusEffects.Where(effect => effect.Id != aura && effect.CanApplyAsAuraSelf))
-                if (ImGui.Selectable(StatusLabel(effect) + "###AuraBearer" + effect.Id, effect.Reference() == selected))
-                    selected = effect.Reference();
-            ImGui.EndCombo();
-        }
+        Wrapped(label);
+        if (selected != null && ImGui.SmallButton("Remove bearer effect")) selected = null;
+        if (CreatorEffect("+ Choose bearer effect", e => e.Id != aura && e.CanApplyAsAuraSelf) is { } choice)
+            selected = choice.Reference();
         return selected;
     }
 
@@ -330,12 +299,9 @@ public sealed partial class SeasonsPanel
 
         var target = draft.Dispel?.EffectId;
         var selected = statusEffects.FirstOrDefault(effect => effect.Id == target)?.Name;
-        if (ImGui.BeginCombo("Effect to remove", selected ?? (target.HasValue ? "Saved effect" : "Choose an effect")))
-        {
-            foreach (var effect in statusEffects.Where(effect => (effect.DurationSeconds > 0 || effect.Modifier == "dot") && effect.Id != draft.Id))
-                if (ImGui.Selectable(StatusLabel(effect) + "###Dispel_" + effect.Id, effect.Id == target)) target = effect.Id;
-            ImGui.EndCombo();
-        }
+        Wrapped(selected ?? (target.HasValue ? "Saved effect" : "Choose an effect"));
+        if (CreatorEffect("+ Choose effect to remove", e => (e.DurationSeconds > 0 || e.Modifier == "dot") && e.Id != draft.Id) is { } effect)
+            target = effect.Id;
         return new("specific", target);
     }
 
@@ -387,16 +353,14 @@ public sealed partial class SeasonsPanel
         var published = statusEffects.FirstOrDefault(effect => effect.Id == selected?.Id);
         var label = selected == null ? "None" : published != null ? StatusLabel(published) : pinned?.Name ?? "Saved status effect";
         if (selected != null && published?.Revision != selected.Revision) label += $" (revision {selected.Revision})";
-        if (ImGui.BeginCombo(proximityOnly ? "Proximity effect" : "Status effect", label))
+        if (selected != null)
         {
-            if (ImGui.Selectable("None", selected == null)) selected = null;
-            foreach (var effect in statusEffects.Where(effect =>
-                         (allowUpgrade || effect.Modifier != "upgrade") && (!whileCarried || effect.CanApplyWhileCarried)
-                         && (!proximityOnly || effect.Proximity != null)))
-                if (ImGui.Selectable(StatusLabel(effect) + "###PickStatus_" + effect.Id, effect.Reference() == selected))
-                    selected = effect.Reference();
-            ImGui.EndCombo();
+            Wrapped(label);
+            if (ImGui.SmallButton("Remove effect")) selected = null;
         }
+        if (CreatorEffect(proximityOnly ? "+ Add proximity effect" : "+ Add effect", e =>
+            (allowUpgrade || e.Modifier != "upgrade") && (!whileCarried || e.CanApplyWhileCarried)
+            && (!proximityOnly || e.Proximity != null)) is { } added) selected = added.Reference();
         if (StatusRevision(selected, pinned) is { } preview) ImGui.TextDisabled(StatusSummary(preview, whileCarried));
         return selected;
     }

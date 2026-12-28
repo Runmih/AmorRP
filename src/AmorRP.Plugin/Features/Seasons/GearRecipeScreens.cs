@@ -26,16 +26,13 @@ public sealed partial class SeasonsPanel
 
         ImGui.TableNextColumn();
         BeginContentCard("GearBonuses", null);
-        if (BeginGearMenu("Effects & abilities"))
-        {
-            worn = AddGearChoice("Passive effect", worn, statusEffects.Where(x => x.CanApplyAsAuraSelf)
-                .Select(x => (x.Reference(), x.Name)), link => link.Id);
-            if (gear.Form == "melee")
-                hit = AddGearChoice("On hit", hit, statusEffects.Where(x => x.CanTriggerOnHit())
-                    .Select(x => (x.Reference(), x.Name)), link => link.Id);
-            skills = AddGearChoice("Skill & spell", skills, abilities.Select(x => (x.Id, x.Name)), id => id);
-            ImGui.EndPopup();
-        }
+        DrawSectionHeading("Effects & abilities");
+        if (CreatorEffect("+ Passive effect", e => e.CanApplyAsAuraSelf && worn.All(w => w.Id != e.Id)) is { } passive)
+            worn = [.. worn, passive.Reference()];
+        if (gear.Form == "melee" && CreatorEffect("+ On hit", e => e.CanTriggerOnHit() && hit.All(h => h.Id != e.Id)) is { } strike)
+            hit = [.. hit, strike.Reference()];
+        if (CreatorSlot("+ Skill or spell", "abilities", abilities.Select(a => a.Id).Except(skills)) is { } ability)
+            skills = [.. skills, ability];
         string EffectName(StatusEffectReference link)
         {
             var saved = statusEffects.FirstOrDefault(x => x.Id == link.Id);
@@ -63,10 +60,11 @@ public sealed partial class SeasonsPanel
                         scores = new(scores) { [stat] = 10 };
                 ImGui.EndMenu();
             }
-            classes = AddGearChoice("Class", classes, catalog.Select(x => (x.Id, x.Name)), id => id);
             proficiencies = AddGearChoice("Proficiency", proficiencies, CombatRules.WeaponTypes.Select(x => (x, x)), x => x);
             ImGui.EndPopup();
         }
+        if (CreatorSlot("+ Required class", "classes", catalog.Select(c => c.Id).Except(classes)) is { } required)
+            classes = [.. classes, required];
         if (scores.Count + classes.Length + proficiencies.Length == 0) ImGui.TextDisabled("No requirements");
         else if (BeginGearRows())
         {

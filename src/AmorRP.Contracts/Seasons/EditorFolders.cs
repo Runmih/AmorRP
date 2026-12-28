@@ -8,6 +8,28 @@ public sealed record EditorFolder(Guid Id, string Name,
 public sealed record EditorFolders(int Version, EditorFolder[] Folders, Dictionary<Guid, Guid> Placements)
 {
     public const int MaximumFolders = 32;
+    public const int CreatorLimit = 512;
+
+    // Local IDs can repeat between libraries, especially numeric terrain keys.
+    public static Guid CreatorKey(string list, Guid id) =>
+        new(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{list}/{id:N}")).AsSpan(0, 16));
+
+    public static EditorFolders Combine(Dictionary<string, EditorFolders> lists)
+    {
+        var folders = new List<EditorFolder>();
+        var placements = new Dictionary<Guid, Guid>();
+        foreach (var (list, tree) in lists.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            if (tree.Folders.Length == 0) continue;
+            var root = CreatorKey(list, Guid.Empty);
+            folders.Add(new(root, char.ToUpperInvariant(list[0]) + list[1..]));
+            foreach (var f in tree.Folders)
+                folders.Add(new(CreatorKey(list, f.Id), f.Name, CreatorKey(list, f.ParentId ?? Guid.Empty)));
+            foreach (var (item, folder) in tree.Placements)
+                placements[CreatorKey(list, item)] = CreatorKey(list, folder);
+        }
+        return new(0, folders.ToArray(), placements);
+    }
     public const int MaximumName = 40;
 
     public bool CanNest(Guid folderId, Guid? parentId)

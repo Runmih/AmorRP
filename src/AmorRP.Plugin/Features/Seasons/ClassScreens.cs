@@ -502,15 +502,9 @@ public sealed partial class SeasonsPanel
 
         var available = library.Skills.Where(skill => !assigned.Contains(skill.Id)).ToArray();
         ImGui.BeginDisabled(assigned.Length >= SeasonClass.MaximumSkills || available.Length == 0);
-        if (ImGui.Button("+ Add ability")) ImGui.OpenPopup("ClassAbilities");
+        if (CreatorSlot("+ Add ability", "abilities", available.Select(x => x.Id)) is { } added)
+            assigned = [.. assigned, added];
         ImGui.EndDisabled();
-        if (ImGui.BeginPopup("ClassAbilities"))
-        {
-            foreach (var skill in available)
-                if (ImGui.Selectable(SkillLabel(skill) + "###Grant_" + skill.Id))
-                    assigned = [.. assigned, skill.Id];
-            ImGui.EndPopup();
-        }
         return assigned.Length == 0 && c.SkillIds == null || assigned == c.SkillIds ? c : c with { SkillIds = assigned };
     }
 
@@ -549,15 +543,6 @@ public sealed partial class SeasonsPanel
         var slots = draft.Slots;
         var cap = draft.GroupRecipeLimit;
         ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
-        ImGui.BeginDisabled(draft.Classes.Length >= 32);
-        if (ImGui.Button("Add class"))
-        {
-            var c = new SeasonClass(Guid.NewGuid(), "New class", "", []);
-            draft = draft with { Classes = [.. draft.Classes, c] };
-            editingClass = c.Id;
-        }
-        ImGui.EndDisabled();
-        ImGui.SameLine();
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
         ImGui.BeginDisabled(!Owner);
         if (ImGui.InputInt("Class slots", ref slots)) draft = draft with { Slots = Math.Clamp(slots, 1, 8) };
@@ -565,32 +550,13 @@ public sealed partial class SeasonsPanel
 
         ImGui.EndDisabled();
         ImGui.EndDisabled();
-        if (BeginModeratorEditor("ClassEditor"))
         {
-            var folders = BeginEditorFolderTree("classes", "Classes");
-            if (ImGui.BeginTable("ClassRows", 2, ListRows))
-            {
-                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-                ListActionsColumn();
-                DrawEditorFolderRows(folders, draft.Classes.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase), row => row.Id, (row, branch) =>
-                {
-                    ImGui.PushID(row.Id.ToString());
-                    if (SelectEditorTreeEntry(folders, branch, row.Id, row.Name.Replace("##", "# #") + "###Class_" + row.Id,
-                        editingClass == row.Id, saved: state.Policy.Classes.Any(saved => saved.Id == row.Id)))
-                        editingClass = row.Id;
-                    ImGui.TableNextColumn();
-                    if (RowAction(FontAwesomeIcon.Trash, "Delete class", destructive: true))
-                    {
-                        draft = draft with { Classes = draft.Classes.Where(x => x.Id != row.Id).ToArray() };
-                        if (editingClass == row.Id) editingClass = null;
-                    }
-                    ImGui.PopID();
-                });
-                ImGui.EndTable();
-            }
-            EndEditorFolderTree(folders);
-            NextModeratorEditorColumn();
             ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly);
+            if (editingClass is { } id && RowAction(FontAwesomeIcon.Trash, "Delete class", destructive: true))
+            {
+                draft = draft with { Classes = draft.Classes.Where(x => x.Id != id).ToArray() };
+                editingClass = null;
+            }
             var index = Array.FindIndex(draft.Classes, c => c.Id == editingClass);
             if (index >= 0)
             {
@@ -647,7 +613,6 @@ public sealed partial class SeasonsPanel
                 Mutate("PUT", $"api/v2/seasons/{season.Id}/classes/policy", new ClassPolicyEdit(state.PolicyVersion, draft));
             ImGui.EndDisabled();
             ImGui.EndDisabled();
-            EndModeratorEditor();
         }
         classDraft = draft;
     }

@@ -22,6 +22,7 @@ internal sealed class HubWindow : Window
     private readonly Action<float> drawCraftingPoints;
     private readonly Action<float> drawWorldHeader;
     private readonly Func<bool> loaded, canCreateRecipes;
+    public Action? OpenCreator { get; init; }
 
     public HubWindow(Func<Configuration> configuration, Action<WorkspaceKind> draw, Action<float> drawCraftingPoints, Action<float> drawWorldHeader, Func<bool> loaded, Func<bool> canCreateRecipes)
         : base("Amor RP - Main###AmorRPSeasonWorkspace", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
@@ -101,7 +102,11 @@ internal sealed class HubWindow : Window
                 var selected = page == Page;
                 if (selected) ImGui.PushStyleColor(ImGuiCol.Button, PluginTheme.SelectedButton);
                 ImGui.PushFont(UiBuilder.IconFont);
-                if (ImGui.Button(icon.ToIconString() + $"###Hub{page}", new Vector2(button))) Page = page;
+                if (ImGui.Button(icon.ToIconString() + $"###Hub{page}", new Vector2(button)))
+                {
+                    if (page == WorkspaceKind.RecipeCreation) OpenCreator?.Invoke();
+                    else Page = page;
+                }
                 ImGui.PopFont();
                 if (selected) ImGui.PopStyleColor();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(WorkspaceWindow.Title(page));

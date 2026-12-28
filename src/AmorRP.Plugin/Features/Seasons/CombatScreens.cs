@@ -381,7 +381,8 @@ public sealed partial class SeasonsPanel
                 enemyLibrary = ReadCommand<AmorRP.Contracts.Roleplay.EnemyLibrary>(response.Json);
                 enemyRefresh.Invalidate();
                 spawnRefresh.Invalidate();
-                enemyDraft = null;
+                enemyDraft = enemyLibrary.Entries.FirstOrDefault(e => e.Id == enemyDraft?.Id);
+                enemyDraftVersion = enemyLibrary.Version;
                 break;
             case CommandKind.SaveSkillLibrary:
                 AcceptSkillLibrary(ReadCommand<SkillLibrary>(response.Json));

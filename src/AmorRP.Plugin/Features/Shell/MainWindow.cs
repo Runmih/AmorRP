@@ -52,7 +52,8 @@ public sealed class MainWindow : Window, IDisposable
     public int UnreadAnnouncements => communities.UnreadAnnouncements;
     public bool GroupsSelected => communities.GroupsSelected;
     public void SelectGroupsPage() => communities.SelectGroupsPage();
-    public bool CanOpenRecipeCreation => communities.CanOpenRecipeCreation;
+    public bool CanOpenRecipeCreation => communities.CanOpenCreator;
+    public void OpenContentCreator() => communities.OpenContentCreator();
     internal void DrawCraftingPoints(float height) => communities.DrawCraftingPoints(height);
     internal void DrawWorldHeader(float height) => communities.DrawWorldHeader(height);
     public bool CanOpenCommunityManagement => communities.CanOpenCommunityManagement;

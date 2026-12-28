@@ -11310,7 +11310,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       responses:
         '200':
           description: Shared folders and placements
@@ -11336,7 +11336,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       - name: Idempotency-Key
         in: header
         required: true
@@ -13518,7 +13518,8 @@ components:
         version: {type: integer, minimum: 0}
         folders:
           type: array
-          maxItems: 32
+          maxItems: 512
+          description: The mixed creator tree allows 512 folders. Each individual menu allows 32.
           items:
             type: object
             properties:
@@ -13528,7 +13529,7 @@ components:
             required: [id, name]
         placements:
           type: object
-          description: Saved entry IDs mapped to folder IDs. Entries without a mapping are unfiled.
+          description: Saved entry IDs mapped to folder IDs. The creator tree namespaces entry IDs by their source library using EditorFolders.CreatorKey. Entries without a mapping are unfiled.
           additionalProperties: {type: string, format: uuid}
       required: [version, folders, placements]
     EditorFolderEdit:
