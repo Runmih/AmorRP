@@ -22,7 +22,7 @@ public sealed partial class SeasonsPanel
     {
         editingRewardItem = item;
         rewardItemDraft = new(item.TypeId, item.Name, item.CategoryId, item.Description, item.Enabled, item.Potion,
-            StatusEffect: item.StatusEffect?.Reference(), Private: true, AppliesWhileCarried: item.AppliesWhileCarried);
+            StatusEffect: item.StatusEffect?.ItemLink(), Private: true, AppliesWhileCarried: item.AppliesWhileCarried);
     }
 
     private void AcceptRewardItemSave(Definition item, CommandRequest request, bool created)

@@ -41,7 +41,7 @@ public sealed partial class SeasonsPanel
         definitionPrivate = recipe.Private;
         useTarget = recipe.Potion.Target;
         pinnedRecipeStatus = recipe.StatusEffect;
-        recipeStatus = pinnedRecipeStatus?.Reference();
+        recipeStatus = pinnedRecipeStatus?.ItemLink();
         recipeGear = recipe.Gear;
         recipeLesson = recipe.Lesson;
         recipeStackSize = recipe.MaxStackSize ?? 99;

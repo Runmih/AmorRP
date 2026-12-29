@@ -83,7 +83,7 @@ public sealed partial class CombatService
             foreach (var entry in body.Skills!.SelectMany(skill => skill.Effects.Where(effect => effect.Status != null)
                          .Select(effect => (Reference: effect.Status!, skill.AlwaysActive))).Distinct())
             {
-                var saved = await effects.FindAsync(id, entry.Reference, ct);
+                var saved = await effects.FindAsync(id, entry.Reference, ct, allowDelivery: true);
                 if (saved?.Damage != null) damaging.Add(entry.Reference);
                 ApiFault.Require(saved?.Supports(EffectUse.Skill) == true, 422, "upgrade_requires_item", "Permanent upgrades can only be attached to consumable recipes.");
                 ApiFault.Require(!entry.AlwaysActive || saved?.Proximity != null, 422, "invalid_passive_effect",
@@ -213,7 +213,7 @@ public sealed partial class CombatService
         {
             var canRevive = false;
             foreach (var step in skill.Effects.Where(x => x.Kind == "status"))
-                if ((await effects.FindAsync(id, step.Status, ct))?.Modifier == StatusEffect.Resurrection) canRevive = true;
+                if ((await effects.FindAsync(id, step.Status, ct, allowDelivery: true))?.Modifier == StatusEffect.Resurrection) canRevive = true;
             ApiFault.Require(canRevive, 409, "dead", "A dead character requires resurrection.");
         }
         int TargetHp() => enemy?.Stats.HitPoints ?? target!.HitPoints;
@@ -272,7 +272,7 @@ public sealed partial class CombatService
             {
                 if (effect.Kind == "status")
                 {
-                    var status = (await effects.FindAsync(id, effect.Status, ct))!;
+                    var status = (await effects.FindAsync(id, effect.Status, ct, allowDelivery: true))!;
                     if (enemy != null && (status.Modifier == StatusEffect.Resurrection || status.Proximity != null || status.Modifier is "stat" or StatusEffect.KillTrigger))
                     {
                         failures.Add($"{status.Name} requires a player character target.");
@@ -382,11 +382,11 @@ public sealed partial class CombatService
 
     internal static int RollEffect(StatusEffect effect) => effect.Amount + RollDice(effect.Damage!.Count, effect.Damage.Sides);
 
-    internal async Task<int> EffectDamageAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
+    internal async Task<int> EffectDamageAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct, int power = 1)
     {
         var community = (await db.Seasons.FindAsync([season], ct))!;
         var member = await seasons.TargetAsync(season, character, true, ct);
-        return await HuntInjuryAsync(community, member, RollEffect(effect), ct);
+        return await HuntInjuryAsync(community, member, RollEffect(effect) * power, ct);
     }
 
     private async Task<List<string>> ApplyWeaponEffects(Guid season, CombatGear gear, SessionEnemy? enemy, CombatSheetRow? target, CancellationToken ct)
@@ -397,7 +397,7 @@ public sealed partial class CombatService
             if ((enemy?.Stats.HitPoints ?? target!.HitPoints) <= 0) break;
             if (await effects.FindAsync(season, link, ct) is not { } effect) continue;
             if (enemy != null && (effect.Proximity != null || effect.Modifier is "stat" or "upgrade" or "recover" or StatusEffect.Resurrection or StatusEffect.KillTrigger)) continue;
-            if (effect.Modifier == "dot" && target != null && await PlaySessionService.BattleFor(db, season, target.CharacterId, ct) == null) continue;
+            if (effect.Modifier == "dot" && effect.Stacks == null && target != null && await PlaySessionService.BattleFor(db, season, target.CharacterId, ct) == null) continue;
             var result = enemy != null ? enemy.Apply(effect) : await effects.ApplyAsync(season, target!.CharacterId, effect, ct);
             if (result.Applied) messages.Add(result.Message ?? effect.Name);
         }

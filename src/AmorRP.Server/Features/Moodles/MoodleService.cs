@@ -76,7 +76,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
         foreach (var pawn in figures.Where(f => f.Enemy != null))
         {
             var icons = (pawn.Effects ?? []).Where(e => e.ExpiresAt > now && e.Definition.Moodle != null)
-                .Select(e => new SessionMoodle(e.Definition.Moodle!, e.ExpiresAt)).ToList();
+                .Select(e => new SessionMoodle((e.Clock?.Project(e.Definition) ?? e.Definition).Moodle!, e.Clock is { Next: null } ? null : e.ExpiresAt)).ToList();
             AddTurns(pawn.Id, icons);
             if (icons.Count > 0) result[pawn.Id] = icons.ToArray();
         }

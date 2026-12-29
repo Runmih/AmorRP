@@ -2,6 +2,7 @@ using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Server.Features.Roleplay;
+using AmorRP.Server.Features.Combat;
 using AmorRP.Server.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,14 +13,14 @@ namespace AmorRP.Server.Features.Moodles;
 public sealed class ActiveEffectResolver(AmorDbContext db, SessionProximity proximity)
 {
     internal sealed record Resolved(Guid GrantId, StatusEffect Effect, DateTimeOffset? ExpiresAt,
-        SessionProximity.Active? Nearby = null)
+        SessionProximity.Active? Nearby = null, int? Remaining = null)
     {
         public ActiveCombatEffect? Modifier()
         {
             if (Nearby != null) return Effect.Amount == 0 ? null : Nearby.Modifier();
-            if (ExpiresAt != null && Effect.Amount == 0) return null;
+            if (Effect.Modifier == "dot" || Effect.Amount == 0) return null;
             return new(Effect.Name, Effect.Modifier, Effect.Amount, Effect.Ability,
-                ExpiresAt ?? DateTimeOffset.MaxValue, WhileCarried: ExpiresAt == null);
+                ExpiresAt ?? DateTimeOffset.MaxValue, WhileCarried: ExpiresAt == null && Remaining == null, RemainingStacks: Remaining);
         }
 
         public MoodleGrant? Moodle()
@@ -41,7 +42,10 @@ public sealed class ActiveEffectResolver(AmorDbContext db, SessionProximity prox
         statuses ??= await StatusEffectService.ReadGrantsAsync(db, season, [actor], now, ct);
         foreach (var row in statuses)
             if (row.CommunityId == season && StatusEffectService.Decode(row.EffectJson) is { Proximity: null } effect)
-                effects.Add(new(row.Id, effect, row.ExpiresAt));
+            {
+                var clock = GrantClock.Read(row);
+                effects.Add(new(row.Id, clock?.Project(effect) ?? effect, clock is { Next: null } ? null : row.ExpiresAt, Remaining: clock?.Remaining));
+            }
 
         foreach (var item in await CarriedItemEffects.ReadAsync(db, season, actor, ct))
             if (item.Effect.Proximity == null)

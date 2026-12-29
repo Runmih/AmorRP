@@ -61,7 +61,7 @@ public sealed partial class CombatService
         {
             if (Hp() <= 0) break;
             var effect = (await effects.FindAsync(season.Id, link, ct))!;
-            if (effect.Modifier == "dot" && room.Encounter == null)
+            if (effect.Modifier == "dot" && effect.Stacks == null && room.Encounter == null)
             {
                 messages.Add($"{effect.Name} requires combat");
                 continue;

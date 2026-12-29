@@ -13500,9 +13500,44 @@ components:
       - id
       - title
       - hosted
+    StatusProximity:
+      type: object
+      nullable: true
+      description: Modifier for nearby participants in the same selected session. Choose one group or class as the source.
+      properties:
+        mode:
+          type: string
+          enum: [pack, aura]
+        groupId:
+          type: string
+          format: uuid
+          nullable: true
+        classId:
+          type: string
+          format: uuid
+          nullable: true
+        radius:
+          type: integer
+          minimum: 1
+          maximum: 30
+        maximumStacks:
+          type: integer
+          minimum: 1
+          maximum: 10
+        onUse:
+          type: boolean
+          default: false
+          description: Require an active skill, consumed item or carried item for this proximity rule.
+        selfEffect:
+          allOf:
+          - $ref: '#/components/schemas/StatusEffectReference'
+          nullable: true
+          description: Optional saved timed effect for the aura bearer. The bearer receives it while the aura is active.
     StatusEffectReference:
       type: object
       properties:
+        delivery:
+          $ref: '#/components/schemas/StatusProximity'
         id:
           type: string
           format: uuid
@@ -13612,38 +13647,18 @@ components:
           default: false
           description: Allow fixed recovery to exceed the player's normal maximum. Weekly resource overflow resets with its allowance.
         proximity:
+          $ref: '#/components/schemas/StatusProximity'
+        stacks:
           type: object
           nullable: true
-          description: Modifier for nearby participants in the same selected session. Choose one group or class as the source.
+          description: Duration in seconds is per stack. Combat may consume a stack per turn instead.
+          required: [initial, maximum, powerLimit, useTurns, reapply]
           properties:
-            mode:
-              type: string
-              enum: [pack, aura]
-            groupId:
-              type: string
-              format: uuid
-              nullable: true
-            classId:
-              type: string
-              format: uuid
-              nullable: true
-            radius:
-              type: integer
-              minimum: 1
-              maximum: 30
-            maximumStacks:
-              type: integer
-              minimum: 1
-              maximum: 10
-            onUse:
-              type: boolean
-              default: false
-              description: Require an active skill, consumed item or carried item for this proximity rule.
-            selfEffect:
-              allOf:
-              - $ref: '#/components/schemas/StatusEffectReference'
-              nullable: true
-              description: Optional saved timed effect for the aura bearer. The bearer receives it while the aura is active.
+            initial: {type: integer, minimum: 1, maximum: 50}
+            maximum: {type: integer, minimum: 1, maximum: 50}
+            powerLimit: {type: integer, minimum: 1, maximum: 10}
+            useTurns: {type: boolean}
+            reapply: {type: string, enum: [refresh, extend, replace, ignore]}
         onKill:
           type: array
           minItems: 1
@@ -14238,6 +14253,15 @@ components:
     PlaySessionEnemyEffect:
       type: object
       properties:
+        clock:
+          type: object
+          nullable: true
+          readOnly: true
+          properties:
+            remaining: {type: integer, minimum: 1, maximum: 50}
+            power: {type: integer, minimum: 1, maximum: 10}
+            next: {type: string, format: date-time, nullable: true}
+            left: {type: string}
         definition:
           $ref: '#/components/schemas/StatusEffect'
         expiresAt: {type: string, format: date-time}

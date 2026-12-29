@@ -63,6 +63,7 @@ internal readonly ref struct EffectEditor(
         StatusEffectReference[]? onKill = null;
         var valid = true;
         EffectDamage? damage = null;
+        EffectStacks? stacks = null;
         if (type is "damage" or "dot")
         {
             var count = draft.Damage?.Count ?? 1;
@@ -74,9 +75,15 @@ internal readonly ref struct EffectEditor(
             amount = Math.Clamp(amount, 0, 10000);
             if (type == "dot")
             {
-                ImGui.InputInt("Turns", ref turns);
-                UiPanels.Wrapped("Session only. Damage is rolled at the start of the target's turn.");
-                valid &= moodleInput(ref moodle, 60);
+                var defaults = draft.Modifier == "dot" ? draft.Stacks : new EffectStacks(3, 3, 1, true, "refresh");
+                stacks = DrawStacks(defaults, ref duration, true, turns);
+                if (stacks == null)
+                {
+                    ImGui.InputInt("Turns", ref turns);
+                    UiPanels.Wrapped("Session only. Damage is rolled at the start of the target's turn.");
+                }
+                else turns = stacks.Initial;
+                valid &= moodleInput(ref moodle, stacks == null ? 60 : duration);
             }
             damage = new(Math.Clamp(count, 0, 20), Math.Clamp(sides, 1, 200), type == "dot" ? Math.Clamp(turns, 1, 50) : 0);
             valid &= damage.Count > 0 || amount > 0;
@@ -107,7 +114,8 @@ internal readonly ref struct EffectEditor(
             else if (type != "display") ImGui.InputInt(isArmor ? "Armor HP" : type == "hunting-risk" ? "Risk change (%)" : "Bonus or penalty", ref amount);
             if (proximity == null)
             {
-                ImGui.InputInt("Duration (seconds)", ref duration);
+                if (EffectCompatibility.SupportsStacks(type)) stacks = DrawStacks(draft.Stacks, ref duration, false, 1);
+                if (stacks == null) ImGui.InputInt("Duration (seconds)", ref duration);
                 duration = Math.Clamp(duration, 15, 86400);
                 valid = isKill ? onKill is { Length: > 0 } : type == "display" || amount != 0;
             }
@@ -137,7 +145,7 @@ internal readonly ref struct EffectEditor(
 
         var edited = draft with
         {
-            Name = name, DurationSeconds = isDispel || instant ? 0 : duration, Modifier = type,
+            Name = name, Stacks = stacks, DurationSeconds = isDispel || instant && stacks == null ? 0 : duration, Modifier = type,
             Amount = savedAmount, Damage = damage,
             Ability = usesAbility ? SkillAbilities[ability] : null, Moodle = isDispel || instant && type != "dot" ? null : moodle, Dispel = dispel,
             Resource = resource, RestoreFull = restoreFull, AllowOverflow = allowOverflow, Proximity = proximity, OnKill = onKill
@@ -171,7 +179,31 @@ internal readonly ref struct EffectEditor(
         return children;
     }
 
-    private StatusProximity DrawProximityRule(Guid effectId, StatusProximity rule)
+    private static EffectStacks? DrawStacks(EffectStacks? saved, ref int duration, bool damage, int count)
+    {
+        var enabled = saved != null;
+        ImGui.Checkbox("Use duration stacks", ref enabled);
+        if (!enabled) return null;
+        if (duration == 0) duration = 60;
+        ImGui.InputInt("Seconds per stack", ref duration);
+        duration = Math.Clamp(duration, 15, 86400);
+        var turns = saved?.UseTurns ?? true;
+        ImGui.Checkbox("Use turns in combat", ref turns);
+        var initial = saved?.Initial ?? Math.Clamp(count, 1, 50);
+        ImGui.SliderInt("Starting stacks", ref initial, 1, 50);
+        string[] modes = ["refresh", "extend", "replace", "ignore"];
+        var mode = Math.Max(0, Array.IndexOf(modes, saved?.Reapply));
+        ImGui.Combo("Reapply", ref mode, modes, modes.Length);
+        var maximum = Math.Max(initial, saved?.Maximum ?? initial);
+        if (mode == 1) ImGui.SliderInt("Maximum duration stacks", ref maximum, initial, 50);
+        var power = saved?.PowerLimit ?? 1;
+        if (mode < 2) ImGui.SliderInt("Maximum power", ref power, 1, 10);
+        UiPanels.Wrapped(damage ? "Each stack consumed deals damage. Power multiplies each roll."
+            : "Reapplying can raise power. Conditional sources last only while their condition holds.");
+        return new(initial, mode == 1 ? maximum : initial, mode < 2 ? power : 1, turns, modes[mode]);
+    }
+
+    public StatusProximity DrawProximityRule(Guid effectId, StatusProximity rule)
     {
         UiPanels.Wrapped("Use a skill or item in a session, or grant an always-active spell for nearby players.");
         var mode = rule.Mode == "aura" ? 1 : 0;

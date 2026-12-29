@@ -9,14 +9,15 @@ namespace AmorRP.Plugin.Tests;
 public class TerrainEffectPickerTests
 {
     [Fact]
-    public void Moodle_only_is_selectable_once_for_occupancy()
+    public void Moodle_only_is_selectable_once_for_occupancy_and_traps()
     {
         var wet = new StatusEffect(Guid.NewGuid(), 2, "Wet", 60, "display", 0, null,
             new("Wet", "", 200002, 60, true));
         Assert.True(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainAlways, []));
         Assert.False(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainAlways, [new(wet.Id, 1)]));
         Assert.False(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainTurnStart, []));
-        Assert.False(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainTrap, []));
+        Assert.True(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainTrap, []));
+        Assert.False(TerrainEffectPicker.CanAdd(wet, EffectUse.TerrainTrap, [new(wet.Id, 1)]));
     }
 
     [Fact]
@@ -34,6 +35,6 @@ public class TerrainEffectPickerTests
         Assert.Equal(wet.Id, selected);
         Assert.False(always.TryResolve(EditorFolders.CreatorKey("abilities", wet.Id), out _));
         Assert.False(Options(EffectUse.TerrainTurnStart).TryResolve(key, out _));
-        Assert.False(Options(EffectUse.TerrainTrap).TryResolve(key, out _));
+        Assert.True(Options(EffectUse.TerrainTrap).TryResolve(key, out _));
     }
 }

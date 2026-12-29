@@ -117,10 +117,12 @@ public sealed class RevivalWorker(IServiceScopeFactory scopes, ILogger<RevivalWo
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<CombatService>().ReviveExpired(stoppingToken);
+                await using var effects = scopes.CreateAsyncScope();
+                await effects.ServiceProvider.GetRequiredService<CombatService>().TickEffects(stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                log.LogWarning(ex, "Could not restore expired death timers. Retrying.");
+                log.LogWarning(ex, "Could not advance death or effect timers. Retrying.");
             }
         }
     }

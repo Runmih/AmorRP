@@ -174,14 +174,14 @@ public sealed partial class CombatService
 
     internal sealed class SessionEnemy(PlaySessionRow room, PlaySessionFigurine figure, DateTimeOffset now)
     {
-        private readonly List<PlaySessionEnemyEffect> active = (figure.Effects ?? []).Where(effect => effect.ExpiresAt > now).ToList();
+        private readonly List<PlaySessionEnemyEffect> active = (figure.Effects ?? []).Where(effect => effect.ExpiresAt > now || effect.Clock != null).ToList();
         private bool effectsChanged;
         public PlaySessionEnemyStats Stats { get; private set; } = figure.Enemy!;
         public int ArmorClass => Stats.ArmorClass + Modifier("ac");
 
         public int Modifier(string category)
         {
-            var amounts = active.Where(effect => effect.Definition.Modifier == category).Select(effect => effect.Definition.Amount).Append(0);
+            var amounts = active.Where(effect => effect.Definition.Modifier == category).Select(effect => effect.Definition.Amount * (effect.Clock?.Power ?? 1)).Append(0);
             return amounts.Max() + amounts.Min();
         }
 
@@ -205,6 +205,21 @@ public sealed partial class CombatService
             return remaining == amount ? null : new(amount - remaining);
         }
 
+        public void AdvanceClocks(bool turn)
+        {
+            foreach (var item in active.Where(i => i.Clock != null).ToArray())
+            {
+                var (next, ticks) = item.Clock!.Advance(item.Definition, now, room.Encounter != null, turn);
+                if (next == item.Clock) continue;
+                effectsChanged = true;
+                active.Remove(item);
+                if (next != null) active.Add(item with { Clock = next, ExpiresAt = next.Expiry(item.Definition) });
+                if (item.Definition.Modifier == "dot")
+                    for (var i = 0; i < ticks && Stats.HitPoints > 0; i++)
+                        Damage(RollEffect(item.Definition) * item.Clock.Power);
+            }
+        }
+
         public (bool Applied, string? Message) Apply(StatusEffect effect)
         {
             if (effect.Modifier == "damage")
@@ -213,13 +228,13 @@ public sealed partial class CombatService
                 Damage(RollEffect(effect));
                 return (true, $"{effect.Name} · {hp - Stats.HitPoints} HP lost");
             }
-            if (PlaySessionService.Turns(room) != null && (effect.Modifier is StatusEffect.Stun or "dot" || effect.Dispel != null))
+            if (effect.Stacks == null && PlaySessionService.Turns(room) != null && (effect.Modifier is StatusEffect.Stun or "dot" || effect.Dispel != null))
             {
                 PlaySessionService.UpdateStun(room, figure.Id, effect);
                 if (effect.Modifier == "dot") return (true, $"{effect.Name} · {effect.Damage!.Turns} turns");
                 if (effect.Modifier == StatusEffect.Stun) return (true, $"Stunned for {effect.Amount} turn(s)");
             }
-            if (effect.Modifier == "dot") return (false, "Requires combat");
+            if (effect.Modifier == "dot" && effect.Stacks == null) return (false, "Requires combat");
             if (effect.Dispel is { } dispel)
             {
                 var removed = active.Where(item => MatchesDispel(item.Definition, dispel)).ToArray();
@@ -228,7 +243,15 @@ public sealed partial class CombatService
                 return (true, removed.Length == 0 ? "No matching effects to dispel" : "Dispelled " + string.Join(", ", removed.Select(item => item.Definition.Name).Order(StringComparer.OrdinalIgnoreCase)));
             }
             if (active.Any(item => item.Definition.Id == effect.Id && item.Definition.Revision != effect.Revision)) return (false, null);
+            var previous = active.FirstOrDefault(item => item.Definition.Id == effect.Id);
             active.RemoveAll(item => item.Definition.Id == effect.Id);
+            if (effect.Stacks != null)
+            {
+                var clock = EffectClock.Apply(effect, previous?.Clock, now, room.Encounter != null);
+                active.Add(new(effect, clock.Expiry(effect), Clock: clock));
+                effectsChanged = true;
+                return (true, effect.Name);
+            }
             active.Add(new(effect, now.AddSeconds(effect.DurationSeconds), effect.Modifier == StatusEffect.ArmorHp ? effect.Amount : null));
             effectsChanged = true;
             return (true, null);
@@ -236,7 +259,7 @@ public sealed partial class CombatService
 
         private static bool MatchesDispel(StatusEffect effect, StatusDispel dispel) => dispel.Kind == "specific"
             ? effect.Id == dispel.EffectId
-            : (effect.Amount < 0 || effect.Amount == 0 && effect.Moodle?.Debuff == true) == (dispel.Kind == "debuffs");
+            : (effect.Modifier == "dot" || effect.Amount < 0 || effect.Amount == 0 && effect.Moodle?.Debuff == true) == (dispel.Kind == "debuffs");
 
         public void Save()
         {

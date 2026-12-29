@@ -2,7 +2,8 @@ namespace AmorRP.Contracts.Inventory;
 
 public sealed record EffectDamage(int Count, int Sides, int Turns);
 
-public sealed record StatusEffectReference(Guid Id, int Revision);
+public sealed record StatusEffectReference(Guid Id, int Revision,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Delivery = null);
 
 public sealed record StatusDispel(string Kind, Guid? EffectId = null);
 
@@ -23,12 +24,14 @@ public sealed record StatusEffect(Guid Id, int Revision, string Name, int Durati
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AllowOverflow = false,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusProximity? Proximity = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StatusEffectReference[]? OnKill = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] EffectDamage? Damage = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] EffectDamage? Damage = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] EffectStacks? Stacks = null)
 {
     public const string Resurrection = "resurrection";
     public const string Stun = "stun";
     public const string ArmorHp = "armor-hp";
     public const string KillTrigger = "on-kill";
     public const int MaximumKillEffects = 16;
+    public StatusEffectReference ItemLink() => new(Id, Revision, Proximity is { OnUse: true } ? Proximity : null);
     public StatusEffectReference Reference() => new(Id, Revision);
 }

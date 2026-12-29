@@ -64,8 +64,8 @@ records current acceptance status; this checklist describes what to verify.
   Moodle-only effect onto Always on terrain. Save, reload, and move the guest onto
   it outside combat. Check the guest's session icon and actual in-game Moodle.
   Close the session window, reopen it, then move off the tile during combat.
-  Both icons should clear after synchronization. Trigger a trap with a timed
-  modifier on the guest. Verify the guest gets the Moodle and the host does not.
+  Both icons should clear after synchronization. Trigger a trap with a Moodle-only effect and a timed
+  modifier on the guest. Verify both icons reach only the guest and expire on schedule.
   Test a stun and turn damage, then end combat and verify removal. Check that
   unrelated Moodles remain. Drag a saved effect into a skill, then that saved
   skill into an enemy. Reopen both entries and verify the links.

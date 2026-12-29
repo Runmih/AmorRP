@@ -75,7 +75,7 @@ and editor share `TerrainAppearance`. Index zero stays reserved for erasing.
 
 To check the UI in game, open **Content Creator → + Create → Terrain**.
 Choose Automatic, search for a saved Moodle-only effect, drag it to Always on
-and verify that turn start rejects it. Switch to a skill and return to the tile.
+and verify that turn start rejects it. Drag the same effect onto a trap. Switch to a skill and return to the tile.
 Confirm the draft survived, then save and reload to verify the link.
 
 The plugin files below default to `Features/Seasons`. Server paths start at

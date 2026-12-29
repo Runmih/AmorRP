@@ -32,15 +32,10 @@ public sealed partial class FoundationTests
         await Command<EditorFolders>(host, HttpMethod.Put, folders, new EditorFolderEdit(0, "create", folder, "Test"));
         var terrain = TerrainLibrary.Default with { Tiles = [.. TerrainLibrary.Default.Tiles, new("Grass", "Floor", "446633", "")], NewFolder = folder };
         terrain.Tiles[5] = terrain.Tiles[5] with { Mode = "automatic", Always = [gravity.Reference(), wet.Reference()], TurnStart = [fire.Reference()] };
-        terrain.Tiles[6] = terrain.Tiles[6] with { Mode = "trap", Hidden = true, Damage = new(1, 1, 2), Manual = [gravity.Reference(), fire.Reference()] };
-        foreach (var invalid in new[]
-        {
-            terrain.Tiles[5] with { TurnStart = [wet.Reference()] },
-            terrain.Tiles[6] with { Manual = [wet.Reference()] }
-        })
+        terrain.Tiles[6] = terrain.Tiles[6] with { Mode = "trap", Hidden = true, Damage = new(1, 1, 2), Manual = [gravity.Reference(), fire.Reference(), wet.Reference()] };
         {
             var rejected = terrain with { Tiles = [.. terrain.Tiles] };
-            rejected.Tiles[5] = invalid;
+            rejected.Tiles[5] = terrain.Tiles[5] with { TurnStart = [wet.Reference()] };
             using var requestInvalid = Request(HttpMethod.Put, root + "/combat/terrain", rejected);
             using var responseInvalid = await host.SendAsync(requestInvalid, ct);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, responseInvalid.StatusCode);
@@ -126,12 +121,21 @@ public sealed partial class FoundationTests
         Assert.Equal(hp - 6, (await Sheet()).HitPoints);
         await Trap("effects");
         Assert.Equal(hp - 7, (await Sheet()).HitPoints);
-        var trapped = Assert.Single(await Personal(guest), g => g.Effect.Name == "Gravity");
+        var applied = await Personal(guest);
+        var timedWet = Assert.Single(applied, g => g.Effect.Name == "Wet");
+        Assert.Equal(wet.Moodle, timedWet.Effect);
+        Assert.Equal(clock.UtcNow.AddSeconds(wet.DurationSeconds).ToUnixTimeMilliseconds(),
+            timedWet.ExpiresAt!.Value.ToUnixTimeMilliseconds());
+        Assert.Contains((await View(host)).Moodles![id], icon => icon.Effect == timedWet.Effect && icon.ExpiresAt == timedWet.ExpiresAt);
+        var trapped = Assert.Single(applied, g => g.Effect.Name == "Gravity");
         Assert.NotNull(trapped.ExpiresAt);
-        Assert.DoesNotContain(await Personal(host), g => g.Effect.Name == "Gravity");
+        Assert.DoesNotContain(await Personal(host), g => g.Effect.Name is "Gravity" or "Wet");
         Assert.Contains((await View(host)).Moodles![id], icon => icon.Effect == trapped.Effect && icon.ExpiresAt == trapped.ExpiresAt);
         view = await View(guest);
         Assert.False(view.Encounter!.Acted);
         Assert.Contains(view.Rolls, r => r.Action.Contains("Rolled"));
+        clock.UtcNow = clock.UtcNow.AddSeconds(wet.DurationSeconds + 1);
+        Assert.DoesNotContain(await Personal(guest), g => g.Effect.Name == "Wet");
+        Assert.DoesNotContain((await View(host)).Moodles?.GetValueOrDefault(id) ?? [], icon => icon.Effect.Name == "Wet");
     }
 }

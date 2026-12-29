@@ -56,7 +56,11 @@ public sealed partial class PlaySessionService
             figures.Single(f => f.Id == unit.Pawn).Enemy!.HitPoints > 0);
         ApiFault.Require(first >= 0, 409, "no_units", "No standing units.");
         Store(room, new(Guid.NewGuid(), order, first));
-        await TriggerTile(db, combat, room, order[first].Pawn, time.GetUtcNow(), ct);
+        var now = time.GetUtcNow();
+        foreach (var actor in order.Select(u => u.Player).OfType<Guid>())
+            await combat.PlayerClocks(season.Id, actor, true, false, now, ct);
+        CombatService.EnemyClocks(room, null, now);
+        await TriggerTile(db, combat, room, order[first].Pawn, now, ct);
     }
 
     private Task AdvanceTurn(PlaySessionRow room, SessionEncounter battle, CancellationToken ct) =>
@@ -77,6 +81,10 @@ public sealed partial class PlaySessionService
             Store(room, next);
             foreach (var pawn in starts)
             {
+                if (battle.Order.First(u => u.Pawn == pawn).Player is { } actor)
+                    await service.PlayerClocks(room.SeasonId, actor, true, true, now, ct);
+                else CombatService.EnemyClocks(room, pawn, now);
+                if (Turns(room)?.Order.Any(u => u.Pawn == pawn) != true) continue;
                 await TriggerTile(db, service, room, pawn, now, ct);
                 var unit = Turns(room)?.Order.FirstOrDefault(x => x.Pawn == pawn);
                 if (unit == null) continue;

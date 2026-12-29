@@ -99,6 +99,18 @@ The session view supplies its room. Personal and combat reads use the character'
 current battle or the selected joined session. A room-specific effect ends when
 its source disappears. The original saved effect revision remains authoritative.
 
+A skill or item can attach a proximity rule to its revision link. Skills retain
+the link and items snapshot the resolved rule. Existing proximity definitions
+remain valid. Conditional grants bypass duration stacks. Each effect kind must
+explicitly declare duration stack support in the compatibility table.
+
+For independent grants, EffectClock computes duration and power separately.
+Only the server writes the clock into a grant snapshot or enemy state. Combat
+transitions, turn starts and the five-second background worker use the same
+transition function under the season lock. Damage and the new clock commit in
+one transaction. A paused clock has no real-time deadline and uses a renewable
+Moodle. Existing unconfigured turn damage and stun keep their encounter rules.
+
 `MoodleService` adds ownership and character condition icons. Turn-based stun and
 damage share one icon list for both views. The board shows turns remaining and
 the personal feed uses a renewable grant until the turn effect clears. Enemy

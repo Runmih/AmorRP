@@ -102,8 +102,10 @@ public sealed partial class FoundationTests
         Assert.Empty(tree.Placements);
     }
 
-    [Fact]
-    public async Task Proximity_effects_require_matching_session_reports_and_refresh_as_players_move()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Proximity_effects_require_matching_session_reports_and_refresh_as_players_move(bool linked)
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -139,14 +141,15 @@ public sealed partial class FoundationTests
         var bearer = new StatusEffect(Guid.NewGuid(), 0, "Torch bearer", 60, "stat", 4, "CHA",
             new("Torch bearer", "The torch guides you.", 200003, 60, false));
         bearer = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + bearer.Id, bearer);
+        var delivery = new StatusProximity("aura", group.Id, null, 5, 1, OnUse: true, SelfEffect: bearer.Reference());
         var torchEffect = new StatusEffect(Guid.NewGuid(), 0, "Torchlight", 60, "stat", 4, "WIS",
-            new("Torchlight", "There is a light nearby.", 200002, 60, false),
-            Proximity: new("aura", group.Id, null, 5, 1, OnUse: true, SelfEffect: bearer.Reference()));
+            new("Torchlight", "There is a light nearby.", 200002, 60, false), Proximity: linked ? null : delivery);
         torchEffect = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + torchEffect.Id, torchEffect);
+        var torchLink = torchEffect.Reference() with { Delivery = linked ? delivery : null };
         var categories = (await host.GetFromJsonAsync<CategoryPage>(root + "/categories", ct))!.Items;
         var category = Assert.Single(categories, row => row.AllowedTypeIds.Contains("other")).Id;
         var torch = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
-            "other", "Torch", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference(), AppliesWhileCarried: true));
+            "other", "Torch", category, "", true, new(1, ""), StatusEffect: torchLink, AppliesWhileCarried: true));
         var carried = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, torch.Id, torch.Revision, 1));
         async Task<MoodleGrant[]> Moodles(HttpClient client) =>
             (await client.GetFromJsonAsync<MoodleGrants>("/api/v2/me/moodle-effects", ct))!.Active;
@@ -199,7 +202,7 @@ public sealed partial class FoundationTests
         Assert.Equal(-1, (await Check("WIS")).Modifier);
         Assert.Equal(-1, (await CheckBearer()).Modifier);
         var consumable = await Command<Definition>(host, HttpMethod.Post, root + "/item-definitions", new DefinitionWrite(
-            "other", "Torch potion", category, "", true, new(1, ""), StatusEffect: torchEffect.Reference()));
+            "other", "Torch potion", category, "", true, new(1, ""), StatusEffect: torchLink));
         var potion = await Command<Holding>(host, HttpMethod.Post, root + "/inventory/rewards", new ItemReward(allyId, consumable.Id, consumable.Revision, 1));
         await Command<ConsumptionResult>(ally, HttpMethod.Post, root + $"/inventory/{potion.Id}/use", new ConsumptionRequest(potion.Version, false, ""));
         Assert.Equal(1, (await Check("WIS")).Modifier);
@@ -224,8 +227,10 @@ public sealed partial class FoundationTests
         Assert.Empty(await Moodles(ally));
     }
 
-    [Fact]
-    public async Task Passive_spells_follow_current_access_outside_sessions_and_cannot_be_cast()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Passive_spells_follow_current_access_outside_sessions_and_cannot_be_cast(bool linked)
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory(); await Migrate(factory);
@@ -238,10 +243,10 @@ public sealed partial class FoundationTests
         var pack = new StatusEffect(Guid.NewGuid(), 0, "Maid company", 15, "check", 2, "CHA",
             new("Maid company", "Stay close.", 200001, 15, false), Proximity: new("pack", group.Id, null, 5, 2, OnUse: true));
         pack = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + pack.Id, pack);
-        var constitution = pack with { Id = Guid.NewGuid(), Revision = 0, Name = "Maid resilience", Modifier = "stat", Ability = "CON", Moodle = null };
+        var constitution = pack with { Proximity = linked ? null : pack.Proximity, Id = Guid.NewGuid(), Revision = 0, Name = "Maid resilience", Modifier = "stat", Ability = "CON", Moodle = null };
         constitution = await Command<StatusEffect>(owner, HttpMethod.Put, root + "/status-effects/" + constitution.Id, constitution);
         var spell = new CombatSkill(Guid.NewGuid(), "Maid company", "", "spell", "spark", "self", "automatic", "CHA", 10,
-            [new("status", Status: pack.Reference()), new("status", Status: constitution.Reference())], AlwaysActive: true);
+            [new("status", Status: pack.Reference()), new("status", Status: constitution.Reference() with { Delivery = linked ? pack.Proximity : null })], AlwaysActive: true);
         var library = await Command<SkillLibrary>(owner, HttpMethod.Put, root + "/combat/skills", new SkillLibrary(1, [spell]));
         var senior = new SeasonClass(Guid.NewGuid(), "Senior maid", "", [], [spell.Id]);
         var junior = new SeasonClass(Guid.NewGuid(), "Junior maid", "", [], [spell.Id]);

@@ -47,7 +47,8 @@ public sealed record PlaySessionBoardLayout(int GridSize, int CellSize, [propert
     [JsonIgnore] public int CellCount => Columns * RowCount;
 }
 public sealed record PlaySessionEnemyStats(string Name, int HitPoints = 10, int MaxHitPoints = 10, int Movement = 6, int ArmorClass = 10);
-public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt, int? ArmorPoints = null);
+public sealed record PlaySessionEnemyEffect(StatusEffect Definition, DateTimeOffset ExpiresAt, int? ArmorPoints = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] EffectClock? Clock = null);
 public sealed record PlaySessionFigurine(Guid Id, int Index, Guid? OwnerId, string Label, int Version = 1,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyStats? Enemy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlaySessionEnemyEffect[]? Effects = null,

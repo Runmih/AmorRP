@@ -71,11 +71,7 @@ public sealed partial class SeasonsPanel
             }
             if (effectLibrary.Current != null)
             {
-                var editor = new EffectEditor(effectLibrary,
-                    communityGroups.Select(group => (group.Id, group.Name)),
-                    (classState?.Policy.Classes ?? []).Select(entry => (entry.Id, entry.Name)),
-                    CreatorEffect, (label, ids) => CreatorSlot(label, "classes", ids), FocusTreeEntryName,
-                    (ref MoodleEffect? value, int duration) => DrawMoodleEditor("Show a Moodle", ref value, durationOverride: duration));
+                var editor = CreateEffectEditor();
                 if (editor.Draw() is { } edited)
                     Mutate("PUT", StatusEffectsPath + "/" + edited.Id, edited);
             }
@@ -94,6 +90,13 @@ public sealed partial class SeasonsPanel
                 "debuffs" => "Instant · Removes all active debuffs",
                 _ => "Instant · Removes a specific effect"
             };
+        if (effect.Stacks is { } stacks && effect.Proximity == null && !whileCarried)
+        {
+            var timing = stacks.UseTurns ? " or 1 turn" : "";
+            var label = effect.Damage is { } damage ? $"{damage.Count}d{damage.Sides} + {effect.Amount} damage"
+                : StatusSummary(effect with { Stacks = null }).Split(" · ")[0];
+            return $"{label} · {stacks.Initial} stacks · {effect.DurationSeconds}s{timing} each · {stacks.Reapply} · power up to {stacks.PowerLimit}";
+        }
         if (effect.Damage is { } roll) return $"{roll.Count}d{roll.Sides} + {effect.Amount} damage" + (roll.Turns > 0 ? $" for {roll.Turns} turns" : "");
         if (effect.Modifier == StatusEffect.Stun) return $"Stun · {effect.Amount} turn(s) / {effect.DurationSeconds}s outside combat";
         if (effect.Modifier == StatusEffect.Resurrection) return "Resurrection · Full HP and AP";
@@ -121,8 +124,15 @@ public sealed partial class SeasonsPanel
             + (effect.Moodle is { } visual ? $" · {visual.Name} Moodle" : "");
     }
 
+    private EffectEditor CreateEffectEditor() => new(effectLibrary,
+                    communityGroups.Select(group => (group.Id, group.Name)),
+                    (classState?.Policy.Classes ?? []).Select(entry => (entry.Id, entry.Name)),
+                    CreatorEffect, (label, ids) => CreatorSlot(label, "classes", ids), FocusTreeEntryName,
+                    (ref MoodleEffect? value, int duration) => DrawMoodleEditor("Show a Moodle", ref value, durationOverride: duration));
+
     private StatusEffect? StatusRevision(StatusEffectReference? selected, StatusEffect? pinned) =>
-        statusEffects.FirstOrDefault(effect => effect.Reference() == selected) ?? (pinned?.Reference() == selected ? pinned : null);
+        selected == null ? null : statusEffects.FirstOrDefault(effect => effect.Id == selected.Id && effect.Revision == selected.Revision)
+            ?? (pinned?.Id == selected.Id && pinned.Revision == selected.Revision ? pinned : null);
 
     private StatusEffectReference? DrawStatusSelector(StatusEffectReference? selected, EffectUse use, StatusEffect? pinned = null,
         bool proximityOnly = false)
@@ -138,8 +148,20 @@ public sealed partial class SeasonsPanel
         }
         if (CreatorEffect(proximityOnly ? "+ Add proximity effect" : "+ Add effect", e =>
             e.Supports(use)
-            && (!proximityOnly || e.Proximity != null)) is { } added) selected = added.Reference();
-        if (StatusRevision(selected, pinned) is { } preview) ImGui.TextDisabled(StatusSummary(preview, use == EffectUse.Carried));
+            && (!proximityOnly || e.Proximity != null || e.Supports(EffectUse.Proximity))) is { } added) selected = added.Reference();
+        if (selected != null && StatusRevision(selected, pinned) is { } preview)
+        {
+            if (preview.Supports(EffectUse.Proximity) && (preview.Proximity == null || selected.Delivery != null))
+            {
+                var nearby = proximityOnly || selected.Delivery != null;
+                if (!proximityOnly) ImGui.Checkbox("Deliver by proximity", ref nearby);
+                var rule = nearby ? CreateEffectEditor().DrawProximityRule(preview.Id,
+                    selected.Delivery ?? new("pack", Guid.Empty, null, 5, 3, OnUse: true)) : null;
+                selected = selected with { Delivery = rule };
+                preview = preview with { Proximity = rule };
+            }
+            ImGui.TextDisabled(StatusSummary(preview, use == EffectUse.Carried));
+        }
         return selected;
     }
 }

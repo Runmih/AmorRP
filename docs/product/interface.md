@@ -58,10 +58,30 @@ between effect and enemy drafts in the tree without losing edits. Drafts stay
 in memory and links use the last saved version. Each editor keeps
 its own permissions. Player badges stay in Community.
 
+For a skill, spell or item, add a saved modifier and enable **Deliver by proximity**
+to configure Pack or Aura on that link. Pack counts eligible nearby allies up to
+its cap. Aura grants the effect to nearby recipients. Existing effects with their
+own proximity settings continue to use those settings.
+
+Choose **Use duration stacks** on a timed modifier, Moodle-only effect or damage
+over time. Set the seconds per stack and starting count. With **Use turns in combat**,
+each subsequent target turn consumes one stack. Leaving combat resumes the timer,
+including any partial interval if no turn consumed it. Each consumed poison stack
+deals one damage roll multiplied by power. Remaining stacks and power appear in
+the Moodle description. Conditional grants from terrain, proximity, equipment
+and carried items still end with their source.
+
+| Reapply | Duration | Power |
+| --- | --- | --- |
+| Refresh | Restart with the initial count | Increase up to the cap |
+| Extend | Add the initial count up to the maximum, preserving the next tick | Increase up to the cap |
+| Replace | Restart with the initial count | Reset to one |
+| Ignore | Unchanged | Unchanged |
+
 For automatic terrain, choose **Always on** to display a Moodle while a player
 stands on the tile. The player also receives the effect through Moodles when
-the integration is available. Leaving removes both icons after synchronization. Moodle-only effects are
-unavailable for turn-start triggers and traps.
+the integration is available. Leaving removes both icons after synchronization. Traps can apply a
+Moodle-only effect for its saved duration. Turn start still excludes these effects.
 
 The season owner can create folders, right-click for subfolders and drag saved
 entries or folders onto a folder or the Library root. Removing a folder moves

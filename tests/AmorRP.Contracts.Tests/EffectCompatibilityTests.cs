@@ -21,7 +21,7 @@ public class EffectCompatibilityTests
     [Theory]
     [InlineData(EffectUse.TerrainAlways, "display ac attack check stat")]
     [InlineData(EffectUse.TerrainTurnStart, "ac attack check stat recover stun damage dot")]
-    [InlineData(EffectUse.TerrainTrap, "ac attack check stat recover stun damage dot")]
+    [InlineData(EffectUse.TerrainTrap, "display ac attack check stat recover stun damage dot")]
     [InlineData(EffectUse.Equipment, "display ac attack check stat hunting-risk")]
     [InlineData(EffectUse.AuraBearer, "display ac attack check stat hunting-risk")]
     [InlineData(EffectUse.Carried, "ac attack check stat hunting-risk")]

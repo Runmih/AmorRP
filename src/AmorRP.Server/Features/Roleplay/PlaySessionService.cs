@@ -215,7 +215,14 @@ public sealed partial class PlaySessionService(AmorDbContext db, SessionAccess s
             var roster = await Players(seasonId, id).ToArrayAsync(ct);
             var player = roster.FirstOrDefault(row => row.CharacterId == actor);
             ApiFault.Require(player != null, 404, "not_found", "Session not found.");
+            var before = Turns(room);
             await ApplyEdit(season, room, player!, roster, edit, receipt, now, ct);
+            var after = db.Entry(room).State == EntityState.Deleted ? null : Turns(room);
+            var participants = after?.Order.Select(u => u.Player).OfType<Guid>().ToHashSet() ?? [];
+            foreach (var departed in (before?.Order ?? []).Select(u => u.Player).OfType<Guid>().Except(participants))
+                await combat.PlayerClocks(seasonId, departed, false, false, now, ct);
+            if (before != null && after == null && db.Entry(room).State != EntityState.Deleted)
+                CombatService.EnemyClocks(room, null, now);
         }
         if (edit.Action != "enemy_attack") receipt.Summary = "Updated the roleplay session.";
         var result = await commands.SaveAsync(h, receipt, new CommandResult<Guid>(receipt.Id, id), ct);

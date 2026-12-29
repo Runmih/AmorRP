@@ -168,7 +168,7 @@ public sealed class CatalogService(AmorDbContext db, SessionAccess sessions, Sea
                 "invalid_gear_effect", "Only consumable recipes can apply a status effect.");
             var previousStackSize = CraftingTypes.HasStackLimit(body.TypeId) ? previous?.MaxStackSize : null;
             if (body.TypeId == CraftingTypes.TempArmor) previousStackSize ??= 1;
-            var effect = await effects.FindAsync(communityId, body.StatusEffect, ct);
+            var effect = await effects.FindAsync(communityId, body.StatusEffect, ct, allowDelivery: true);
             ApiFault.Require(body.AppliesWhileCarried || effect == null || effect.Supports(EffectUse.Consumable),
                 422, "invalid_consumable_effect", "Choose a consumable effect.");
             var targeting = body.Potion!.Target;

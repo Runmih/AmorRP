@@ -180,6 +180,7 @@ public sealed partial class SeasonsPanel
             foreach (var effect in active)
             {
                 var duration = effect.WhileCarried ? "While carried" : effect.Proximity ? "Nearby"
+                    : effect.RemainingStacks is { } stacks && effect.ExpiresAt == DateTimeOffset.MaxValue ? $"{stacks} turns left"
                     : TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((effect.ExpiresAt - now).TotalSeconds))).ToString("g");
                 ImGui.TextUnformatted($"{effect.Name}  {Signed(effect.Amount)}  ·  {duration}");
             }

@@ -81,7 +81,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
                 .ToArrayAsync(ct);
             ApiFault.Require(count.Count(row => !row.Retired) < 256, 409, "status_library_full", "The season has reached its status effect limit.");
         }
-        var visual = body.Moodle == null ? null : body.Moodle with { DurationSeconds = body.Modifier == "dot" ? 60 : body.DurationSeconds };
+        var visual = body.Moodle == null ? null : body.Moodle with { DurationSeconds = body.Modifier == "dot" && body.Stacks == null ? 60 : body.DurationSeconds };
         var updated = body with { Revision = current + 1, Name = body.Name.Trim(), Moodle = MoodleService.Decode(MoodleService.Encode(visual)) };
         db.StatusEffectRevisions.Add(new() { CommunityId = seasonId, Id = id, Revision = updated.Revision, EffectJson = Encode(updated) });
         var op = commands.New(http, scope, body, actor, seasonId, "status_effect.save");
@@ -153,11 +153,12 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
 
     private static bool ValidEffect(StatusEffect effect)
     {
+        if (effect.Stacks != null && !effect.Stacks.ValidFor(effect)) return false;
         if (effect.Modifier is "damage" or "dot")
             return effect.Damage is { Count: >= 0 and <= 20, Sides: >= 1 and <= 200 } roll
                 && (effect.Modifier == "dot" ? roll.Turns is >= 1 and <= 50 : roll.Turns == 0)
                 && effect.Amount is >= 0 and <= 10000 && effect.Amount + roll.Count > 0
-                && effect.DurationSeconds == 0 && effect.Proximity == null && (effect.Modifier == "dot" || effect.Moodle == null)
+                && (effect.DurationSeconds == 0 || effect.Stacks != null) && effect.Proximity == null && (effect.Modifier == "dot" || effect.Moodle == null)
                 && effect.Dispel == null && effect.OnKill == null && effect.Resource == null && effect.Ability == null;
         if (effect.Damage != null) return false;
         if (effect.Modifier == StatusEffect.KillTrigger)
@@ -209,14 +210,26 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         _ => false
     };
 
-    internal async Task<StatusEffect?> FindAsync(Guid season, StatusEffectReference? reference, CancellationToken ct)
+    internal async Task<StatusEffect?> FindAsync(Guid season, StatusEffectReference? reference, CancellationToken ct, bool allowDelivery = false)
     {
         if (reference == null) return null;
         var json = await db.StatusEffectRevisions.AsNoTracking()
             .Where(row => row.CommunityId == season && row.Id == reference.Id && row.Revision == reference.Revision)
             .Select(row => row.EffectJson).SingleOrDefaultAsync(ct);
         ApiFault.Require(json != null, 422, "unknown_status_effect", "Choose a saved status effect from this season.");
-        return Decode(json);
+        var effect = Decode(json)!;
+        if (reference.Delivery is not { } rule) return effect;
+        ApiFault.Require(allowDelivery && effect.Supports(EffectUse.Proximity) && rule.OnUse &&
+            rule.SelfEffect?.Delivery == null && ValidEffect(effect with { Proximity = rule, Stacks = null }),
+            422, "invalid_delivery", "Choose a compatible proximity modifier and source.");
+        var validSource = rule.GroupId is { } group
+            ? await db.Groups.AnyAsync(g => g.Id == group && g.CommunityId == season && !g.Deleted, ct)
+            : SeasonClassService.Classes((await db.Seasons.FindAsync([season], ct))!).Any(c => c.Id == rule.ClassId);
+        ApiFault.Require(validSource, 422, "invalid_proximity_source", "Choose an existing group or class.");
+        if (rule.SelfEffect is { } self)
+            ApiFault.Require(self.Id != effect.Id && (await FindAsync(season, self, ct))?.Supports(EffectUse.AuraBearer) == true,
+                422, "invalid_aura_self_effect", "Choose a valid effect for the bearer.");
+        return effect with { Proximity = rule, Stacks = null };
     }
 
     internal async Task<(bool Applied, string? Message)> ApplyAsync(Guid season, Guid character, StatusEffect effect, CancellationToken ct)
@@ -240,7 +253,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             var lost = await services.GetRequiredService<CombatService>().EffectDamageAsync(season, character, effect, ct);
             return (true, $"{effect.Name} · {lost} HP lost");
         }
-        if ((effect.Modifier is StatusEffect.Stun or "dot" || effect.Dispel != null)
+        if (effect.Stacks == null && (effect.Modifier is StatusEffect.Stun or "dot" || effect.Dispel != null)
             && await PlaySessionService.BattleFor(db, season, character, ct) is { } room)
         {
             var pawn = PlaySessionService.Turns(room)!.Order.Single(unit => unit.Player == character).Pawn;
@@ -248,13 +261,18 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             if (effect.Modifier == "dot") return (true, $"{effect.Name} · {effect.Damage!.Turns} turns");
             if (effect.Modifier == StatusEffect.Stun) return (true, $"Stunned for {effect.Amount} turn(s)");
         }
-        ApiFault.Require(effect.Modifier != "dot", 409, "session_only", "Turn damage requires an active encounter.");
+        ApiFault.Require(effect.Modifier != "dot" || effect.Stacks != null, 409, "session_only", "Turn damage requires an active encounter.");
         if (effect.Dispel is { } dispel)
             return (true, await DispelAsync(season, character, dispel, now, ct));
         var current = db.StatusGrants.Local.FirstOrDefault(row => row.CommunityId == season
             && row.CharacterId == character && row.StatusEffectId == effect.Id)
             ?? await db.StatusGrants.SingleOrDefaultAsync(row => row.CommunityId == season
             && row.CharacterId == character && row.StatusEffectId == effect.Id, ct);
+        var clocked = effect.Stacks != null && effect.Proximity == null;
+        var fighting = (clocked || current != null && GrantClock.Read(current) != null)
+            && await PlaySessionService.BattleFor(db, season, character, ct) != null;
+        if (current != null && GrantClock.Read(current) != null)
+            await services.GetRequiredService<CombatService>().AdvanceGrant(current, fighting, false, now, ct);
         if (current != null && current.ExpiresAt > now && Decode(current.EffectJson)!.Revision != effect.Revision)
             return (false, null);
         if (current == null)
@@ -262,6 +280,12 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             current = new() { CommunityId = season, CharacterId = character, StatusEffectId = effect.Id,
                 Id = MoodleService.EffectId(season, character, "status-effect", effect.Id.ToString("N")) };
             db.StatusGrants.Add(current);
+        }
+        if (clocked)
+        {
+            var clock = EffectClock.Apply(effect, GrantClock.Read(current), now, fighting);
+            GrantClock.Write(current, effect, clock, now);
+            return (true, $"{effect.Name} · {clock.Remaining} remaining · power {clock.Power}");
         }
         current.EffectJson = Encode(effect);
         current.ExpiresAt = now.AddSeconds(effect.DurationSeconds > 0 ? effect.DurationSeconds : StatusProximity.DefaultDuration);
@@ -318,10 +342,11 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         foreach (var grant in db.StatusGrants.Local.Where(row => row.CommunityId == season && row.CharacterId == character && row.ExpiresAt > now))
         {
             var active = Decode(grant.EffectJson)!;
-            var debuff = active.Modifier == StatusEffect.Stun || (active.Modifier == "hunting-risk" ? active.Amount > 0
+            var debuff = active.Modifier is StatusEffect.Stun or "dot" || (active.Modifier == "hunting-risk" ? active.Amount > 0
                 : active.Amount < 0 || active.Amount == 0 && active.Moodle?.Debuff == true);
             if (dispel.Kind == "specific" ? active.Id != dispel.EffectId : debuff != (dispel.Kind == "debuffs")) continue;
             grant.ExpiresAt = now;
+            if (active.Stacks != null) grant.EffectJson = Encode(active);
             removed.Add(active.Name);
         }
         return removed.Count == 0 ? "No matching effects to dispel" : "Dispelled " + string.Join(", ", removed.Order(StringComparer.OrdinalIgnoreCase));
