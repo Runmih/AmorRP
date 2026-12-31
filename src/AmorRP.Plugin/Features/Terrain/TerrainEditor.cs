@@ -13,7 +13,6 @@ internal enum TerrainAction { None, Save, Reload }
 internal readonly ref struct TerrainEditor(
     IReadOnlyList<StatusEffect> statusEffects,
     Func<string, Func<StatusEffect, bool>, StatusEffect?> pickEffect,
-    Func<StatusEffect, bool, string> summary,
     Action<Guid?> focusName)
 {
     public TerrainAction Draw(TerrainDraft draft)
@@ -104,8 +103,7 @@ internal readonly ref struct TerrainEditor(
                 links = links.Where(x => x != link).ToArray();
             ImGui.SameLine();
             var match = statusEffects.FirstOrDefault(e => e.Id == link.Id);
-            UiPanels.Wrapped(match == null ? $"Saved effect · revision {link.Revision}" : match.Name +
-                (match.Revision == link.Revision ? " · " + summary(match, use == EffectUse.TerrainAlways) : $" · revision {link.Revision}"));
+            UiPanels.Wrapped(match?.Name ?? "Saved effect");
             ImGui.PopID();
         }
         if (links.Length < 12 && pickEffect("+ Add effect", e => TerrainEffectPicker.CanAdd(e, use, links)) is { } added)

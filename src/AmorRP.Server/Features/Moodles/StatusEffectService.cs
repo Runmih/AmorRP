@@ -24,9 +24,11 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         app.MapPut("/api/v2/seasons/{seasonId}/status-effects/{effectId}", (HttpContext h, Guid seasonId, Guid effectId, StatusEffect body, StatusEffectService service, CancellationToken ct) =>
             service.SaveAsync(h, seasonId, effectId, body, ct));
         app.MapDelete("/api/v2/seasons/{seasonId}/status-effects/{effectId}", (HttpContext h, Guid seasonId, Guid effectId, StatusEffectService service, CancellationToken ct) =>
-            service.ChangeSavedAsync(h, seasonId, effectId, false, ct));
+            service.ChangeSavedAsync(h, seasonId, effectId, SavedAction.Delete, ct));
         app.MapPost("/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test", (HttpContext h, Guid seasonId, Guid effectId, StatusEffectService service, CancellationToken ct) =>
-            service.ChangeSavedAsync(h, seasonId, effectId, true, ct));
+            service.ChangeSavedAsync(h, seasonId, effectId, SavedAction.Test, ct));
+        app.MapDelete("/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test", (HttpContext h, Guid seasonId, Guid effectId, StatusEffectService service, CancellationToken ct) =>
+            service.ChangeSavedAsync(h, seasonId, effectId, SavedAction.Clear, ct));
     }
 
     internal static StatusEffect? Decode(string? json) => json == null ? null : JsonSerializer.Deserialize<StatusEffect>(json);
@@ -95,7 +97,9 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         db.StatusEffectRevisions.Where(row => row.CommunityId == season && row.Id == id)
             .OrderByDescending(row => row.Revision).FirstOrDefaultAsync(ct);
 
-    private async Task<IResult> ChangeSavedAsync(HttpContext http, Guid seasonId, Guid id, bool test, CancellationToken ct)
+    private enum SavedAction { Delete, Test, Clear }
+
+    private async Task<IResult> ChangeSavedAsync(HttpContext http, Guid seasonId, Guid id, SavedAction action, CancellationToken ct)
     {
         var actor = (await sessions.GetAsync(http, ct)).CharacterId;
         var scope = "character:" + actor;
@@ -109,13 +113,41 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
         ApiFault.Require(row is { Retired: false }, 404, "unknown_status_effect", "Choose a saved status effect from this season.");
         CommandStore.Match(http, CommandStore.ETag("status-effect", id, row!.Revision));
         var effect = Decode(row.EffectJson)!;
-        var op = commands.New(http, scope, null, actor, seasonId, test ? "status_effect.test" : "status_effect.delete");
-        if (test)
+        var operation = action switch
         {
+            SavedAction.Test => "status_effect.test",
+            SavedAction.Clear => "status_effect.clear",
+            SavedAction.Delete => "status_effect.delete",
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+        var op = commands.New(http, scope, null, actor, seasonId, operation);
+        if (action != SavedAction.Delete)
             ApiFault.Require(season.SeasonState == "active", 409, "status_effect_test_inactive", "Select the active season to test the effect.");
+        Guid PreviewId(string kind) => MoodleService.EffectId(seasonId, actor, kind, id.ToString("N"));
+        if (action == SavedAction.Clear)
+        {
+            // Self-tests share the normal grant and encounter slots. Use the same targeted
+            // dispel path so removing a test stops its mechanics as well as its icon.
+            if (effect.Proximity == null)
+            {
+                var clear = new StatusEffect(Guid.NewGuid(), 0, "Remove from self", 0, "dispel", 0, null, null,
+                    Dispel: new("specific", id));
+                await ApplyAsync(seasonId, actor, clear, ct);
+            }
+            else
+            {
+                var now = time.GetUtcNow();
+                await DispelAsync(seasonId, actor, new("specific", PreviewId("proximity-test")), now, ct);
+                await DispelAsync(seasonId, actor, new("specific", PreviewId("aura-bearer-test")), now, ct);
+            }
+            op.SubjectCharacterId = actor;
+            op.Summary = $"Cleared {effect.Name} from self.";
+        }
+        else if (action == SavedAction.Test)
+        {
             var preview = effect.Proximity == null ? effect : effect with
             {
-                Id = MoodleService.EffectId(seasonId, actor, "proximity-test", effect.Id.ToString("N")),
+                Id = PreviewId("proximity-test"),
                 Name = $"Preview: {effect.Name}", DurationSeconds = 30, Proximity = null,
                 Moodle = effect.Moodle is { } visual && effect.Proximity.Mode == "pack"
                     ? MoodleService.WithPowerCount(visual, 1) : effect.Moodle
@@ -127,7 +159,7 @@ public sealed class StatusEffectService(AmorDbContext db, SessionAccess sessions
             {
                 var bearer = personal with
                 {
-                    Id = MoodleService.EffectId(seasonId, actor, "aura-bearer-test", effect.Id.ToString("N")),
+                    Id = PreviewId("aura-bearer-test"),
                     Name = $"Preview: {personal.Name}", DurationSeconds = 30
                 };
                 RequireApplied((await ApplyAsync(seasonId, actor, bearer, ct)).Applied);

@@ -28,7 +28,7 @@ public sealed class ActiveEffectResolver(AmorDbContext db, SessionProximity prox
             if (Effect.Moodle is not { } icon) return null;
             if (Nearby != null && Effect.Proximity?.Mode == "pack")
                 icon = MoodleService.WithPowerCount(icon, Nearby.Stacks);
-            return new(GrantId, icon, ExpiresAt);
+            return new(GrantId, icon, ExpiresAt, Remaining ?? (Effect.Proximity?.Mode == "pack" ? Nearby?.Stacks : null) ?? 1);
         }
     }
 

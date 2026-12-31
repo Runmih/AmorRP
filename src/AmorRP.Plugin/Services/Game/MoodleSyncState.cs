@@ -10,12 +10,15 @@ internal sealed class MoodleSyncState
     private readonly Dictionary<Guid, Attempt> attempts = [];
     private readonly HashSet<Guid> pendingRemoval = [];
 
+    private readonly HashSet<Guid> submitted = [];
+
     public bool HasTrackedEffects => attempts.Count != 0 || pendingRemoval.Count != 0;
 
     public void Reset()
     {
         attempts.Clear();
         pendingRemoval.Clear();
+        submitted.Clear();
     }
 
     public List<Guid> Removals(MoodleGrants grants, HashSet<Guid> visible)
@@ -30,10 +33,16 @@ internal sealed class MoodleSyncState
         }
         pendingRemoval.IntersectWith(visible);
         pendingRemoval.ExceptWith(active);
+        submitted.IntersectWith(pendingRemoval);
         return [.. pendingRemoval];
     }
 
-    public void ConfirmRemoved(IEnumerable<Guid> ids) => pendingRemoval.ExceptWith(ids);
+    public bool MarkSubmitted(List<Guid> ids)
+    {
+        var retry = submitted.Overlaps(ids);
+        submitted.UnionWith(ids);
+        return retry;
+    }
 
     public bool ShouldApply(MoodleGrant grant, DateTimeOffset now, bool visible)
     {

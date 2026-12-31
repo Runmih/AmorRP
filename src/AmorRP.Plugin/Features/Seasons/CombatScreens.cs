@@ -364,14 +364,12 @@ public sealed partial class SeasonsPanel
                 effectLibrary.Delete(deleted.Id);
                 statusEffectRefresh.Invalidate();
                 break;
+            case CommandKind.RemoveStatusEffectFromSelf:
             case CommandKind.TestStatusEffect:
                 var tested = ReadCommand<StatusEffect>(response.Json);
                 combatRefresh.Invalidate();
                 if (tested.Modifier is "upgrade" or "recover") inventoryRefresh.Invalidate();
-                statusTestResult = tested.Proximity != null ? $"Previewing one stack of {tested.Name} for 30 seconds."
-                    : tested.Dispel != null || tested.Modifier is "upgrade" or "recover" ? $"Applied {tested.Name} to yourself." : $"Applied {tested.Name} to yourself. " + (tested.Moodle == null
-                    ? "This effect has no Moodle configured." : "Check the Moodle icon or the Activity Log for the display result.");
-                actionResult = statusTestResult;
+                actionResult = "";
                 break;
             case CommandKind.SaveTerrain:
                 AcceptTerrainLibrary(ReadCommand<AmorRP.Contracts.Roleplay.TerrainLibrary>(response.Json));

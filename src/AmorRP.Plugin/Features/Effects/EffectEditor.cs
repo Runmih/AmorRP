@@ -37,7 +37,7 @@ internal readonly ref struct EffectEditor(
         var name = draft.Name;
         var duration = draft.DurationSeconds;
         var modifier = Array.IndexOf(StatusModifierIds, draft.Modifier);
-        var amount = draft.Amount == 0 ? 1 : draft.Amount;
+        var amount = draft.Amount == 0 && draft.Modifier is not ("damage" or "dot") ? 1 : draft.Amount;
         var ability = Math.Max(0, Array.IndexOf(SkillAbilities, draft.Ability));
         var moodle = draft.Moodle;
         var card = UiPanels.BeginCard("EffectCard", draft.Revision == 0 ? "New status effect" : "Edit status effect");

@@ -110,7 +110,6 @@ public sealed partial class SeasonsPanel
                 creatorId = enemyEditor.Open(id);
                 break;
             case "Effect":
-                statusTestResult = "";
                 creatorId = effectLibrary.Open(id);
                 break;
             case "Other":
@@ -196,12 +195,7 @@ public sealed partial class SeasonsPanel
                     var indent = DrawFolderBranches(branch);
                     ImGui.BeginDisabled(!ok);
                     if (ImGui.Selectable((ok ? "+ " : "· ") + label) && ok) creatorChoice = x.Key;
-                    if (ok)
-                    {
-                        DragCreatorLink(x);
-                        if (x.List == "effects" && statusEffects.FirstOrDefault(e => e.Id == x.Id) is { } effect)
-                            Wrapped(StatusSummary(effect));
-                    }
+                    if (ok) DragCreatorLink(x);
                     else if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                         ImGui.SetTooltip(x.Saved ? "Incompatible or already assigned." : "Save this entry first.");
                     ImGui.EndDisabled();

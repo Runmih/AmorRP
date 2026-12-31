@@ -18,9 +18,11 @@ public sealed class MoodleSyncStateTests
         var left = new MoodleGrants([], [], now);
         Assert.Equal(wet.Id, Assert.Single(sync.Removals(left, [wet.Id, unrelated])));
         Assert.True(sync.HasTrackedEffects);
+        Assert.False(sync.MarkSubmitted([wet.Id]));
         var retry = sync.Removals(left, [unrelated, wet.Id]);
         Assert.Equal(wet.Id, Assert.Single(retry));
-        sync.ConfirmRemoved(retry);
+        Assert.True(sync.MarkSubmitted(retry));
+        Assert.Empty(sync.Removals(left, [unrelated]));
         Assert.False(sync.HasTrackedEffects);
         Assert.Empty(sync.Removals(left, [unrelated]));
     }
@@ -52,6 +54,7 @@ public sealed class MoodleSyncStateTests
         Assert.True(sync.ShouldApply(timed, now, true));
         sync.Record(timed, now, TimeSpan.FromSeconds(60), "Applied", true);
         Assert.False(sync.ShouldApply(timed, now.AddSeconds(30), true));
+        Assert.True(sync.ShouldApply(timed with { Stacks = 3 }, now, true));
     }
 
     [Fact]

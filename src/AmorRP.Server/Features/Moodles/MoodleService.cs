@@ -104,7 +104,7 @@ public sealed class MoodleService(AmorDbContext db, SessionAccess sessions, Seas
             // SessionIcons adds turn counts separately for players and enemies.
             if (room == null)
                 foreach (var turn in ActiveEffectResolver.TurnIcons(resolved.Unit))
-                    active.Add(new(EffectId(season.Id, actor, turn.Kind, turn.Source.ToString("N")), turn.Icon.Effect, null));
+                    active.Add(new(EffectId(season.Id, actor, turn.Kind, turn.Source.ToString("N")), turn.Icon.Effect, null, turn.Icon.Turns ?? 1));
         }
         var activeIds = active.Select(g => g.Id).ToHashSet();
         remove.AddRange(statuses.Where(row => !activeIds.Contains(row.Id)).Select(row => row.Id));

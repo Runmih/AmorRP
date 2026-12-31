@@ -101,6 +101,7 @@ public static class UserFeedback
         CommandKind.SaveStatusEffect => "Status effect saved.",
         CommandKind.EditEditorFolders => "Shared folders updated.",
         CommandKind.DeleteStatusEffect => "Status effect deleted.",
+        CommandKind.RemoveStatusEffectFromSelf => "Cleared the selected status effect from your character.",
         CommandKind.TestStatusEffect => "Status effect applied to your character.",
         CommandKind.UseItem => "Item consumed.",
         CommandKind.CreateRecipe or CommandKind.EditRecipe or CommandKind.RetireRecipe => "Recipe saved.",

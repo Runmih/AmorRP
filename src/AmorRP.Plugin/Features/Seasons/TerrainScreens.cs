@@ -47,7 +47,7 @@ public sealed partial class SeasonsPanel
     private void DrawTileEditor()
     {
         if (!terrain.Loaded) return;
-        var editor = new TerrainEditor(statusEffects, CreatorEffect, StatusSummary, FocusTreeEntryName);
+        var editor = new TerrainEditor(statusEffects, CreatorEffect, FocusTreeEntryName);
         switch (editor.Draw(terrain))
         {
             case TerrainAction.Save:

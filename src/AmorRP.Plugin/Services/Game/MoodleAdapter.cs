@@ -100,7 +100,7 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             if (!sync.ShouldApply(grant, now, existed)) continue;
 
             MoodleStatus data = (2, grant.Id, effect.IconId, effect.Name, effect.Description, "",
-                (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, 1, 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
+                (long)remaining.TotalSeconds * 1000, effect.Debuff ? 1 : 0, Math.Max(1, grant.Stacks), 0, 0, Guid.Empty, 0, $"{playerName}@{world}", "", false);
             var (outcome, details, verified) = TryApply(player, data, existed);
             ApplicationVerified = verified;
             if (sync.Record(grant, now, remaining, outcome, verified))
@@ -129,9 +129,9 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             var match = ReadStatuses(player).FirstOrDefault(status => status.Id == data.Id);
             if (match.Id == Guid.Empty)
                 return ("Moodles did not list the effect", $"{submitted}\n{StatusGate} returned no matching effect. This IPC provides no rejection reason. Check Moodles settings and /xllog for Moodles [IPC] messages.", false);
-            if (match.Icon != data.Icon || match.Title != data.Title || match.Description != data.Description)
+            if (match.Stacks != data.Stacks || match.Icon != data.Icon || match.Title != data.Title || match.Description != data.Description)
                 return ("Moodles still lists an older version of the effect",
-                    $"{submitted} The icon, title, or description returned by {StatusGate} differs from the submitted effect.", false);
+                    $"{submitted} The icon, title, description or stack count differs. Requested {data.Stacks} stack(s), received {match.Stacks}.", false);
             var outcome = existed ? "Moodles still lists the effect after the refresh request" : "Moodles lists the effect after application";
             return (outcome, $"{submitted}\n{StatusGate} returned the matching effect with icon {match.Icon}, stacks {match.Stacks} and duration value {match.DurationMilliseconds}.", true);
         }
@@ -152,18 +152,10 @@ public sealed class MoodleAdapter(IDalamudPluginInterface plugin, IObjectTable o
             ReportChange(ref lastRemoval, "Moodles removal failed.", $"{RemoveGate}: {ErrorDetails(error)}", report);
             return;
         }
-        var submitted = $"{RemoveGate} completed without a return value for {ids.Count} effect(s).";
-        try
-        {
-            var stillPresent = ReadStatuses(player).Count(status => ids.Contains(status.Id));
-            if (stillPresent == 0) sync.ConfirmRemoved(ids);
-            ReportChange(ref lastRemoval, stillPresent == 0 ? "Moodles no longer lists the cleared effects." : "Moodles still lists effects after removal.",
-                $"{submitted}\n{StatusGate} returned {stillPresent} matching effect(s).", report, stillPresent != 0);
-        }
-        catch (Exception error)
-        {
-            ReportChange(ref lastRemoval, "Moodles removal could not be verified.", $"{submitted}\n{StatusGate}: {ErrorDetails(error)}", report);
-        }
+        // Moodles processes removal after this frame. Only a later poll can confirm it.
+        if (sync.MarkSubmitted(ids))
+            ReportChange(ref lastRemoval, "Moodles still lists effects after removal.",
+                $"{StatusGate} still returned previously removed effects. Retrying {ids.Count} removal(s).", report);
     }
 
     private static void ReportChange(ref string? last, string summary, string details, Action<string, string, bool> report, bool isError = true)

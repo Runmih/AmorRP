@@ -258,6 +258,7 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Publish a new status effect revision | Season owner |
 | DELETE | `/api/v2/seasons/{seasonId}/status-effects/{effectId}` | Remove an effect from the library while preserving saved references | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test` | Apply a saved status effect to your own character | Season owner |
+| DELETE | `/api/v2/seasons/{seasonId}/status-effects/{effectId}/self-test` | Clear a saved status effect from your own character | Season owner |
 | GET | `/api/v2/seasons/{seasonId}/combat/enemies` | List enabled enemy templates, including disabled templates for the owner | Season member |
 | PUT | `/api/v2/seasons/{seasonId}/combat/enemies` | Save the enemy library | Season owner |
 | GET | `/api/v2/seasons/{seasonId}/combat/terrain` | Read the terrain palette | Season owner |

@@ -11534,6 +11534,55 @@ paths:
           $ref: '#/components/responses/Problem'
       x-authorization-policy: Season owner
       x-implementation-status: implemented
+    delete:
+      operationId: removeStatusEffectFromSelf
+      summary: Clear a saved status effect from your own character
+      security:
+      - Session: []
+      parameters:
+      - name: seasonId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: effectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag for the saved status effect revision.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusEffectResult'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+      x-authorization-policy: Season owner
+      x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/combat/enemies:
     get:
       operationId: readEnemyLibrary
@@ -15197,6 +15246,10 @@ components:
     MoodleGrant:
       type: object
       properties:
+        stacks:
+          type: integer
+          minimum: 1
+          default: 1
         id:
           type: string
           format: uuid

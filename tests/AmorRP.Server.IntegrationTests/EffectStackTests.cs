@@ -42,6 +42,16 @@ public sealed partial class FoundationTests
         await Apply(buff);
         await Apply(buff);
         Assert.Equal(4, Assert.Single((await Sheet()).ActiveEffects!, e => e.Name == "Might").Amount);
+        var diceOnly = poison with { Id = Guid.NewGuid(), Revision = 0, Name = "Weak Poison", Amount = 0,
+            Damage = new(1, 3, 3), Moodle = new("Weak Poison", "", 217001, 60, true) };
+        diceOnly = await Command<StatusEffect>(host, HttpMethod.Put, root + "/status-effects/" + diceOnly.Id, diceOnly);
+        Assert.Equal(0, diceOnly.Amount);
+        await Apply(diceOnly);
+        Assert.Equal(3, Assert.Single(await Icons()).Stacks);
+        await Command<StatusEffect>(host, HttpMethod.Delete, root + $"/status-effects/{diceOnly.Id}/self-test",
+            etag: $"\"status-effect:{diceOnly.Id:N}:{diceOnly.Revision}\"");
+        Assert.Empty(await Icons());
+        Assert.Contains((await Sheet()).ActiveEffects!, e => e.Name == "Might");
         await Apply(poison);
         var room = await Edit(new("start", Title: "Test"));
         await Edit(new("place_figurine", room, Figurine: new(Index: 0, Label: "P")));
@@ -54,6 +64,7 @@ public sealed partial class FoundationTests
         var battle = (await response.Content.ReadFromJsonAsync<PlaySessionState>(ct))!.Current!.Encounter!;
         await Edit(new("end_turn", room, TurnId: battle.TurnId));
         Assert.Equal(hp - 1, (await Sheet()).HitPoints);
+        Assert.Equal(2, Assert.Single(await Icons()).Stacks);
         Assert.Contains("Remaining: 2", Assert.Single(await Icons()).Effect.Description);
         await Edit(new("leave", room));
         Assert.NotNull(Assert.Single(await Icons()).ExpiresAt);

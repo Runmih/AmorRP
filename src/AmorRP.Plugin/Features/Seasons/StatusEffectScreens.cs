@@ -13,7 +13,6 @@ public sealed partial class SeasonsPanel
     private readonly BackgroundRefresh<StatusEffect[]> statusEffectRefresh = new(TimeSpan.FromSeconds(20));
     private readonly EffectLibrary effectLibrary = new();
     private IReadOnlyList<StatusEffect> statusEffects => effectLibrary.Saved;
-    private string statusTestResult = "";
 
     private string StatusEffectsPath => $"api/v2/seasons/{community!.Id}/status-effects";
 
@@ -21,7 +20,6 @@ public sealed partial class SeasonsPanel
     {
         statusEffectRefresh.Reset();
         effectLibrary.Reset();
-        statusTestResult = "";
     }
 
     private void ReadStatusEffects()
@@ -44,39 +42,32 @@ public sealed partial class SeasonsPanel
     {
         ReadStatusEffects();
         DrawRefreshState(statusEffectRefresh, "Status effects");
-        if (statusTestResult.Length > 0) Wrapped(statusTestResult);
-        const string deathLink = "Downed, Weakness & Dead Moodles";
-        if (Owner && ImGui.Button(deathLink))
+        ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
+        if (statusEffects.FirstOrDefault(e => e.Id == effectLibrary.Current?.Id) is { } effect)
         {
-            deathMoodleIndex = 1;
-            managementPage = DeathManagementPage;
-        }
-        {
-            ImGui.BeginDisabled(WriteBlocked || SeasonReadOnly || !statusEffectRefresh.HasLoaded);
-            if (statusEffects.FirstOrDefault(e => e.Id == effectLibrary.Current?.Id) is { } effect)
-            {
-                    var path = StatusEffectsPath + "/" + effect.Id;
-                    var etag = ETag("status-effect", effect.Id, effect.Revision);
-                    ImGui.BeginDisabled(DraftPreview);
-                    if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: effect.Proximity == null
-                            ? "Test the saved effect on yourself" : "Preview one stack on yourself for 30 seconds"))
-                    {
-                        statusTestResult = "";
-                        Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
-                    }
-                    ImGui.EndDisabled();
-                    ImGui.SameLine();
-                    if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
-                        Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
-            }
-            if (effectLibrary.Current != null)
-            {
-                var editor = CreateEffectEditor();
-                if (editor.Draw() is { } edited)
-                    Mutate("PUT", StatusEffectsPath + "/" + edited.Id, edited);
-            }
+            var path = StatusEffectsPath + "/" + effect.Id;
+            var etag = ETag("status-effect", effect.Id, effect.Revision);
+            ImGui.BeginDisabled(DraftPreview);
+            if (RowAction(FontAwesomeIcon.Flask, "Apply to self", tooltip: effect.Proximity == null
+                    ? "Test the saved effect on yourself" : "Preview one stack on yourself for 30 seconds"))
+                Mutate("POST", path + "/self-test", null, etag, activity: $"Test status effect {effect.Name} on yourself");
+            ImGui.SameLine();
+            ImGui.BeginDisabled(effect.Modifier is "damage" or "dispel" or "upgrade" or "recover" or StatusEffect.Resurrection);
+            if (RowAction(FontAwesomeIcon.Minus, "Remove from self", tooltip: "Clear this active effect from yourself, including non-test applications"))
+                Mutate("DELETE", path + "/self-test", null, etag, activity: $"Remove {effect.Name} from yourself");
             ImGui.EndDisabled();
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            if (RowAction(FontAwesomeIcon.Trash, "Delete status effect", destructive: true))
+                Mutate("DELETE", path, null, etag, activity: $"Delete status effect {effect.Name}");
         }
+        if (effectLibrary.Current != null)
+        {
+            var editor = CreateEffectEditor();
+            if (editor.Draw() is { } edited)
+                Mutate("PUT", StatusEffectsPath + "/" + edited.Id, edited);
+        }
+        ImGui.EndDisabled();
     }
 
     private static string StatusLabel(StatusEffect effect) => effect.Name.Replace("##", "# #");
@@ -158,9 +149,7 @@ public sealed partial class SeasonsPanel
                 var rule = nearby ? CreateEffectEditor().DrawProximityRule(preview.Id,
                     selected.Delivery ?? new("pack", Guid.Empty, null, 5, 3, OnUse: true)) : null;
                 selected = selected with { Delivery = rule };
-                preview = preview with { Proximity = rule };
             }
-            ImGui.TextDisabled(StatusSummary(preview, use == EffectUse.Carried));
         }
         return selected;
     }
