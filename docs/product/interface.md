@@ -114,7 +114,7 @@ actual effect to your character.
 
 ## Sessions
 
-Expand Sessions under the Session board to switch between Hosted and Joined
+Select **Sessions** at the top right of the Session window to switch between Hosted and Joined
 sessions or respond to invitations. A character can host or join up to five
 active sessions in total. Actions rolls appear in the selected session. Drag
 pawns onto the board from the toolbar below it. The host can also place enemies,

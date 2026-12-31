@@ -93,8 +93,36 @@ public sealed partial class SeasonsPanel
 
         PrepareSessionPanels(room);
         var host = room.HostId == session?.Character.Id;
+        var inviteCount = playSession.Invites.Length;
+        var label = inviteCount == 0 ? "Sessions" : $"Sessions ({inviteCount})";
+        var padding = ImGui.GetStyle().FramePadding.X * 2;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var buttonWidth = ImGui.CalcTextSize(label).X + padding;
+        var start = ImGui.GetCursorPosX();
+        var buttonX = Math.Max(start, start + ImGui.GetContentRegionAvail().X - buttonWidth);
+        var actionsWidth = ImGui.CalcTextSize("Leave session").X + padding;
+        if (host && room.Encounter != null)
+            actionsWidth += spacing + ImGui.CalcTextSize("End combat").X + padding;
+        var wrapActions = start + ImGui.CalcTextSize(room.Title).X + actionsWidth + spacing * 2 > buttonX;
+
         ImGui.AlignTextToFramePadding();
+        ImGui.PushTextWrapPos(Math.Max(start + ImGui.GetFontSize(), buttonX - spacing));
         ImGui.TextColored(InventoryGold, room.Title);
+        ImGui.PopTextWrapPos();
+        if (!wrapActions) DrawSessionActions(room, host);
+        if (UiPanels.FitsOnLine(buttonWidth)) ImGui.SameLine(buttonX);
+        else ImGui.SetCursorPosX(buttonX);
+        if (sessionDrawer.Open) ImGui.PushStyleColor(ImGuiCol.Button, PluginTheme.SelectedButton);
+        var toggle = ImGui.Button(label + "###DrawerTab");
+        if (sessionDrawer.Open) ImGui.PopStyleColor();
+        if (toggle) sessionDrawer.Open = !sessionDrawer.Open;
+        if (wrapActions) DrawSessionActions(room, host);
+
+        sessionDrawer.Draw("SessionDrawer", () => DrawSessionWorkspace(room, host), DrawSessionDrawer);
+    }
+
+    private void DrawSessionActions(PlaySessionView room, bool host)
+    {
         ImGui.BeginDisabled(!CanEditBoard);
         if (host && room.Encounter is { } battle)
         {
@@ -104,11 +132,6 @@ public sealed partial class SeasonsPanel
         UiPanels.ContinueLine(ImGui.CalcTextSize("Leave session").X + ImGui.GetStyle().FramePadding.X * 2);
         if (ImGui.Button("Leave session")) ChangePlaySession(new("leave", room.Id), "Leave session");
         ImGui.EndDisabled();
-        var inviteCount = playSession.Invites.Length;
-        var tooltip = inviteCount == 0 ? "Sessions" : $"Sessions · {inviteCount} new";
-        sessionDrawer.Draw("SessionDrawer", "Sessions", tooltip, inviteCount > 0,
-            () => DrawSessionWorkspace(room, host), DrawSessionDrawer);
-
     }
 
     private void DrawSessionWorkspace(PlaySessionView room, bool host)
