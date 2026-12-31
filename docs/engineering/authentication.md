@@ -96,5 +96,4 @@ Tokens, login links and pairing codes must not appear in ordinary diagnostics.
 exercise persistence, concurrent replay/reuse, revocation, stalled renewals, ownership
 and pairing with disposable PostgreSQL and injected providers. These do not prove
 the availability of the live provider or the correctness of deployment credentials.
-Real browser login and renewal remain manual checks after authentication changes;
-no second Render service is required for the automated tests.
+Real browser login and renewal remain manual checks after authentication changes.

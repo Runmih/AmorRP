@@ -1,36 +1,25 @@
 # API contract and endpoint catalog
 
-The current implementation has one model: **Seasons**, with RP groups inside each
-season. The wire-support floor for both server and client is 0.21.0.0. The application's API is
-v2; XIVAuth separately uses its own API v1. No old application routes or community
-mode are exposed. [OpenAPI](openapi.yaml) records implemented and planned operations.
+[OpenAPI](openapi.yaml) records the application v2 operations, authorization
+and implementation status. [ApiProtocol](../../src/AmorRP.Contracts/Common/ApiProtocol.cs)
+defines the separate minimum client and server versions. The OpenAPI version field under `info` tracks the application protocol. XIVAuth uses its own API v1.
 
 ## Conventions
 
 - A bearer session proves the provider-verified character identity. Client hints
   and public Lodestone IDs never grant authority.
-- POST /api/v2/seasons requires the global seasons.create permission. Configured
-  administrators receive it automatically and may grant/revoke it with a reason.
-  Individual season/group roles do not grant global creation authority.
-- Creation returns a draft. Activation and archival are administrator-only,
-  versioned, idempotent transitions. One season is active at a time. An optional
-  `copyFromSeasonId` copies configuration from a live or archived season the
-  creator owns. With `copyInventory`, held items and group stock are also copied.
-- Every verified character belongs to every non-deleted season automatically,
-  including drafts and archives. Season membership has no join, leave, removal,
-  block or restore commands. User bans belong to separate account moderation.
-  Draft discovery and reads are restricted to the owner, configured administrators,
-  and members with the direct `season.draft.preview` capability. Authorized draft
-  setup commands use the same idempotency and authorization checks as live edits.
-  Archives stay read-only and gameplay commands require the active season.
-  Shared season access does not grant another player's private records or items.
+- [Season access](../product/rules.md#identity-seasons-and-authority) governs
+  draft discovery and activation. Creation accepts `copyFromSeasonId` and
+  `copyInventory`. Draft access uses `season.draft.preview`. Verify the
+  operation-specific authorization in the catalog below.
 - IDs are UUIDs, monetary amounts are bounded whole-number decimal strings, and
   all scoped resources use seasonId. Internal historical database names remain
   mapped to the same data; they do not expose another product model.
 - Mutations use UUIDv7 Idempotency-Key and documented If-Match preconditions.
   Retrying a completed key recovers its original receipt. A changed request cannot
   reuse the key. Preserve unresolved operation keys and read their receipts. The
-  repeatable Session presence heartbeat does not create a receipt.
+  Session presence and RP availability heartbeats are repeatable. See OpenAPI
+  for exceptions, including Discord service requests.
 - Error bodies include a user-facing title, stable code and requestId. Session
   credentials stay out of URLs, clipboard diagnostics and ordinary logs.
 

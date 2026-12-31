@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Amor RP Seasons API
-  version: 0.21.0.0
+  version: "2"
   description: Seasons are the sole shared economy model, with RP groups inside each season. Creation requires seasons.create.
     No community mode, enable flag, older-server fallback or old API aliases are exposed. The external XIVAuth provider
     uses its own API v1.

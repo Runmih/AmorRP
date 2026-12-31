@@ -23,6 +23,7 @@ state ownership, dependencies and transaction boundaries.
 | src/AmorRP.Server/Features | Feature HTTP endpoints, business services and workers |
 | src/AmorRP.Server/Infrastructure | Persistence, command receipts, security, readiness and proxy/rate limiting |
 | src/AmorRP.Server/Options | Validated deployment policies |
+| src/AmorRP.DiscordBot | Optional Discord gateway and API client |
 | src/AmorRP.Core | Pure text/chat/type rules |
 | src/AmorRP.Contracts | Transport shapes, effect compatibility and ApiProtocol |
 | tests/AmorRP.Contracts.Tests | Project dependency boundaries and effect compatibility |
@@ -30,7 +31,7 @@ state ownership, dependencies and transaction boundaries.
 | tests/AmorRP.Server.IntegrationTests | HTTP/provider/accounting/upgrade tests against disposable PostgreSQL |
 | deploy/home | Private host Compose, configuration generator and verified build helper |
 | scripts | Reference fetch, docs/startup/deployment checks and package/feed validation/publication |
-| docs/planning | Single milestone plan and accepted future feature requirements |
+| docs/product | Scope, remaining work, rules and interface |
 | packages | Immutable published ZIPs, digests and source/build provenance |
 
 ## Common changes
@@ -73,10 +74,7 @@ receives the effect list, picker, summary and rename callbacks. `TerrainDraft`
 owns the palette, selection, unsaved entry and mode transitions. The board
 and editor share `TerrainAppearance`. Index zero stays reserved for erasing.
 
-To check the UI in game, open **Content Creator → + Create → Terrain**.
-Choose Automatic, search for a saved Moodle-only effect, drag it to Always on
-and verify that turn start rejects it. Drag the same effect onto a trap. Switch to a skill and return to the tile.
-Confirm the draft survived, then save and reload to verify the link.
+[Acceptance](../delivery/acceptance.md) covers the in-game creator checks.
 
 The plugin files below default to `Features/Seasons`. Server paths start at
 `Features`. Search for `EffectUse.` to see both sides of a decision.
@@ -87,26 +85,11 @@ The plugin files below default to `Features/Seasons`. Server paths start at
 | Can the tile be saved? | TerrainScreens.cs → Terrain/TerrainEditor.cs → Terrain/TerrainEffectPicker.cs | Combat/TerrainLibraryService.cs → Combat/TerrainEffects.cs, also Roleplay/PlaySessionService.cs on map import |
 | What applies while standing here? | Terrain/TerrainEditor.cs, Always on | Moodles/ActiveEffectResolver.cs reads the tile via Roleplay/SessionTraps.cs for both modifiers and icons |
 | Why is a Moodle missing? | Seasons/MoodleScreens.cs → Services/Game/MoodleSyncState.cs and MoodleAdapter.cs | Compare MoodleService.SessionIcons and the target’s /api/v2/me/moodle-effects response with ActiveEffectResolver |
+| Where do duration and power change? | Effects/EffectEditor.cs | [EffectStacks.cs](../../src/AmorRP.Contracts/Inventory/EffectStacks.cs) and Combat/EffectClocks.cs |
 | What fires once? | Terrain/TerrainEditor.cs, turn start and traps | Roleplay/SessionTurns.cs → Roleplay/SessionTraps.cs → Combat/TerrainEffects.cs |
 | How do other systems link effects? | SkillLibraryScreens.cs, GearRecipeScreens.cs, RewardItemEditor.cs, HuntingScreens.cs | Combat/CombatSkills.cs, Combat/Equipment.cs, Catalog/CatalogService.cs, Gathering/GatheringService.Hunts.cs |
 
-For a new use, add a required column to `Rule` and review every effect kind with
-the owner. A new kind needs a complete row. Named enum omissions produce CS8509
-under the repository build settings. Keep the switch expressions exhaustive.
-Update `EffectCompatibilityTests.cs` and the relevant picker and HTTP tests.
+Follow the [effect decision rules](../../AGENTS.md#effect-compatibility-decisions).
 For terrain, run `dotnet test tests/AmorRP.Plugin.Tests --filter FullyQualifiedName~Terrain`
 and the same filter in `tests/AmorRP.Server.IntegrationTests` with a disposable
 `AMORRP_TEST_DATABASE`.
-
-## Maintenance rules
-
-Keep services beside their feature and preserve explicit financial/authorization
-ordering. Extract concrete repeated operations; do not introduce a generic command
-engine or empty future modules. Preserve applied migrations and the storage names
-that map existing records. Preserve saved JSON keys, DPAPI purposes and window IDs.
-
-Historical CommunityId/communities names in persistence and transport backing
-properties are mapped storage identifiers, not an alternative product model. The
-current wire API uses seasons. Retired milestone packagers, request conversion and
-testing-branch publication paths are removed. Earlier detailed documents remain
-available through Git history; current instructions start at the [documentation index](../README.md).

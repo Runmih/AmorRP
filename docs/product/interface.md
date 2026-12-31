@@ -39,6 +39,8 @@ viewed season. Health scales its numbers and bar together. Potions fits the equi
 its icon size sets their scale. Actions visibility follows its Show Actions setting. Coins shows one balance based on
 spendable coins less outstanding debt.
 
+## Onboarding and testing
+
 Onboarding opens when a signed-in player first opens Amor RP. Reopen it from
 Settings → Interface. Each panel stays visible as the next one is introduced.
 The guide points to Home on the quick bar and adds a tour card to each page it
@@ -51,6 +53,8 @@ your character. **Smaller** and **Bigger** move by the chosen number of presets
 and display the selected height in cm. Reset or leave Testing to restore the
 previous settings.
 
+## Content Creator
+
 **Management → Content Creator** combines classes, skills, spells, effects, enemies,
 terrain, recipes, tomes and reward items in a searchable tree. Use **+ Create**
 to start a draft, then save it before filing or linking it. You can switch
@@ -58,10 +62,23 @@ between effect and enemy drafts in the tree without losing edits. Drafts stay
 in memory and links use the last saved version. Each editor keeps
 its own permissions. Player badges stay in Community.
 
+The season owner can create folders, right-click for subfolders and drag saved
+entries or folders onto a folder or the Library root. Removing a folder moves
+its contents up one level. The combined library starts with copies of existing
+folders, grouped by source. Its first folder edit saves that independent layout.
+Use the menu above the tree to organize player class, crafting and session enemy
+menus separately.
+
+Open an assignment slot in the editor to link compatible entries by click or
+drag. Cancel returns to browsing without linking. A link leaves the original
+entry in place. **Used by** shows references found among loaded creations.
+
+### Effect links and duration
+
 For a skill, spell or item, add a saved modifier and enable **Deliver by proximity**
-to configure Pack or Aura on that link. Pack counts eligible nearby allies up to
-its cap. Aura grants the effect to nearby recipients. Existing effects with their
-own proximity settings continue to use those settings.
+to configure Pack or Aura on that link. Choose a group or class and a radius.
+Pack counts eligible nearby allies up to its cap. Aura grants the effect to nearby
+recipients. Existing effects with their own proximity settings retain them.
 
 Choose **Use duration stacks** on a timed modifier, Moodle-only effect or damage
 over time. Set the seconds per stack and starting count. With **Use turns in combat**,
@@ -83,17 +100,6 @@ stands on the tile. The player also receives the effect through Moodles when
 the integration is available. Leaving removes both icons after synchronization. Traps can apply a
 Moodle-only effect for its saved duration. Turn start still excludes these effects.
 
-The season owner can create folders, right-click for subfolders and drag saved
-entries or folders onto a folder or the Library root. Removing a folder moves
-its contents up one level. The combined library starts with copies of existing
-folders, grouped by source. Its first folder edit saves that independent layout.
-Use the menu above the tree to organize player class, crafting and session enemy
-menus separately.
-
-Open an assignment slot in the editor to link compatible entries by click or
-drag. Cancel returns to browsing without linking. A link leaves the original
-entry in place. **Used by** shows references found among loaded creations.
-
 In **Status Effects**, **Ability score** changes the selected score and the
 modifier derived from it. **Ability checks** adds a bonus to the check roll.
 Skills, spells and consumables can activate proximity effects. An **Other**
@@ -102,8 +108,9 @@ eligible nearby participants in the same selected Session. A Pack Moodle
 shows the authored description followed by a **Buff Power** count. An Aura
 can link one saved timed effect for the bearer while its own effect applies
 to nearby players. The linked effect lasts while the bearer is emitting the
-aura. The effect editor's **Apply to self** button previews it for 30 seconds,
-including outside a Session.
+aura. **Apply to self** previews a proximity effect for
+30 seconds, including outside a Session. For a direct effect it applies the
+actual effect to your character.
 
 ## Sessions
 
@@ -199,8 +206,8 @@ never exposes group-private content. Financial success/failure leaves a durable
 receipt and accurate available/reserved balances.
 
 Shop offers personal purchases and authorized group treasury purchases. The
-Slave tab holds listings, private requests, and registered permits. Players
-explicitly consent to publication and to the specific registration quote.
+Slave tab holds listings, private requests and registered permits. See the
+[permit rules](rules.md#shop-and-ownership-permits) for the different approval steps.
 Home includes Gathering & Hunting for authorized players.
 
 ## Shared theme
@@ -239,12 +246,7 @@ its pool. **On kill** binds one or more saved effects to a timed buff. They appl
 to the bearer when they bring a standing target to zero HP with an attack or
 ability. The same action can trigger the buff only once.
 
-Management → Content Creator → Effect can make check, attack, armor class, and
-Hunting Risk modifiers depend on proximity. A Pack rule grants a stack for each
-nearby eligible ally up to its cap. An Aura rule affects participants near any
-eligible source. Eligibility is based on a configured class or group. For
-Session-based effects, both players select the same Session and see one another
-in game.
+### Always-active spells
 
 In **Skills & Spells**, enable **Always active** on a spell and attach saved
 proximity effects. A class or Tome that grants the spell also grants its passive
@@ -279,6 +281,8 @@ selected member's reward form. Global classes and recipes are public. Group
 classes and recipes require current group membership. A Tome unlocks a private
 class or recipe for the character who reads it. Private recipes still require
 the normal crafting permission and points. GMs can distribute the items directly.
+
+## Permit controls and world guide
 
 A listing moderator can publish a Slave shop listing directly from Members.
 The Amor RP character context menu opens a private purchase for eligible group

@@ -11,3 +11,5 @@ In Dalamud Settings, open **Experimental → Custom Plugin Repositories**, add t
 ```text
 https://raw.githubusercontent.com/Runmih/AmorRP/main/repo.json
 ```
+
+[Player guide](docs/product/interface.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)

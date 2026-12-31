@@ -14,18 +14,20 @@ intent through Discord’s approval process if your application requires it.
 
 ## Add the container
 
-1. Upgrade the Amor RP server and game plugin to 0.33.0.0.
+1. Use a checkout matching the deployed server release and a compatible plugin.
 2. From the AmorRP checkout, build the bot image on the home server.
 
    ```bash
-   docker build -f deploy/discord.Dockerfile -t amorrp-discord:0.33.0.0 .
+   image="amorrp-discord:$(git rev-parse HEAD)"
+   docker build -f deploy/discord.Dockerfile -t "$image" .
+   echo "$image"
    ```
 
 3. Add `deploy/home/compose.discord.yaml` to the existing stack as a Compose
    override. If using the Portainer web editor, merge its service, API
    environment and network entries into the current stack. Keep the existing
    API networks and all existing environment values.
-4. Add `AMORRP_DISCORD_IMAGE=amorrp-discord:0.33.0.0`,
+4. Set `AMORRP_DISCORD_IMAGE` to the printed image tag. Add
    `AMORRP_DISCORD_TOKEN` from the Discord Developer Portal, and
    `AMORRP_DISCORD_SERVICE_KEY` as a new random private value of at least 32
    characters. Keep the token and service key in Portainer’s private environment
@@ -59,6 +61,15 @@ AMORRP_DISCORD_GUILD_ID: "${AMORRP_DISCORD_GUILD_ID:-}"
    into the connected server's `/amorrp link` command within ten minutes. Use
    **Unlink Discord** to opt out. One Discord account earns on one character
    per season. Linking again switches that character.
+
+## Writing reward limits
+
+The season policy controls payment, minimum length, cooldown, weekly personal
+limit, total weekly budget and balance ceiling. Switching characters or servers
+does not reset weekly usage. The ceiling uses owned funds, including reservations.
+The full award counts against usage even when debt collection absorbs it.
+Check the ledger for duplicate deliveries and test channel and role restrictions
+on a test server before enabling payments.
 
 ## Browser authorization and welcome rewards
 

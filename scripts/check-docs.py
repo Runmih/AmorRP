@@ -34,19 +34,53 @@ def check_refs(value, spec):
             check_refs(nested, spec)
 
 
-def main():
-    files = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted(DOCS.rglob("*.md"))]
+def headings(text):
+    # GitHub fragments for the ATX headings used in the guides.
+    anchors = set()
+    for title in re.findall(r"^#{1,6} +(.+)$", text, re.M):
+        base = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
+        anchor = base
+        suffix = 0
+        while anchor in anchors:
+            suffix += 1
+            anchor = f"{base}-{suffix}"
+        anchors.add(anchor)
+    return anchors
+
+
+def check_guides(files):
+    pages = {file: re.sub(r"```.*?```", "", file.read_text(encoding="utf-8"), flags=re.S)
+             for file in files}
+    edges = {file: set() for file in pages}
     links = 0
-    for file in files:
-        text = re.sub(r"```.*?```", "", file.read_text(encoding="utf-8"), flags=re.S)
-        for destination in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
-            destination = destination.strip("<>").split("#", 1)[0]
-            if not destination or re.match(r"^[a-z][a-z0-9+.-]*:", destination, re.I):
+    for file, text in pages.items():
+        for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+            destination, _, fragment = link.strip("<>").partition("#")
+            if re.match(r"^[a-z][a-z0-9+.-]*:", destination, re.I):
                 continue
-            target = (file.parent / unquote(destination)).resolve()
-            require(target.is_relative_to(ROOT), f"Link escapes repository: {file}: {destination}")
-            require(target.is_file(), f"Broken local link: {file}: {destination}")
+            target = (file.parent / unquote(destination)).resolve() if destination else file
+            require(target.is_relative_to(ROOT), f"Link escapes repository: {file}: {link}")
+            require(target.is_file(), f"Broken local link: {file}: {link}")
+            if target in pages:
+                edges[file].add(target)
+                if fragment:
+                    require(unquote(fragment) in headings(pages[target]), f"Missing heading: {file}: {link}")
             links += 1
+
+    pending = [DOCS / "README.md"]
+    seen = set()
+    while pending:
+        page = pending.pop()
+        seen.add(page)
+        pending.extend(edges[page] - seen)
+    missing = sorted(str(p.relative_to(ROOT)) for p in pages if p.is_relative_to(DOCS) and p not in seen)
+    require(not missing, f"Guides unreachable from docs/README.md: {missing}")
+    return links
+
+
+def main():
+    files = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md", *sorted(DOCS.rglob("*.md"))]
+    links = check_guides(files)
 
     spec = yaml.safe_load((DOCS / "engineering/openapi.yaml").read_text(encoding="utf-8"))
     validate(spec)

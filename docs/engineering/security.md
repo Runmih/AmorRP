@@ -1,8 +1,6 @@
 # Security and integrity
 
-This describes current controls and their limits. Historical review findings are
-condensed in [history](../delivery/history.md); current identity mechanics are in
-[authentication](authentication.md).
+See [authentication](authentication.md) for the sign-in flow and [home deployment](../delivery/home-server.md) for proxy and recovery procedures.
 
 ## Trust boundaries
 
@@ -64,5 +62,4 @@ API capabilities report the public limits. Production keys/credentials/addresses
 stay outside source. A database backup without the matching vault keys cannot
 restore encrypted state. A deployment is not a restore drill. Retention/deletion,
 capacity and private-data export remain explicit readiness work in the
-[milestone plan](../planning/README.md). No automatic account-ban or destructive
-production processing is added by this maintenance release.
+[scope](../product/scope.md).

@@ -1,7 +1,7 @@
 # Product rules
 
-These rules describe implemented behavior. Future features belong in
-[planning](../planning/README.md); [decisions](../decisions.md) records maintainer direction.
+For controls see the [interface](interface.md). For acceptance and outstanding
+decisions see [scope](scope.md).
 
 ## Identity, seasons and authority
 
@@ -58,7 +58,9 @@ are authoritative. Adjustments, transfers and settlement preserve ledger invaria
 
 Approved groups have a treasury. Deposits/withdrawals and receipts are atomic and
 replay-safe. Disband returns funds to the actual group owner, never the deleting
-moderator. Overflow remains claimable by that owner. Group item storage is planned.
+moderator. Overflow remains claimable by that owner. Group storage requires a separate
+feature grant. Deposits and withdrawals move items atomically. On disband,
+stored items return to the group owner.
 
 Trusted authorizes a group to bill a character, including offline. Billing staff
 need the appropriate approved feature/grant. A durable bill ID prevents repeat
@@ -74,7 +76,35 @@ Treasury returns. Billing applies the season tax first, then pays the issuing
 cashier commission on the remainder. Each share rounds down against cumulative
 collections and the rest goes to the group treasury. Bill rates are fixed at
 issuance. Groups can require cashiers to clock in before issuing a bill.
-Permit billing locks are planned.
+The saved split uses the difference between the cumulative totals before and
+after payment. Paying in installments yields the same distribution as paying
+in full. Tax credits the season treasury. Commission enters ordinary debt
+settlement, including when an individual cashier rate applies. A shift schedule
+does not replace the clock-in check.
+
+## Shop and ownership permits
+
+A character spends available funds or an authorized buyer spends group treasury
+funds. Shop purchases cannot create debt. Payment to the season treasury and
+delivery to the buyer commit together with a replay-safe receipt.
+
+Public permit listings are published directly by a listing moderator. The
+listed character can withdraw before purchase. See the [unresolved consent
+requirement](scope.md#remaining-work). Purchase checks the listing version,
+buyer authority and group funds against the base price plus outstanding debt.
+For private offers the recipient reviews the assets and price before accepting.
+Changed terms require a fresh quote. Reserved assets remain protected.
+
+Registration pays creditors, transfers agreed private-offer assets, closes the
+listing and locks Trusted billing for the owning group. Only one active permit
+can exist per character and season. Losing a Moodle never changes ownership.
+A transfer requires the character's consent and acceptance by the receiving
+group owner. The receiving treasury pays the selling treasury. Registration and
+billing authority move together. Existing debts remain.
+
+Only the owning group owner can release a character by destroying the permit.
+Disbanding releases all active permits. Release unlocks Trusted without reversing
+payments or erasing debt.
 
 ## Inventory, recipes, quotas and writing
 
@@ -87,6 +117,18 @@ Quotas belong to a character/season/week. Alchemy and Cooking budgets are separa
 book/letter/note share the writing allowance. Monday 00:00 UTC is the reset, with
 no rollover. Policy edits apply next period. Grant changes, refreshes, sign-in and
 season selection do not refill spent budgets. All production is bounded and atomic.
+
+Gathering and hunting share a weekly allowance. Supply items can take a
+discipline above its base allowance. Unspent bonuses expire at reset.
+Changing class, group membership or package design never restores spent points.
+Group recipe limits count non-retired recipes. Group membership, definition
+authority and crafting permission are distinct. Finished goods retain their
+revision and remain usable after retirement.
+
+Classes grant gameplay access independently of explicit grants. They cannot
+grant moderation powers. Players can fill empty slots or correct choices after a
+slot reduction or class removal. The Character Reset Potion clears classes and
+refunds allocated ability points while preserving earned bonuses and weekly usage.
 
 Holdings retain stable IDs, type and provenance. Reservations reduce availability.
 Only a holder reads a private written body; moderator inspection is limited to the
@@ -120,7 +162,4 @@ separate authorization and image bounds. Latest five season announcements have
 persistent per-character read markers. Group-private announcements require group
 membership. Notices/events and favorite-event HUD data stay season/group scoped.
 
-Settings contains Interface/Account/About. Dedicated feature windows own their
-layout and drafts. Inventory opens as a separate window from the launcher. Writing provides a full reader. The launcher book opens Writing. The icon-only
-power switch hides automatic panels/HUDs and remembers individual preferences.
-No old main menu, community selector or season join/leave controls are exposed.
+See [plugin navigation](interface.md) for windows, HUDs and visibility controls.

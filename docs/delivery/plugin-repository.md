@@ -1,24 +1,36 @@
-# Dalamud installer feed
+# Publishing the Dalamud package
 
-Use the existing single feed:
+[AGENTS.md](../../AGENTS.md) defines release authority and branch integration.
+Use the [version policy](../engineering/versions.md) and [local verification commands](../../CONTRIBUTING.md).
+Check server compatibility before publication because a newer feed pauses older clients.
 
-```text
-https://raw.githubusercontent.com/Runmih/AmorRP/main/repo.json
-```
+## Release procedure
 
-Development uses `developer`. Release source and distribution use `main`. The publisher prepares a stable manifest,
-immutable versioned ZIP, SHA-256 sidecar and source/build provenance. Installer,
-update and testing-download links point to that same published package; there is
-no separate testing candidate workflow. Old immutable packages remain available.
+1. Push the reviewed release commit to `main`. Wait for **Plugin package** and
+   **Server and contracts** to pass on that exact commit. Check that the remote
+   branch still points to the reviewed source.
+2. Run `gh workflow run plugin-ci.yml --ref main -f publish=true`. The
+   [publisher](../../.github/workflows/plugin-ci.yml) builds the Windows artifact,
+   checks the server workflow and compares source with the current branch.
+   It uses that run’s inner `latest.zip` and
+   [preparation script](../../scripts/prepare-plugin-repository.py) to commit
+   the immutable ZIP, SHA-256 sidecar, source/build metadata and feed together.
+   Never substitute local Linux bytes or overwrite a published ZIP. Stop on a
+   downgrade, changed source or reused version with different bytes.
+3. Check both the [public feed](https://raw.githubusercontent.com/Runmih/AmorRP/main/repo.json)
+   and a cache-busted request against [repo.json](../../repo.json). Verify the
+   assembly version and all three download URLs. Download the linked ZIP, compare
+   its bytes and SHA-256 with the committed package, sidecar and metadata, then run
+   `python3 scripts/check-plugin-package.py <downloaded-zip>`. Confirm the recorded
+   commit and build URL match this publication.
+4. The publisher explicitly queues checks on the package commit because its token
+   push skips automatic workflows. Verify both results, especially the server check
+   required by the [home updater](home-server.md). Report the source and published
+   commits. Private host updates require a separate operator action.
 
-Both exact-source Windows and server/contracts workflows must pass before
-publication. Download the Windows inner latest.zip, verify its artifact/package
-digests and run prepare-plugin-repository.py with package, destination, source-commit
-and build-url. Validate the public feed and downloaded package bytes afterwards.
-Rejected downgrade/reused-version/source evidence must leave published files intact;
-retrying the same publication must preserve timestamp and provenance.
+## Player update behavior
 
-Starting with 0.4.0.10, the plugin checks this feed before use and every five
+The plugin checks the feed before use and every five
 minutes while running. A newer published version pauses gameplay in the
 background. Opening Amor RP from the quick bar, `/amorrp`, or Dalamud shows the
 Update required window with a shortcut to Dalamud's update list. If verification
@@ -27,9 +39,3 @@ from the notice.
 Amor RP also uses Dalamud's update result. Each feed check requests a fresh copy.
 Settings → About → Check for updates checks both sources immediately and shows
 the installed and published versions.
-Publishing a newer plugin does not require a home-server deployment.
-
-See [development](development.md), [versions](../engineering/versions.md) and
-[release history](history.md). CI validates packages; game loading/rendering still
-requires the acceptance checklist. Official repository submission and 1.0 approval
-are separate future gates.

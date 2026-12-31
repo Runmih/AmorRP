@@ -1,13 +1,14 @@
 # Architecture
 
-Amor RP has two applications: a Windows Dalamud plugin and an ASP.NET Core server
-using PostgreSQL. XIVAuth verifies character ownership. The maintainer's private
+The Windows Dalamud plugin and optional Discord bot use an ASP.NET Core server
+backed by PostgreSQL. XIVAuth verifies character ownership. The maintainer's private
 home host runs the service. See the [source map](repository-layout.md),
-[data model](data-model.md) and [current milestone plan](../planning/README.md).
+[data model](data-model.md) and [scope](../product/scope.md).
 
 ```mermaid
 flowchart LR
     P[Dalamud plugin] -->|HTTPS reads and commands| S[ASP.NET Core server]
+    Bot[Discord bot] -->|Service API| S
     S -->|EF transactions| D[(PostgreSQL)]
     S -->|OAuth and verified identity| X[XIVAuth]
     P -->|Opens pairing flow| B[Browser]
@@ -17,6 +18,7 @@ flowchart LR
 | Project | Responsibility |
 | --- | --- |
 | Plugin | ImGui views/drafts, protected settings, request coordination, game and media adapters |
+| DiscordBot | Relays eligible Discord events to the API without direct database access |
 | Server | Authoritative feature rules, authentication, authorization, transactions, persistence and workers |
 | Core | Pure reusable text/chat validation and crafting-type classification |
 | Contracts | Transport records, shared limits and ApiProtocol constants |
@@ -118,16 +120,17 @@ icons stay on the board. The player's local adapter only writes to Moodles after
 checking the logged-in character. It tracks outstanding removals per character
 and retries unconfirmed changes on subsequent polls.
 
-## Build, protocol and verification
+Moodles IPC v4 acts on the verified local character in the active season. Use
+the remaining duration after reconnect. Check status readback and the Activity
+Log for rejected applications. Remove only managed IDs. Missing IPC never blocks
+a committed action or changes permit authority. Visibility to other clients
+depends on their synchronization setup. See [upstream evidence](../sources.md#moodles).
 
-Directory.Build.props defines independent plugin and server versions. ApiProtocol owns the separate
-wire-support floor; ServiceCompatibility checks advertised versions and API. The
-server reports its built assembly version. Main-only publication uses exact Windows
-artifacts and immutable versioned packages after both source CI workflows pass.
+## Verification
 
 Contract tests check project boundaries; helper tests compile production pure
 transport/draft/coordinator code without Dalamud. Integration tests use isolated
 PostgreSQL and fake providers, including stalled-provider concurrency tests. CI
 also builds the server container and checks model/docs/package/deployment integrity.
 These checks do not render ImGui or prove game interaction, host capacity or a restore.
-Planned export/deletion, WebSocket and expansion endpoints are labeled in OpenAPI.
+See [versions](versions.md) and [verification commands](../../CONTRIBUTING.md#verify-the-change).

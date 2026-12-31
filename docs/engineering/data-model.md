@@ -19,6 +19,10 @@ names such as communities/CommunityId map existing data; the current API uses se
 | Groups | Season-scoped owner, membership, approved features, staff permission versions, profile/logo, notices/events and favorites |
 | Treasury | Group balance, immutable entries, actual-owner disband returns and overflow claims |
 | Billing | Trusted authorization, durable bill identity, debt policy, unpaid claims, payment/collection receipts and continuation state |
+| Effects | Immutable effect revisions, item snapshots and skill links. Active grants hold stack clocks and expiry. Enemy clocks live with the session figurine. |
+| Sessions | Participant selection, board, figurines, initiative, turn actions and scoped notes |
+| Permits | Listings, private quotes, active registrations and transfer approvals |
+| Discord | Season-scoped links, server policy, payout budgets and message deduplication |
 | Announcements | Bounded latest-five messages, sequence and per-membership read UUIDs |
 | Media | Season-scoped PNG bytes, purpose, dimensions and hash; logo/icon references and monotonic feature versions |
 | Operations | Actor/scope/key, request fingerprint, encrypted original response, status/ETag and bounded public metadata |

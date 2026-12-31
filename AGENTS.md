@@ -31,16 +31,17 @@
 - Development chats leave versions, packages, `repo.json` and publishing alone.
   Only the designated release manager acts on an explicit release request.
   Review and integrate the tested developer changes into `main`, bump affected
-  versions once per release and wait for both matching source workflows.
-  Publish the exact Windows artifact, verify the public installer feed and
-  check the published commit for the home updater. Merge released `main` back
-  into `developer`, preserving any work added during the release.
+  versions once per release and follow the [publication runbook](docs/delivery/plugin-repository.md).
+  Merge released `main` back into `developer`, preserving any work added during the release.
+- Keep each procedure in one place. Start at the [documentation index](docs/README.md)
+  and [build and test guide](CONTRIBUTING.md). Link to existing instructions
+  instead of adding handoffs or per-patch guides. Preserve release evidence in
+  package metadata and record significant acceptance results in history.
 
 # Maintenance boundaries
 
 - Directory.Build.props owns independent PluginVersion and ServerVersion values; ApiProtocol owns the wire-support floor.
-- Keep one current documentation set and milestone plan. Condense superseded detail
-  into history instead of appending conflicting instructions to current guides.
+- Keep milestone status and unresolved decisions in [scope](docs/product/scope.md).
 - Preserve saved JSON keys, DPAPI purposes, ImGui IDs and applied migrations during
   refactors. Keep authorization, lock and receipt ordering explicit in feature services.
 
