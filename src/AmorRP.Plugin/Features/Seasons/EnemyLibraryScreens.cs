@@ -68,9 +68,9 @@ public sealed partial class SeasonsPanel
         folders.Refresh.Start(now, dataGeneration, requests.Token, ct =>
             client.GetAsync<AmorRP.Contracts.Seasons.EditorFolders>(uri, $"api/v2/seasons/{season}/editor-folders/enemies", actor.AccessToken, ct));
         if (!ImGui.BeginTable("SpawnList", 1, ListRows)) return;
-        DrawEditorFolderRows(folders, spawnLibrary.Entries.Where(e => e.Enabled).OrderBy(e => e.Stats.Name), e => e.Id, (e, branch) =>
+        FolderView.DrawRows(folders, spawnLibrary.Entries.Where(e => e.Enabled).OrderBy(e => e.Stats.Name), e => e.Id, (e, branch) =>
         {
-            SelectEditorTreeEntry(folders, branch, e.Id, e.Stats.Name + "###" + e.Id, false, false, false, true);
+            FolderView.SelectEntry(folders, branch, e.Id, e.Stats.Name + "###" + e.Id, false, false, false, true);
             if (CanEditBoard) SendBoardTool(new(room.Id, room.BoardVersion, BoardTool.EnemyPawn, e.Id), e.Stats.Name);
         });
         ImGui.EndTable();

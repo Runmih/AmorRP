@@ -290,17 +290,17 @@ public sealed partial class SeasonsPanel
                 entries.Insert(0, (EditorFolders.ResetPotionKey, reset.Name ?? "Character Reset Potion", reset.Listed));
             bool Matches(Guid id, string name) => shopSearch.Length == 0 || name.Contains(shopSearch, StringComparison.OrdinalIgnoreCase)
                 || folders.Data is { } data && data.Placements.TryGetValue(id, out var parent)
-                    && FolderNames(data, parent).Contains(shopSearch, StringComparison.OrdinalIgnoreCase);
-            DrawEditorFolderRows(folders, entries.Where(x => Matches(x.Id, x.Name)), x => x.Id, (x, branch) =>
+                    && FolderTreeView.FolderNames(data, parent).Contains(shopSearch, StringComparison.OrdinalIgnoreCase);
+            FolderView.DrawRows(folders, entries.Where(x => Matches(x.Id, x.Name)), x => x.Id, (x, branch) =>
             {
                 var label = x.Name.Replace("##", "# #") + (x.Listed ? "" : " · hidden") + "###editShop" + x.Id;
-                if (!SelectEditorTreeEntry(folders, branch, x.Id, label, folders.SelectedEntry == x.Id, canRename: false)) return;
+                if (!FolderView.SelectEntry(folders, branch, x.Id, label, folders.SelectedEntry == x.Id, canRename: false)) return;
                 editingReset = x.Id == EditorFolders.ResetPotionKey;
                 if (!editingReset) LoadShopDraft(shopProducts.First(p => p.Id == x.Id));
             }, shopSearch.Length > 0);
             ImGui.EndTable();
         }
-        EndEditorFolderTree(folders);
+        FolderView.End(folders);
         ImGui.TableNextColumn();
         if (editingReset) DrawResetPotionSettings();
         else DrawShopEditor();

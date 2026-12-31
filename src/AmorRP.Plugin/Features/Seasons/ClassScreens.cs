@@ -380,10 +380,10 @@ public sealed partial class SeasonsPanel
             if (ImGui.BeginChild("ClassTree", new(ImGui.GetContentRegionAvail().X * .34f, 0)) &&
                 ImGui.BeginTable("ClassList", 1, ListRows))
             {
-                DrawEditorFolderRows(folders, shown, c => c.Id, (c, branch) =>
+                FolderView.DrawRows(folders, shown, c => c.Id, (c, branch) =>
                 {
                     var name = c.Name.Replace("##", "# #");
-                    if (SelectEditorTreeEntry(folders, branch, c.Id, name + "###" + c.Id, viewedClass == c.Id, false, false))
+                    if (FolderView.SelectEntry(folders, branch, c.Id, name + "###" + c.Id, viewedClass == c.Id, false, false))
                     {
                         if (viewedClass != c.Id) pendingClass = null;
                         viewedClass = c.Id;

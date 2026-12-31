@@ -1,3 +1,4 @@
+using AmorRP.Plugin.Services.Ui;
 using AmorRP.Contracts.Inventory;
 using AmorRP.Contracts.Roleplay;
 using AmorRP.Contracts.Seasons;
@@ -183,16 +184,16 @@ public sealed partial class SeasonsPanel
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 7);
             bool Visible(Creation x) => creatorSearch.Length == 0 || (x.Name + " " + x.Type + (folders.Data is { } data &&
-                data.Placements.TryGetValue(RowKey(x), out var parent) ? FolderNames(data, parent) : ""))
+                data.Placements.TryGetValue(RowKey(x), out var parent) ? FolderTreeView.FolderNames(data, parent) : ""))
                 .Contains(creatorSearch, StringComparison.OrdinalIgnoreCase);
-            DrawEditorFolderRows(folders, entries.Where(x => (creatorView == "creator" || x.List == creatorView) && Visible(x)), RowKey, (x, branch) =>
+            FolderView.DrawRows(folders, entries.Where(x => (creatorView == "creator" || x.List == creatorView) && Visible(x)), RowKey, (x, branch) =>
             {
                 ImGui.PushID(x.Key.ToString());
                 var label = x.Name.Replace("##", "# #") + "###entry";
                 if (picking != null)
                 {
                     var ok = x.Saved && picking.Allowed.Contains(x.Key);
-                    var indent = DrawFolderBranches(branch);
+                    var indent = FolderTreeView.DrawFolderBranches(branch);
                     ImGui.BeginDisabled(!ok);
                     if (ImGui.Selectable((ok ? "+ " : "· ") + label) && ok) creatorChoice = x.Key;
                     if (ok) DragCreatorLink(x);
@@ -201,7 +202,7 @@ public sealed partial class SeasonsPanel
                     ImGui.EndDisabled();
                     if (indent > 0) ImGui.Unindent(indent);
                 }
-                else if (SelectEditorTreeEntry(folders, branch, RowKey(x), label, current == x, x.Saved, false) && !WriteBlocked)
+                else if (FolderView.SelectEntry(folders, branch, RowKey(x), label, current == x, x.Saved, false) && !WriteBlocked)
                     OpenCreation(x.Type, x.Id);
                 ImGui.TableNextColumn();
                 ImGui.TextDisabled(x.Type);
@@ -209,7 +210,7 @@ public sealed partial class SeasonsPanel
             }, creatorSearch.Length > 0);
             ImGui.EndTable();
         }
-        EndEditorFolderTree(folders);
+        FolderView.End(folders);
         NextModeratorEditorColumn();
         creatorSlotSeen = false;
         ImGui.PushID(creatorType);

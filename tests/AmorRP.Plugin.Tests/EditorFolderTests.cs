@@ -1,6 +1,5 @@
 using AmorRP.Contracts.Seasons;
 using AmorRP.Plugin.Services.Ui;
-using AmorRP.Plugin.Features.Seasons;
 using Xunit;
 
 namespace AmorRP.Plugin.Tests;
@@ -10,6 +9,30 @@ public sealed class EditorFolderTests
     private readonly Guid root = Guid.NewGuid(), child = Guid.NewGuid(), item = Guid.NewGuid();
 
     private EditorFolders Tree() => new(7, [new(root, "Root"), new(child, "Child", root)], new() { [item] = child });
+
+    [Fact]
+    public void Drop_requires_same_scope_and_current_version()
+    {
+        var scope = Guid.NewGuid();
+        var data = Tree();
+        var drag = new FolderDrag(scope, data.Version, item, false);
+        Assert.Null(drag.Drop(null, data, root));
+        Assert.Null(drag.Drop(Guid.NewGuid(), data, root));
+        Assert.Null(drag.Drop(scope, data with { Version = data.Version + 1 }, root));
+        Assert.Equal(new EditorFolderEdit(data.Version, "move", root, ItemId: item), drag.Drop(scope, data, root));
+    }
+
+    [Fact]
+    public void Expand_all_only_applies_on_first_load()
+    {
+        var list = new FolderList("library", "Library", expandAll: true);
+        using var refresh = list.Refresh;
+        list.Apply(Tree());
+        Assert.Contains(child, list.Expanded);
+        list.Expanded.Remove(child);
+        list.Apply(Tree() with { Version = 8 });
+        Assert.DoesNotContain(child, list.Expanded);
+    }
 
     [Theory]
     [InlineData(false, "Root,Child,item,Other,Zebra")]

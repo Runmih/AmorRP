@@ -16,8 +16,8 @@
     <Compile Include="../../src/AmorRP.Plugin/Features/Effects/EffectLibrary.cs" Link="Features/Effects/EffectLibrary.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Features/Enemies/EnemyDraft.cs" Link="Features/Enemies/EnemyDraft.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Features/Seasons/CreatorLinkOptions.cs" Link="Features/Seasons/CreatorLinkOptions.cs" />
-    <Compile Include="../../src/AmorRP.Plugin/Features/Seasons/FolderList.cs" Link="Features/Seasons/FolderList.cs" />
-    <Compile Include="../../src/AmorRP.Plugin/Features/Seasons/FolderMove.cs" Link="Features/Seasons/FolderMove.cs" />
+    <Compile Include="../../src/AmorRP.Plugin/Services/Ui/FolderList.cs" Link="Services/Ui/FolderList.cs" />
+    <Compile Include="../../src/AmorRP.Plugin/Services/Ui/FolderMove.cs" Link="Services/Ui/FolderMove.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Features/Skills/SkillIconChoices.cs" Link="Features/Skills/SkillIconChoices.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Features/Seasons/GroupPermissionDraft.cs" Link="Features/Seasons/GroupPermissionDraft.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Features/Seasons/FavoriteEventSchedule.cs" Link="Features/Seasons/FavoriteEventSchedule.cs" />

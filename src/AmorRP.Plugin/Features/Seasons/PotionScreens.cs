@@ -71,10 +71,10 @@ public sealed partial class SeasonsPanel
             ImGui.TableSetupColumn("Cost", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableSetupColumn("Access", ImGuiTableColumnFlags.WidthStretch, 1);
             ImGui.TableHeadersRow();
-            DrawEditorFolderRows(folders, recipes, row => row.Id, (row, branch) =>
+            FolderView.DrawRows(folders, recipes, row => row.Id, (row, branch) =>
             {
                 ImGui.PushID(row.Id.ToString());
-                if (SelectEditorTreeEntry(folders, branch, row.Id, row.Name.Replace("##", "# #") + "###ProductionRecipe",
+                if (FolderView.SelectEntry(folders, branch, row.Id, row.Name.Replace("##", "# #") + "###ProductionRecipe",
                     recipes[recipeChoice].Id == row.Id, canRename: false, fullWidth: true))
                 {
                     productionSelection.Select(row.Id);
@@ -88,7 +88,7 @@ public sealed partial class SeasonsPanel
             }, searching: !string.IsNullOrWhiteSpace(productionSearch));
             ImGui.EndTable();
         }
-        EndEditorFolderTree(folders);
+        FolderView.End(folders);
         ImGui.EndChild(); ImGui.TableNextColumn();
         if (narrow) BeginContentCard("ProductionDetails", "Craft recipe");
         else BeginRecipeCard("ProductionDetails", "Craft recipe");

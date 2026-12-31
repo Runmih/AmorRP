@@ -1,10 +1,11 @@
 using AmorRP.Contracts.Seasons;
 using AmorRP.Plugin.Services.Api;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Services.Ui;
 
-internal sealed class FolderList(string key, string root)
+internal sealed class FolderList(string key, string root, int limit = EditorFolders.MaximumFolders, bool expandAll = false)
 {
+    public int Limit { get; } = limit;
     public string Key { get; } = key;
     public string Root { get; } = root;
     public string PayloadType { get; } = "AmorRP_Editor_" + key;
@@ -28,7 +29,7 @@ internal sealed class FolderList(string key, string root)
     {
         if (Data?.Version > result.Version) return false;
         if (Data == null)
-            Expanded.UnionWith(result.Folders.Where(folder => Key == "shop" || folder.ParentId == null).Select(folder => folder.Id));
+            Expanded.UnionWith(result.Folders.Where(folder => expandAll || folder.ParentId == null).Select(folder => folder.Id));
         Data = result;
         return true;
     }

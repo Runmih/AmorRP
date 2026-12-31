@@ -1,6 +1,6 @@
 using AmorRP.Contracts.Seasons;
 
-namespace AmorRP.Plugin.Features.Seasons;
+namespace AmorRP.Plugin.Services.Ui;
 
 internal static class FolderMove
 {
@@ -22,4 +22,10 @@ internal static class FolderMove
         }
         return Draft(data, item, folder, parent);
     }
+}
+
+internal readonly record struct FolderDrag(Guid ScopeId, int Version, Guid Id, bool Folder)
+{
+    public EditorFolderEdit? Drop(Guid? scope, EditorFolders data, Guid? destination) =>
+        ScopeId == scope && Version == data.Version ? FolderMove.Create(data, Id, Folder, destination) : null;
 }
