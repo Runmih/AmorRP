@@ -7,6 +7,15 @@ public sealed record EditorFolder(Guid Id, string Name,
 
 public sealed record EditorFolders(int Version, EditorFolder[] Folders, Dictionary<Guid, Guid> Placements)
 {
+    public static readonly Guid ResetPotionKey = CreatorKey("shop.reset-potion", Guid.Empty);
+
+    public static EditorFolders ShopDefaults()
+    {
+        var special = CreatorKey("shop.special", Guid.Empty);
+        var character = CreatorKey("shop.character", Guid.Empty);
+        return new(0, [new(special, "Special items"), new(character, "Character", special)], new() { [ResetPotionKey] = character });
+    }
+
     public const int MaximumFolders = 32;
     public const int CreatorLimit = 512;
 
@@ -20,7 +29,7 @@ public sealed record EditorFolders(int Version, EditorFolder[] Folders, Dictiona
         var placements = new Dictionary<Guid, Guid>();
         foreach (var (list, tree) in lists.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
-            if (tree.Folders.Length == 0) continue;
+            if (list == "shop" || tree.Folders.Length == 0) continue;
             var root = CreatorKey(list, Guid.Empty);
             folders.Add(new(root, char.ToUpperInvariant(list[0]) + list[1..]));
             foreach (var f in tree.Folders)

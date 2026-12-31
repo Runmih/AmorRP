@@ -88,9 +88,11 @@ A character spends available funds or an authorized buyer spends group treasury
 funds. Shop purchases cannot create debt. Payment to the season treasury and
 delivery to the buyer commit together with a replay-safe receipt.
 
-Public permit listings are published directly by a listing moderator. The
-listed character can withdraw before purchase. See the [unresolved consent
-requirement](scope.md#remaining-work). Purchase checks the listing version,
+A character can list themselves or a listing moderator can publish a listing.
+Consent for public listings is handled through moderation. The listed character
+can withdraw before purchase. The buying group pays the base price plus all
+outstanding debt, then receives the character’s available currency. Reserved
+funds and inventory stay with the character. Purchase checks the listing version,
 buyer authority and group funds against the base price plus outstanding debt.
 For private offers the recipient reviews the assets and price before accepting.
 Changed terms require a fresh quote. Reserved assets remain protected.

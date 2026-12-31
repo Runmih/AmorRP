@@ -632,10 +632,19 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<int>("PolicyVersion")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ResetPotionDescription")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("ResetPotionHidden")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("ResetPotionLimit")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
+
+                    b.Property<string>("ResetPotionName")
+                        .HasColumnType("text");
 
                     b.Property<int>("ResetPotionVersion")
                         .ValueGeneratedOnAdd()
@@ -1613,9 +1622,6 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
-                    b.Property<int?>("WritingBonus")
-                        .HasColumnType("integer");
-
                     b.Property<int?>("AlchemyLimit")
                         .HasColumnType("integer");
 
@@ -1708,6 +1714,9 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WritingBonus")
                         .HasColumnType("integer");
 
                     b.HasKey("CommunityId", "CharacterId");

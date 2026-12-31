@@ -284,6 +284,13 @@ the normal crafting permission and points. GMs can distribute the items directly
 
 ## Permit controls and world guide
 
+Season owners use Shop → Manage products to search and organize listings in
+shared folders. Select Special items → Character → Character Reset Potion to
+edit its name, description, price, visibility and seasonal limit per character.
+Zero means unlimited. Only listed items appear under Products.
+
+Under Shop → Slave, choose Offer yourself as a slave and confirm to list your
+character immediately. Remove offer withdraws it before purchase.
 A listing moderator can publish a Slave shop listing directly from Members.
 The Amor RP character context menu opens a private purchase for eligible group
 owners. It displays the base price, total including debt, and affordability.

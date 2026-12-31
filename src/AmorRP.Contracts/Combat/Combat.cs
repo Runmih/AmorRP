@@ -60,6 +60,11 @@ public sealed record CombatHit(string Attacker, string Target, string Weapon, Co
     bool Hit, bool Critical, int Damage, int RemainingHp, bool Downed, int RolledDamage = 0, int DamageDiceCount = 0, int DamageDiceSides = 0, bool StayedStanding = false,
     ArmorDamage? Armor = null, string? OnKill = null, int? HpLost = null);
 public sealed record CombatHealthEdit(int HitPoints, bool RestoreFull = false);
-public sealed record ResetPotionProduct(int Version, long Price, int PerCharacterLimit, int Purchased, int Owned, string? Name = "Character Reset Potion");
-public sealed record ResetPotionSettings(int Version, long Price, int PerCharacterLimit);
+public sealed record ResetPotionProduct(int Version, long Price, int PerCharacterLimit, int Purchased, int Owned, string? Name = "Character Reset Potion",
+    string Description = ResetPotionProduct.DefaultDescription, bool Listed = true)
+{
+    public const string DefaultDescription = "Refunds allocated stat points and clears your chosen classes. Use it from Home → Character.";
+}
+public sealed record ResetPotionSettings(int Version, long Price, int PerCharacterLimit,
+    string? Name = null, string? Description = null, bool? Listed = null);
 public sealed record ResetPotionBuy(int Version);

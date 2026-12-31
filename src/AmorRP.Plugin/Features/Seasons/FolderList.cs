@@ -28,7 +28,7 @@ internal sealed class FolderList(string key, string root)
     {
         if (Data?.Version > result.Version) return false;
         if (Data == null)
-            Expanded.UnionWith(result.Folders.Where(folder => folder.ParentId == null).Select(folder => folder.Id));
+            Expanded.UnionWith(result.Folders.Where(folder => Key == "shop" || folder.ParentId == null).Select(folder => folder.Id));
         Data = result;
         return true;
     }

@@ -2,7 +2,7 @@ namespace AmorRP.Contracts.Permits;
 
 public sealed record PermitPolicy(string BasePrice, bool Enabled);
 public sealed record PermitListingEdit(Guid CharacterId);
-public sealed record PermitListing(Guid CharacterId, string CharacterName, string Status, string Total, string Etag);
+public sealed record PermitListing(Guid CharacterId, string CharacterName, string Status, string Total, string Etag, string Wealth = "0");
 public sealed record PermitListingConsent(bool Publish, string? ExpectedTotal = null);
 public sealed record PermitPurchase(Guid CharacterId, Guid GroupId, string ExpectedTotal);
 public sealed record PrivatePermitPrice(string BasePrice, string Total, bool CanAfford);

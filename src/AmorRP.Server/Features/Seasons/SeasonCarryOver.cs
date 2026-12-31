@@ -96,6 +96,9 @@ internal static class SeasonCarryOver
         draft.DeathPolicyJson = source.DeathPolicyJson;
         draft.DownedEffectJson = source.DownedEffectJson;
         draft.OwnershipEffectJson = source.OwnershipEffectJson;
+        draft.ResetPotionName = source.ResetPotionName;
+        draft.ResetPotionDescription = source.ResetPotionDescription;
+        draft.ResetPotionHidden = source.ResetPotionHidden;
         draft.ResetPotionLimit = source.ResetPotionLimit;
         draft.ClassResetPrice = source.ClassResetPrice;
         draft.PermitEnabled = source.PermitEnabled;

@@ -9,6 +9,9 @@ public sealed class CommunityRow
     public int CombatPolicyVersion { get; set; } = 1;
     public string? DeathPolicyJson { get; set; }
     public string? DownedEffectJson { get; set; }
+    public string? ResetPotionName { get; set; }
+    public string? ResetPotionDescription { get; set; }
+    public bool ResetPotionHidden { get; set; }
     public int ResetPotionLimit { get; set; } = 1;
     public int ResetPotionVersion { get; set; } = 1;
     public long ClassResetPrice { get; set; } = 1000;

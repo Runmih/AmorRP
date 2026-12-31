@@ -13,6 +13,36 @@ namespace AmorRP.Server.IntegrationTests;
 public sealed partial class FoundationTests
 {
     [Fact]
+    public async Task Player_can_withdraw_and_relist_and_purchase_moves_available_currency_to_group()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = Factory();
+        await Migrate(factory);
+        using var owner = factory.CreateClient();
+        using var subject = factory.CreateClient();
+        var ownerId = (await Login(owner, "21810")).Character.Id;
+        var season = await Create(owner);
+        var group = await TreasuryGroup(owner, season);
+        var id = (await Login(subject, "21811")).Character.Id;
+        await Enroll(subject, season);
+        var path = $"/api/v2/seasons/{season.Id}/permits";
+        await Command<PermitPolicy>(owner, HttpMethod.Put, path + "/policy", new PermitPolicy("20", true));
+        await Fund(owner, season, ownerId, "30");
+        await TreasuryMove(owner, season, group, "30");
+        await Fund(owner, season, id, "8");
+        using (var request = Request(HttpMethod.Post, path + "/listings", new PermitListingEdit(ownerId)))
+        using (var denied = await subject.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var offer = await Command<PermitListing>(subject, HttpMethod.Post, path + "/listings", new PermitListingEdit(id));
+        Assert.Equal("8", offer.Wealth);
+        await Command<PermitListing>(subject, HttpMethod.Put, path + "/listings/mine", new PermitListingConsent(false), offer.Etag);
+        Assert.Empty((await owner.GetFromJsonAsync<PermitShop>(path, ct))!.Listings);
+        var next = await Command<PermitListing>(subject, HttpMethod.Post, path + "/listings", new PermitListingEdit(id));
+        await Command<OwnershipPermit>(owner, HttpMethod.Post, path + "/purchases", new PermitPurchase(id, group.Id, next.Total), next.Etag);
+        Assert.Equal("0", (await OwnBalance(subject, season)).Owned);
+        Assert.Equal("18", (await owner.GetFromJsonAsync<TreasuryBalance>(TreasuryPath(season, group), ct))!.Owned);
+    }
+
+    [Fact]
     public async Task Moderator_listing_is_immediately_buyable_and_settles_debt_once()
     {
         var ct = TestContext.Current.CancellationToken;

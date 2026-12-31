@@ -144,7 +144,20 @@ public sealed partial class FoundationTests
 
         var shop = root + "/shop/reset-potion";
         var listing = (await owner.GetFromJsonAsync<ResetPotionProduct>(shop, ct))!;
-        var configured = await Command<ResetPotionProduct>(owner, HttpMethod.Put, shop, new ResetPotionSettings(listing.Version, 30, 1));
+        var folders = root + "/editor-folders/shop";
+        var tree = (await owner.GetFromJsonAsync<EditorFolders>(folders, ct))!;
+        Assert.Contains(tree.Folders, f => f.Id == tree.Placements[EditorFolders.ResetPotionKey] && f.Name == "Character");
+        await Command<EditorFolders>(owner, HttpMethod.Put, folders, new EditorFolderEdit(tree.Version, "create", Guid.NewGuid(), "Season specials"));
+        var hidden = await Command<ResetPotionProduct>(owner, HttpMethod.Put, shop,
+            new ResetPotionSettings(listing.Version, 30, 1, "Rebirth", "Reset stats", false));
+        Assert.False(hidden.Listed);
+        Assert.Equal(hidden, await owner.GetFromJsonAsync<ResetPotionProduct>(shop, ct));
+        using (var req = Request(HttpMethod.Post, shop + "/purchases", new ResetPotionBuy(hidden.Version)))
+        using (var response = await owner.SendAsync(req, ct)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var configured = await Command<ResetPotionProduct>(owner, HttpMethod.Put, shop,
+            new ResetPotionSettings(hidden.Version, 30, 1, Listed: true));
+        Assert.Equal("Rebirth", configured.Name);
+        Assert.Equal("Reset stats", configured.Description);
         await Fund(owner, season, ownerId, "100");
         await Command<ResetPotionProduct>(owner, HttpMethod.Post, shop + "/purchases", new ResetPotionBuy(configured.Version));
         using (var req = Request(HttpMethod.Post, shop + "/purchases", new ResetPotionBuy(configured.Version)))

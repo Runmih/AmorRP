@@ -3,6 +3,7 @@ using AmorRP.Contracts.Combat;
 using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Shop;
+using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
 using AmorRP.Plugin.Services.Ui;
@@ -16,6 +17,8 @@ public sealed partial class SeasonsPanel
     private const string ShopOrderPopup = "Buy product";
     private readonly BackgroundRefresh<ShopProducts> shopRefresh = new(TimeSpan.FromSeconds(15));
     private ShopProduct[] shopProducts = [];
+    private bool editingReset = true;
+    private string shopSearch = "";
     private Guid? shopSelection, shopGroup, shopDefinition;
     private ShopProduct? editingProduct;
     private int shopQuantity = 1, shopStock, shopBuyerLimit = 1, shopBuyer;
@@ -27,6 +30,8 @@ public sealed partial class SeasonsPanel
     {
         shopRefresh.Reset();
         ClearPermits();
+        shopSearch = "";
+        editingReset = true;
         shopProducts = [];
         shopSelection = shopGroup = null;
         shopQuantity = 1;
@@ -79,7 +84,7 @@ public sealed partial class SeasonsPanel
     private void DrawShopProducts()
     {
         var listed = shopProducts.Where(x => x.Listed).ToArray();
-        var count = listed.Length + (resetPotion == null ? 0 : 1);
+        var count = listed.Length + (resetPotion is { Listed: true } ? 1 : 0);
         if (count == 0)
         {
             if (shopRefresh.HasLoaded && resetPotionRefresh.HasLoaded) Wrapped("No products available.");
@@ -92,13 +97,13 @@ public sealed partial class SeasonsPanel
         var columns = Math.Clamp((int)((available + gap) / (font * 20 + gap)), 1, Math.Min(3, count));
         var cardWidth = Math.Max(1, Math.Min(font * 24, (available - gap * (columns - 1)) / columns));
         var index = 0;
-        if (resetPotion is { } reset)
+        if (resetPotion is { Listed: true } reset)
         {
             var details = $"Owned {reset.Owned:N0}";
             if (reset.PerCharacterLimit > 0) details += $" · Purchased this season {reset.Purchased:N0}/{reset.PerCharacterLimit:N0}";
             var atLimit = reset.PerCharacterLimit > 0 && reset.Purchased >= reset.PerCharacterLimit;
             if (DrawShopCard("ResetPotionProduct", cardWidth, FontAwesomeIcon.Flask, reset.Name ?? "Character Reset Potion",
-                "Refunds allocated stat points and clears your chosen classes. Use it from Home → Character.",
+                reset.Description,
                 details, ShopPriceLabel(reset.Price), atLimit ? "Limit reached" : "Buy", atLimit))
             {
                 shopReceipt = "";
@@ -261,41 +266,51 @@ public sealed partial class SeasonsPanel
     private void DrawShopManagement(DateTimeOffset now)
     {
         RefreshResetPotion(now);
-        DrawResetPotionSettings();
-        DrawShopEditor();
+        if (!ImGui.BeginTable("ShopEditorRows", 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV)) return;
+        ImGui.TableSetupColumn("Library", ImGuiTableColumnFlags.WidthStretch, 0.36f);
+        ImGui.TableSetupColumn("Product settings", ImGuiTableColumnFlags.WidthStretch, 0.64f);
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        if (ImGui.Button("New listing"))
+        {
+            editingReset = false;
+            LoadShopDraft(null);
+        }
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##ShopSearch", "Search products…", ref shopSearch, 128);
+        var folders = BeginEditorFolderTree("shop", "Library");
+        folders.SelectedEntry = editingReset ? EditorFolders.ResetPotionKey : editingProduct?.Id;
+        folders.SelectedEntryName = editingReset ? resetPotion?.Name : editingProduct?.Name;
+        if (ImGui.BeginTable("ShopContents", 1, ListRows))
+        {
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+            var entries = shopProducts.Select(x => (x.Id, x.Name, x.Listed)).ToList();
+            if (resetPotion is { } reset)
+                entries.Insert(0, (EditorFolders.ResetPotionKey, reset.Name ?? "Character Reset Potion", reset.Listed));
+            bool Matches(Guid id, string name) => shopSearch.Length == 0 || name.Contains(shopSearch, StringComparison.OrdinalIgnoreCase)
+                || folders.Data is { } data && data.Placements.TryGetValue(id, out var parent)
+                    && FolderNames(data, parent).Contains(shopSearch, StringComparison.OrdinalIgnoreCase);
+            DrawEditorFolderRows(folders, entries.Where(x => Matches(x.Id, x.Name)), x => x.Id, (x, branch) =>
+            {
+                var label = x.Name.Replace("##", "# #") + (x.Listed ? "" : " · hidden") + "###editShop" + x.Id;
+                if (!SelectEditorTreeEntry(folders, branch, x.Id, label, folders.SelectedEntry == x.Id, canRename: false)) return;
+                editingReset = x.Id == EditorFolders.ResetPotionKey;
+                if (!editingReset) LoadShopDraft(shopProducts.First(p => p.Id == x.Id));
+            }, shopSearch.Length > 0);
+            ImGui.EndTable();
+        }
+        EndEditorFolderTree(folders);
+        ImGui.TableNextColumn();
+        if (editingReset) DrawResetPotionSettings();
+        else DrawShopEditor();
+        ImGui.EndTable();
     }
 
     private void DrawShopEditor()
     {
-        if (ImGui.Button("New listing")) LoadShopDraft(null);
-        if (ImGui.BeginTable("ShopEditorRows", 4, ListRows))
-        {
-            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthFixed);
-            ImGui.TableSetupColumn("Stock", ImGuiTableColumnFlags.WidthFixed);
-            ListActionsColumn();
-            ImGui.TableHeadersRow();
-            foreach (var product in shopProducts)
-            {
-                ImGui.PushID(product.Id.ToString());
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                if (SelectListRow(product.Name + (product.Listed ? "" : " · hidden") + "###editShop" + product.Id, editingProduct?.Id == product.Id))
-                    LoadShopDraft(product);
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted(WholeUnits.TryNormalize(product.Price, out _, out var listingPrice) ? ShopPriceLabel(listingPrice) : "—");
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted(product.Stock?.ToString("N0") ?? "Unlimited");
-                ImGui.TableNextColumn();
-                if (RowAction(FontAwesomeIcon.Trash, "Delete listing", destructive: true))
-                    Mutate("DELETE", ShopPath + "/products/" + product.Id, null, product.Etag);
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
-        ImGui.Separator();
+        if (editingProduct is { } product && RowAction(FontAwesomeIcon.Trash, "Delete listing", destructive: true))
+            Mutate("DELETE", ShopPath + "/products/" + product.Id, null, product.Etag);
         var chosen = definitions.FirstOrDefault(row => row.Id == shopDefinition);
         ImGui.BeginDisabled(editingProduct != null);
         if (ImGui.BeginCombo("Item", chosen?.Name ?? editingProduct?.Name ?? "Choose an item"))

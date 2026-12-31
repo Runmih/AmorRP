@@ -201,8 +201,8 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | POST | `/api/v2/seasons/{seasonId}/shop/purchases` | Buy a shop product | Eligible season character or authorized group buyer |
 | GET | `/api/v2/seasons/{seasonId}/permits` | Read visible listings and offers | Season member with participant-scoped offers |
 | PUT | `/api/v2/seasons/{seasonId}/permits/policy` | Save permit settings | Season owner |
-| POST | `/api/v2/seasons/{seasonId}/permits/listings` | List a season character immediately | Season permit listing moderator |
-| PUT | `/api/v2/seasons/{seasonId}/permits/listings/mine` | Publish or withdraw own listing | Nominated character |
+| POST | `/api/v2/seasons/{seasonId}/permits/listings` | List a season character immediately | Self or season permit listing moderator |
+| PUT | `/api/v2/seasons/{seasonId}/permits/listings/mine` | Publish or withdraw own listing | Listed character |
 | POST | `/api/v2/seasons/{seasonId}/permits/purchases` | Buy and register a public permit using the displayed price and listing ETag | Owner of the buying group with treasury withdrawal access |
 | POST | `/api/v2/seasons/{seasonId}/permits/offers` | Send a private permit offer | Authorized buying group owner |
 | PUT | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept` | Accept the private offer and register the permit | Addressed character |

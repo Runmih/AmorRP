@@ -161,9 +161,29 @@ public sealed partial class SeasonsPanel
         if (mine is { Status: "listed" })
         {
             ImGui.TextUnformatted($"Your listing · {mine.Total} {community!.Currency.Name}");
-            if (ActionButton("Withdraw listing"))
+            if (ActionButton("Remove offer"))
                 Mutate("PUT", PermitsPath + "/listings/mine", new PermitListingConsent(false), mine.Etag);
             ImGui.Spacing();
+        }
+
+        else if (permitShop.Policy.Enabled && !permitShop.Permits.Any(x => x.CharacterId == playerId && x.ReleasedAt == null))
+        {
+            const string popup = "Offer yourself as a slave?";
+            if (ActionButton("Offer yourself as a slave")) ImGui.OpenPopup(popup);
+            if (UiPanels.BeginDismissiblePopup(popup, 27, 16))
+            {
+                Wrapped("Your character will be listed publicly. You can remove the offer until a group buys your permit.");
+                Wrapped($"The group pays {permitShop.Policy.BasePrice} {community!.Currency.Name} plus all outstanding debt. Your available currency goes to its treasury. Reserved funds and items stay with you.");
+                Wrapped("The group gains Trusted billing until it releases you.");
+                if (ActionButton("List my character"))
+                {
+                    Mutate("POST", PermitsPath + "/listings", new PermitListingEdit(playerId));
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+            }
         }
 
         var listings = permitShop.Listings.Where(x => x.Status == "listed" && permitShop.Policy.Enabled).ToArray();
@@ -175,10 +195,12 @@ public sealed partial class SeasonsPanel
 
         var hasBuyer = DrawPermitBuyer(groups);
         if (groups.Length == 0) ImGui.TextDisabled("Purchases use a group treasury and require a group owner.");
-        if (!ImGui.BeginTable("PermitListings", 3, ListRows)) return;
-        ImGui.TableSetupColumn("Slave name", ImGuiTableColumnFlags.WidthStretch, 0.55f);
-        ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 0.45f);
-        ListActionsColumn();
+        ImGui.TextUnformatted($"Available players ({listings.Length}) · Base price {permitShop.Policy.BasePrice} {community!.Currency.Name}");
+        if (!ImGui.BeginTable("PermitListings", 4, ListRows)) return;
+        ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthStretch, 0.55f);
+        ImGui.TableSetupColumn("Wealth / debt", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+        ImGui.TableSetupColumn("Total price", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+        ListActionsColumn(2);
         ImGui.TableHeadersRow();
         foreach (var listing in listings)
         {
@@ -189,14 +211,32 @@ public sealed partial class SeasonsPanel
             ImGui.TextUnformatted(listing.CharacterName);
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
+            var debt = Int128.Parse(listing.Total) - Int128.Parse(permitShop.Policy.BasePrice);
+            ImGui.TextUnformatted($"{listing.Wealth} / {debt}");
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted($"{listing.Total} {community!.Currency.Name}");
             ImGui.TableNextColumn();
             if (listing.CharacterId != playerId && groups.Length > 0)
             {
                 ImGui.BeginDisabled(!hasBuyer);
-                if (RowAction(FontAwesomeIcon.ShoppingCart, "Buy permit") && permitBuyerGroup is { } groupId)
-                    Mutate("POST", PermitsPath + "/purchases", new PermitPurchase(listing.CharacterId, groupId, listing.Total), listing.Etag);
+                if (ImGui.Button("Buy")) ImGui.OpenPopup("Buy permit");
                 ImGui.EndDisabled();
+                if (UiPanels.BeginDismissiblePopup("Buy permit", 24, 12))
+                {
+                    if (groups.FirstOrDefault(g => g.Id == permitBuyerGroup) is { } buyer)
+                    {
+                        Wrapped($"{buyer.Name} pays {listing.Total} {community.Currency.Name} for {listing.CharacterName}, including {debt} in debt, and receives their available funds (currently {listing.Wealth}).");
+                        if (ActionButton("Buy permit"))
+                        {
+                            Mutate("POST", PermitsPath + "/purchases", new PermitPurchase(listing.CharacterId, buyer.Id, listing.Total), listing.Etag);
+                            ImGui.CloseCurrentPopup();
+                        }
+                        ImGui.SameLine();
+                    }
+                    if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+                    ImGui.EndPopup();
+                }
             }
             ImGui.PopID();
         }

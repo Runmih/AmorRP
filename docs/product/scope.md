@@ -43,12 +43,6 @@ read-only economies.
   Use the [acceptance checklist](../delivery/acceptance.md) for the remaining game
   checks, including season changes, windows, combat and integrations. Verify Discord
   with a test installation before enabling live rewards.
-- **Public permit consent needs a decision.** [Original decision D13](https://github.com/Runmih/AmorRP/blob/57f3eb44ee81b3800ec2ee6784528cc04cd62d23/docs/planning/decisions.md)
-  requires out-of-character consent before publication and the listed character’s approval of the buyer.
-  [NominateAsync](../../src/AmorRP.Server/Features/Permits/PermitService.cs) publishes
-  immediately. Public purchase checks the listing and quote without a separate
-  approval step for the listed character. Confirm the intended policy before
-  marking that flow accepted. Private offers and permit transfers have separate consent steps.
 - Account moderation is independent of season membership. Export, deletion and
   WebSocket events remain planned in [OpenAPI](../engineering/openapi.yaml).
   Define retention and authorization before processing destructive requests.

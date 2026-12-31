@@ -424,7 +424,8 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         }, ct);
 
     private static ResetPotionProduct Potion(CommunityRow season, CombatSheetRow sheet) =>
-        new(season.ResetPotionVersion, season.ClassResetPrice, season.ResetPotionLimit, sheet.ResetPurchases, sheet.ResetPotions);
+        new(season.ResetPotionVersion, season.ClassResetPrice, season.ResetPotionLimit, sheet.ResetPurchases, sheet.ResetPotions,
+            season.ResetPotionName ?? "Character Reset Potion", season.ResetPotionDescription ?? ResetPotionProduct.DefaultDescription, !season.ResetPotionHidden);
 
     private async Task<IResult> ReadPotionAsync(HttpContext h, Guid id, CancellationToken ct)
     {
@@ -442,6 +443,12 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
                 "invalid_reset_product", "Choose a positive price and a purchase limit between 0 and 1000.");
             if (season.ClassResetPrice != body.Price) season.ClassPolicyVersion++;
             season.ClassResetPrice = body.Price;
+            var name = body.Name?.Trim();
+            ApiFault.Require(name is not { Length: 0 or > 90 } && name?.Any(char.IsControl) != true
+                && body.Description is not { Length: > 1200 }, 422, "invalid_reset_product", "Check the product name and description.");
+            season.ResetPotionName = name ?? season.ResetPotionName;
+            season.ResetPotionDescription = body.Description?.Trim() ?? season.ResetPotionDescription;
+            if (body.Listed is bool listed) season.ResetPotionHidden = !listed;
             season.ResetPotionLimit = body.PerCharacterLimit;
             season.ResetPotionVersion++;
             operation.Summary = "Updated the Character Reset Potion listing.";
@@ -453,6 +460,7 @@ public sealed partial class CombatService(AmorDbContext db, SessionAccess sessio
         {
             ApiFault.Require(body.Version == season.ResetPotionVersion, 409, "reset_product_changed", "Review the current price and limit.");
             var sheet = await SheetAsync(id, member.CharacterId, true, ct);
+            ApiFault.Require(!season.ResetPotionHidden, 409, "product_unavailable", "This product is hidden.");
             ApiFault.Require((season.ResetPotionLimit == 0 || sheet.ResetPurchases < season.ResetPotionLimit)
                 && sheet.ResetPurchases < int.MaxValue, 409, "reset_purchase_limit", "You reached your season purchase limit.");
             CurrencyAccounts.Apply(member, -season.ClassResetPrice);

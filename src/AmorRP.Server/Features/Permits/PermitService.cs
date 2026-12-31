@@ -61,9 +61,9 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
     public Task<IResult> NominateAsync(HttpContext h, Guid season, PermitListingEdit body, CancellationToken ct) =>
         RunAsync(h, season, body, "permit.nominate", async (model, actor, op) =>
         {
-            SeasonAccess.Action(model, actor, ManageListings);
+            if (body.CharacterId != actor.CharacterId) SeasonAccess.Action(model, actor, ManageListings);
             RequireEnabled(model);
-            await seasons.TargetAsync(season, body.CharacterId, true, ct);
+            var target = await seasons.TargetAsync(season, body.CharacterId, true, ct);
             await RequireAvailableAsync(season, body.CharacterId, ct);
             var listing = await FindListingAsync(season, body.CharacterId, ct);
             ApiFault.Require(listing?.Status != "listed", 409, "listing_exists", "This character is already listed.");
@@ -79,7 +79,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
             }
             op.SubjectCharacterId = body.CharacterId;
             return new PermitListing(listing.CharacterId, await NameAsync(listing.CharacterId, ct), listing.Status,
-                Units(await ListedTotalAsync(model, listing.CharacterId, ct)), ListingEtag(listing));
+                Units(await ListedTotalAsync(model, listing.CharacterId, ct)), ListingEtag(listing), Units(CurrencyAccounts.Available(target)));
         }, ct);
 
     public Task<IResult> ListingConsentAsync(HttpContext h, Guid season, PermitListingConsent body, CancellationToken ct) =>
@@ -100,7 +100,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
             listing.Version++;
             op.SubjectCharacterId = actor.CharacterId;
             return new PermitListing(actor.CharacterId, await NameAsync(actor.CharacterId, ct), listing.Status,
-                Units(await ListedTotalAsync(model, actor.CharacterId, ct)), ListingEtag(listing));
+                Units(await ListedTotalAsync(model, actor.CharacterId, ct)), ListingEtag(listing), Units(CurrencyAccounts.Available(actor)));
         }, ct);
 
     public Task<IResult> BuyAsync(HttpContext h, Guid season, PermitPurchase body, CancellationToken ct) =>
@@ -241,6 +241,13 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
             }
             model.InventoryVersion++;
         }
+        else if (quote.Currency > 0)
+        {
+            ApiFault.Require(group.TreasuryOwned <= long.MaxValue - quote.Currency, 409, "balance_overflow",
+                "The buying group cannot receive this balance.");
+            CurrencyAccounts.Apply(participant, -quote.Currency);
+            group.TreasuryOwned += quote.Currency;
+        }
         var trust = await db.GroupTrusts.SingleOrDefaultAsync(x => x.CommunityId == season && x.GroupId == group.Id && x.CharacterId == participant.CharacterId, ct);
         if (trust == null)
         {
@@ -304,12 +311,13 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
     {
         var rows = await (from l in db.PermitListings.AsNoTracking()
             join c in db.Characters on l.CharacterId equals c.Id
+            join m in db.Memberships.AsNoTracking() on new { l.CommunityId, l.CharacterId } equals new { m.CommunityId, m.CharacterId }
             where l.CommunityId == season.Id && (l.Status == "listed" && (season.PermitEnabled || l.CharacterId == actor) || l.Status == "pending" && l.CharacterId == actor)
-            orderby c.DisplayName, c.Id select new { Listing = l, c.DisplayName }).ToArrayAsync(ct);
+            orderby c.DisplayName, c.Id select new { Listing = l, c.DisplayName, Wealth = m.CollectionPending ? 0 : m.Owned - m.Reserved }).ToArrayAsync(ct);
         var debts = await db.Bills.AsNoTracking().Where(x => x.CommunityId == season.Id && x.Collected < x.Amount)
             .GroupBy(x => x.CharacterId).Select(g => new { CharacterId = g.Key, Debt = g.Sum(x => (decimal)(x.Amount - x.Collected)) }).ToDictionaryAsync(x => x.CharacterId, x => x.Debt, ct);
         return rows.Select(x => new PermitListing(x.Listing.CharacterId, x.DisplayName, x.Listing.Status,
-            (season.PermitPrice + debts.GetValueOrDefault(x.Listing.CharacterId)).ToString(CultureInfo.InvariantCulture), ListingEtag(x.Listing))).ToArray();
+            (season.PermitPrice + debts.GetValueOrDefault(x.Listing.CharacterId)).ToString(CultureInfo.InvariantCulture), ListingEtag(x.Listing), Units(x.Wealth))).ToArray();
     }
 
     private Task<PermitListingRow?> FindListingAsync(Guid season, Guid character, CancellationToken ct) =>
@@ -366,7 +374,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
                 .OrderBy(x => x.Id).ToArrayAsync(ct)
             : [];
         var assets = holdings.Select(x => new PermitAsset(x.Id, x.Name, x.Quantity - x.Reserved, x.Version)).ToArray();
-        var currency = offer.Private ? CurrencyAccounts.Available(participant) : 0;
+        var currency = CurrencyAccounts.Available(participant);
         var terms = new { offer.Id, offer.BuyerId, offer.GroupId, season.PermitPrice,
             Bills = bills.Select(x => new { x.Id, x.Amount, x.Collected }), Assets = assets, Currency = currency };
         return new(SecretVault.Hash(JsonSerializer.Serialize(terms, CommandStore.Json)), debt, bills, holdings, currency, assets);

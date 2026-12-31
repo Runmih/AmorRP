@@ -35,7 +35,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
         season.OwnerCharacterId == member.CharacterId ||
         SeasonCapabilities.MayOrganize(list, key => SeasonAccess.HasAction(season, member, key));
 
-    private static bool ValidList(string list) => RecipePermission(list) != null || list is "creator" or "effects" or "classes" or "terrain" or "enemies" or "abilities" or "tomes" or "other";
+    private static bool ValidList(string list) => RecipePermission(list) != null || list is "shop" or "creator" or "effects" or "classes" or "terrain" or "enemies" or "abilities" or "tomes" or "other";
 
     private static Dictionary<string, EditorFolders> Lists(CommunityRow season) => season.EditorFoldersJson == null
         ? new(StringComparer.Ordinal)
@@ -52,7 +52,7 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
     }
 
     private static EditorFolders ReadList(Dictionary<string, EditorFolders> lists, string list) =>
-        lists.TryGetValue(list, out var folders) ? folders : list == "creator" ? EditorFolders.Combine(lists) : new(0, [], []);
+        lists.TryGetValue(list, out var folders) ? folders : list == "shop" ? EditorFolders.ShopDefaults() : list == "creator" ? EditorFolders.Combine(lists) : new(0, [], []);
 
     private async Task<IResult> ReadAsync(HttpContext h, Guid seasonId, string list, CancellationToken ct)
     {
@@ -196,6 +196,9 @@ public sealed class EditorFolderService(AmorDbContext db, SessionAccess sessions
 
     private async Task<bool> ContainsItemAsync(CommunityRow season, string list, Guid id, CancellationToken ct)
     {
+        if (list == "shop")
+            return id == EditorFolders.ResetPotionKey || await db.ShopProducts.AnyAsync(
+                x => x.CommunityId == season.Id && x.Id == id && !x.Deleted, ct);
         if (list == "creator")
         {
             foreach (var source in new[] { "classes", "terrain", "enemies", "abilities", "effects", "alchemy", "blacksmithing", "cooking", "tomes", "other" })

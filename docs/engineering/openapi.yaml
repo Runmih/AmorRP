@@ -9130,7 +9130,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Season permit listing moderator
+      x-authorization-policy: Self or season permit listing moderator
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/permits/listings/mine:
     put:
@@ -9191,7 +9191,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Nominated character
+      x-authorization-policy: Listed character
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/permits/purchases:
     post:
@@ -11310,7 +11310,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [shop, creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       responses:
         '200':
           description: Shared folders and placements
@@ -11336,7 +11336,7 @@ paths:
         required: true
         schema:
           type: string
-          enum: [creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
+          enum: [shop, creator, effects, classes, abilities, enemies, terrain, alchemy, cooking, blacksmithing, tomes, other]
       - name: Idempotency-Key
         in: header
         required: true
@@ -14562,6 +14562,10 @@ components:
         name:
           type: string
           nullable: true
+        description:
+          type: string
+        listed:
+          type: boolean
       required:
       - version
       - price
@@ -14583,6 +14587,18 @@ components:
           type: integer
           minimum: 0
           maximum: 1000
+        name:
+          type: string
+          minLength: 1
+          maxLength: 90
+          nullable: true
+        description:
+          type: string
+          maxLength: 1200
+          nullable: true
+        listed:
+          type: boolean
+          nullable: true
       required:
       - version
       - price
@@ -15451,6 +15467,9 @@ components:
           type: string
         etag:
           type: string
+        wealth:
+          type: string
+          description: Available character funds transferred to the buying treasury on public purchase.
       required:
       - characterId
       - characterName
