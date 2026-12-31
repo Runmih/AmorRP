@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using AmorRP.Contracts.Seasons;
 using AmorRP.Core.Items;
 using AmorRP.Plugin.Services.Api;
+using AmorRP.Plugin.Services.Ui;
 using Dalamud.Bindings.ImGui;
 
 namespace AmorRP.Plugin.Features.Seasons;
@@ -81,44 +82,20 @@ public sealed partial class SeasonsPanel
         Action<T, IReadOnlyList<bool>> drawEntry, bool searching = false)
     {
         var data = state.Data;
-        var folders = (data?.Folders ?? []).OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
-            .ToLookup(folder => folder.ParentId ?? Guid.Empty);
-        var filed = entries.ToLookup(entry => data?.Placements.GetValueOrDefault(id(entry)) ?? Guid.Empty);
-        if (!searching && state.SelectedEntry is { } selected
-            && !filed[ParentOfSelectedEntry(state) ?? Guid.Empty].Any(entry => id(entry) == selected))
+        var tree = new FolderTree<T>(data, entries, id);
+        if (!searching && state.SelectedEntry is { } selected && !tree.Contains(selected))
         {
             state.SelectedEntry = null;
             state.SelectedEntryName = null;
         }
-        var matches = new HashSet<Guid>();
-        if (searching && data != null)
-            foreach (var group in filed)
-                for (var parent = group.Key; parent != Guid.Empty && matches.Add(parent);)
-                    parent = Array.Find(data.Folders, folder => folder.Id == parent)?.ParentId ?? Guid.Empty;
-        var branches = new List<bool>();
-        DrawBranch(Guid.Empty);
-
-        void DrawBranch(Guid parent)
-        {
-            var childFolders = folders[parent].Where(folder => !searching || matches.Contains(folder.Id)).ToArray();
-            var childEntries = filed[parent].ToArray();
-            var rowsLeft = childFolders.Length + childEntries.Length;
-            var nested = parent != Guid.Empty;
-            if (nested) branches.Add(false);
-            foreach (var folder in childFolders)
+        tree.Visit(searching,
+            (folder, branches) => DrawEditorFolderRow(state, data!, folder, branches, searching),
+            (entry, branches) =>
             {
-                if (nested) branches[^1] = --rowsLeft > 0;
-                if (DrawEditorFolderRow(state, data!, folder, branches, searching)) DrawBranch(folder.Id);
-            }
-            foreach (var entry in childEntries)
-            {
-                if (nested) branches[^1] = --rowsLeft > 0;
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 drawEntry(entry, branches);
-            }
-            if (nested) branches.RemoveAt(branches.Count - 1);
-        }
+            });
     }
 
     private bool DrawEditorFolderRow(FolderList state, EditorFolders data, EditorFolder folder, IReadOnlyList<bool> branches, bool searching)

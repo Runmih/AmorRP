@@ -1,4 +1,5 @@
 using AmorRP.Contracts.Seasons;
+using AmorRP.Plugin.Services.Ui;
 using AmorRP.Plugin.Features.Seasons;
 using Xunit;
 
@@ -9,6 +10,36 @@ public sealed class EditorFolderTests
     private readonly Guid root = Guid.NewGuid(), child = Guid.NewGuid(), item = Guid.NewGuid();
 
     private EditorFolders Tree() => new(7, [new(root, "Root"), new(child, "Child", root)], new() { [item] = child });
+
+    [Theory]
+    [InlineData(false, "Root,Child,item,Other,Zebra")]
+    [InlineData(true, "Root,Child,item")]
+    public void Search_keeps_only_matching_ancestors_and_updates_branch_lines(bool searching, string expected)
+    {
+        var data = Tree();
+        data = data with { Folders = [new(Guid.NewGuid(), "Zebra"), new(Guid.NewGuid(), "Other", root), .. data.Folders] };
+        var tree = new FolderTree<Guid>(data, [item], id => id);
+        var rows = new List<string>();
+        tree.Visit(searching, (folder, _) => { rows.Add(folder.Name); return true; }, (entry, branches) =>
+        {
+            Assert.Equal(item, entry);
+            Assert.Equal(new[] { !searching, false }, branches);
+            rows.Add("item");
+        });
+        Assert.Equal(expected, string.Join(",", rows));
+    }
+
+    [Fact]
+    public void Collapsing_a_folder_preserves_selection_and_root_items()
+    {
+        var loose = Guid.NewGuid();
+        var tree = new FolderTree<Guid>(Tree(), [item, loose], id => id);
+        var drawn = new List<Guid>();
+        tree.Visit(false, (_, _) => false, (entry, _) => drawn.Add(entry));
+        Assert.Equal(new[] { loose }, drawn);
+        Assert.True(tree.Contains(item));
+        Assert.False(tree.Contains(Guid.NewGuid()));
+    }
 
     [Fact]
     public void Item_and_folder_moves_encode_different_destinations()

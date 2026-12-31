@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/AmorRP.Contracts/AmorRP.Contracts.csproj" />
     <ProjectReference Include="../../src/AmorRP.Core/AmorRP.Core.csproj" />
+    <Compile Include="../../src/AmorRP.Plugin/Services/Ui/FolderTree.cs" Link="Services/Ui/FolderTree.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Services/Ui/WrappedTextProjection.cs" Link="Services/Ui/WrappedTextProjection.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Services/Ui/FeedbackQueue.cs" Link="Services/Ui/FeedbackQueue.cs" />
     <Compile Include="../../src/AmorRP.Plugin/Services/Api/*.cs" Link="Services/Api/%(Filename)%(Extension)" />
