@@ -6,7 +6,7 @@ Use the existing single feed:
 https://raw.githubusercontent.com/Runmih/AmorRP/main/repo.json
 ```
 
-Source and distribution use main. The publisher prepares a stable manifest,
+Development uses `developer`. Release source and distribution use `main`. The publisher prepares a stable manifest,
 immutable versioned ZIP, SHA-256 sidecar and source/build provenance. Installer,
 update and testing-download links point to that same published package; there is
 no separate testing candidate workflow. Old immutable packages remain available.

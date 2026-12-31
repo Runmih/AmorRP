@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](../../AGENTS.md), the [milestone plan](../planning/README.md),
 [current rules](../product/rules.md), [source map](../engineering/repository-layout.md)
-and [development workflow](development.md). Work in Runmih/AmorRP on main.
+and [development workflow](development.md). Work in Runmih/AmorRP on `developer` in an isolated checkout. Follow the shared branch rules in AGENTS.md.
 
 Seasons are the only environment model. Every verified character belongs to every
 non-deleted season; membership has no join/leave/removal/block state. One season is

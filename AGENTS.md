@@ -13,8 +13,28 @@
   User bans belong to account moderation, separate from seasons.
 - Keep the Lodestone administrator identity setting. Seasons do not need an enable
   variable.
-- Develop and publish on main. Publish the exact Windows artifact only after both
-  matching source workflows pass; update the public installer feed and verify it.
+
+# Shared development and releases
+
+- Use `Runmih/AmorRP`. All routine fixes, features and refactors go to `developer`.
+  Reserve `main` for releases and maintainer-approved workflow changes.
+- Give each concurrent chat its own checkout. For a fresh clone use
+  `git clone --branch developer https://github.com/Runmih/AmorRP.git`.
+  A clean, isolated checkout can be reused. Check `git status -sb`, fetch origin,
+  switch to `developer` and run `git pull --ff-only origin developer` before editing.
+  Preserve any existing changes. Coordinate overlapping edits with the other chat.
+- Test the change, stage only your files or hunks and commit on `developer`.
+  Fetch again before pushing. If the remote advanced, rebase your unpublished
+  commits onto `origin/developer` in your clean checkout and retest the combined
+  changes. Resolve conflicts without discarding others' work. Never force-push
+  shared branches. Push with `git push origin developer` and report the commit.
+- Development chats leave versions, packages, `repo.json` and publishing alone.
+  Only the designated release manager acts on an explicit release request.
+  Review and integrate the tested developer changes into `main`, bump affected
+  versions once per release and wait for both matching source workflows.
+  Publish the exact Windows artifact, verify the public installer feed and
+  check the published commit for the home updater. Merge released `main` back
+  into `developer`, preserving any work added during the release.
 
 # Maintenance boundaries
 

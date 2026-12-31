@@ -15,7 +15,7 @@ older conflicting proposals are summarized in [history](delivery/history.md).
 | Text and chat | Plain text; preserve literal `<3`. Explicit item Use previews/posts the validated message. No startup chat permission checkbox/window. |
 | Financial integrity | Whole-unit checked currency, reservations, durable receipts and idempotency. All money sources use existing debt settlement; private group data is not exposed by season moderation. |
 | Hosting | Maintainer's private Ubuntu/Docker/Portainer/NPM host; secrets remain private. Keep `AMORRP_ADMIN_LODESTONE_ID`; no season-enable variable. |
-| Development | Main-only source/publication. No legacy modes, fallback flows or old API aliases unless explicitly requested. Extract reusable code where duplication justifies it; do not replace feature services with speculative frameworks. |
+| Development | Shared development on `developer`, publication from `main`. No legacy modes, fallback flows or old API aliases unless explicitly requested. Extract reusable code where duplication justifies it; do not replace feature services with speculative frameworks. |
 | Release | Four-part 0.feature.0.patch versions. Publish exact Windows bytes after matching server and plugin CI pass. Never overwrite a published version with different bytes. Automated, game and operating acceptance are distinct. |
 
 Accepted expansion requirements and unresolved defaults are in

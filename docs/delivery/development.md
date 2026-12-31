@@ -2,7 +2,7 @@
 
 Start with [AGENTS.md](../../AGENTS.md), the [milestone plan](../planning/README.md),
 [architecture](../engineering/architecture.md) and [source map](../engineering/repository-layout.md).
-Use main and the Runmih commit identity. Preserve data, applied migrations, saved
+Use `developer` for routine work and the Runmih commit identity. Preserve data, applied migrations, saved
 configuration keys and immutable packages. Do not introduce a legacy product flow.
 
 ## Setup
@@ -61,7 +61,7 @@ explicit migration and model parity; source-only cleanup does not need one.
 
 ## Publish and deploy
 
-Push source to main and wait for both matching Windows/server CI workflows. Download
+On an explicit release request, the release manager integrates the tested changes from `developer` into `main`. Push the release commit to `main` and wait for both matching Windows/server CI workflows. Download
 the exact Windows artifact, verify its outer digest, extract inner latest.zip and
 validate that package. Use prepare-plugin-repository.py with package, destination,
 source-commit and build-url. Commit feed/package/provenance and record release evidence. Every main push,
