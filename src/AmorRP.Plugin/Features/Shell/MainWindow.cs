@@ -118,8 +118,6 @@ public sealed class MainWindow : Window, IDisposable
     public void ClearFeedback() => communities.WindowOpened();
     public override void OnOpen() => ClearFeedback();
     public void SelectTarget(CharacterTarget target) => communities.SelectTradeTarget(target);
-    public bool CanOfferPrivatePermit => communities.CanOfferPrivatePermit;
-    public void OpenPrivatePermit(CharacterTarget target) => communities.OpenPrivatePermit(target);
     public void InspectCharacter(CharacterTarget target) => communities.InspectCharacter(target);
     public void DrawInspection() => communities.DrawInspection();
     public void CloseInspection() => communities.CloseInspection();

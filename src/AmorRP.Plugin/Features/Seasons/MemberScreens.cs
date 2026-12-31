@@ -30,6 +30,7 @@ public sealed partial class SeasonsPanel
     }
     private void DrawMembers(MemberView view = MemberView.Directory, bool rewardsOnly = false)
     {
+        if (CanNominatePermit) ReadPermitShop();
         var globalRoster = community == null && view == MemberView.Management && IsSeasonAdministrator;
         if (community == null && !globalRoster) { DrawNoSeason(); return; }
         if (globalRoster) ReadCreationRoster();
@@ -111,7 +112,7 @@ public sealed partial class SeasonsPanel
                 DrawMemberBadges(target.Character.Id);
                 DrawPersonalNote(target);
             }
-            if (view == MemberView.Directory && CanNominatePermit && target.Status == "active" && ActionButton("List on Slave shop")) NominatePermit(target);
+            if (permitShop?.Policy.Enabled == true && view == MemberView.Directory && CanNominatePermit && target.Status == "active" && ActionButton("List on Slave shop")) NominatePermit(target);
             if (view == MemberView.Directory && (CanManageCommunityMembers || IsSeasonAdministrator) && ImGui.Button("Manage this member"))
             { requestedManagementMembers = true; OpenWorkspaceWindow?.Invoke(WorkspaceKind.CommunityManagement); }
             if (view == MemberView.Management) DrawMemberTools(target);

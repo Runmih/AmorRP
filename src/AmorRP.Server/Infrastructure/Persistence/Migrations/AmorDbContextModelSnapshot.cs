@@ -1819,7 +1819,10 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("GroupId")
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("RegisteredAt")
@@ -1833,6 +1836,8 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasIndex("CommunityId", "CharacterId")
                         .IsUnique()
                         .HasFilter(" \"ReleasedAt\" IS NULL ");
+
+                    b.HasIndex("CommunityId", "OwnerId");
 
                     b.HasIndex("CommunityId", "GroupId", "ReleasedAt");
 
@@ -1918,7 +1923,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("GroupId")
+                    b.Property<Guid?>("GroupId")
                         .HasColumnType("uuid");
 
                     b.Property<int?>("ListingVersion")
@@ -1953,7 +1958,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("BuyerGroupId")
+                    b.Property<Guid?>("BuyerGroupId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("BuyerId")
@@ -1968,7 +1973,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.Property<long>("Price")
                         .HasColumnType("bigint");
 
-                    b.Property<Guid>("SellerGroupId")
+                    b.Property<Guid?>("SellerGroupId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("SellerId")
@@ -2461,6 +2466,15 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Revision")
                         .HasColumnType("integer");
+
+                    b.Property<string>("SlaveDebt")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SlaveId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SlavePrice")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -2995,6 +3009,12 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CommunityId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("AmorRP.Server.Infrastructure.Persistence.MembershipRow", null)
+                        .WithMany()
+                        .HasForeignKey("CommunityId", "OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AmorRP.Server.Infrastructure.Persistence.OwnershipRow", b =>
@@ -3044,8 +3064,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasOne("AmorRP.Server.Infrastructure.Persistence.GroupRow", null)
                         .WithMany()
                         .HasForeignKey("CommunityId", "GroupId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("AmorRP.Server.Infrastructure.Persistence.PermitTransferRow", b =>
@@ -3053,8 +3072,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasOne("AmorRP.Server.Infrastructure.Persistence.GroupRow", null)
                         .WithMany()
                         .HasForeignKey("CommunityId", "BuyerGroupId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AmorRP.Server.Infrastructure.Persistence.OwnershipPermitRow", null)
                         .WithMany()
@@ -3065,8 +3083,7 @@ namespace AmorRP.Server.Infrastructure.Persistence.Migrations
                     b.HasOne("AmorRP.Server.Infrastructure.Persistence.GroupRow", null)
                         .WithMany()
                         .HasForeignKey("CommunityId", "SellerGroupId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("AmorRP.Server.Infrastructure.Persistence.PlaySessionPlayerRow", b =>

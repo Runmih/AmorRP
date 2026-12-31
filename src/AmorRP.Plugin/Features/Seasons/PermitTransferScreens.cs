@@ -1,5 +1,4 @@
 using AmorRP.Contracts.Currency;
-using AmorRP.Contracts.Groups;
 using AmorRP.Contracts.Permits;
 using Dalamud.Bindings.ImGui;
 
@@ -7,17 +6,18 @@ namespace AmorRP.Plugin.Features.Seasons;
 
 public sealed partial class SeasonsPanel
 {
-    private Guid? transferPermit, transferBuyerGroup;
+    private Guid? transferPermit, transferBuyer;
     private string transferPrice = "";
 
     private void DrawPermitTransferOffers()
     {
         if (permitShop?.Transfers is not { Length: > 0 } offers) return;
         var actor = session!.Character.Id;
+        DrawSectionHeading("Pending transfers");
         foreach (var offer in offers)
         {
             ImGui.PushID(offer.Id.ToString());
-            Wrapped($"{offer.CharacterName} · {offer.SellerGroup} to {offer.BuyerGroup} · {offer.Price} {community!.Currency.Name}");
+            Wrapped($"{offer.CharacterName} · {offer.SellerName} to {offer.BuyerName} · {offer.Price} {community!.Currency.Name}");
             var path = $"api/v2/seasons/{community.Id}/permit-transfers/{offer.Id}";
             if (actor == offer.CharacterId && !offer.Approved)
             {
@@ -43,20 +43,19 @@ public sealed partial class SeasonsPanel
     {
         if (!permitShop!.Policy.Enabled || permitShop.Transfers?.Any(x => x.PermitId == permit.Id) == true) return;
         ImGui.SameLine();
-        if (ImGui.SmallButton("Offer transfer"))
+        if (ImGui.Button("Transfer"))
         {
             transferPermit = transferPermit == permit.Id ? null : permit.Id;
-            transferBuyerGroup = null;
+            transferBuyer = null;
             transferPrice = "0";
         }
         if (transferPermit != permit.Id) return;
-        var targets = communityGroups.Where(x => x.OwnerCharacterId != session!.Character.Id && x.OwnerCharacterId != permit.CharacterId
-            && x.EnabledFeatures?.Contains(GroupCapabilities.Treasury) == true).ToArray();
-        var target = targets.FirstOrDefault(x => x.Id == transferBuyerGroup);
-        if (ImGui.BeginCombo("Receiving group", target?.Name ?? "Choose a group"))
+        var targets = directory.Where(x => x.Id != session!.Character.Id && x.Id != permit.CharacterId).ToArray();
+        var target = targets.FirstOrDefault(x => x.Id == transferBuyer);
+        if (ImGui.BeginCombo("New owner", target?.Name ?? "Choose a player"))
         {
-            foreach (var group in targets)
-                if (ImGui.Selectable(group.Name + "###permitTransfer" + group.Id, group.Id == transferBuyerGroup)) transferBuyerGroup = group.Id;
+            foreach (var player in targets)
+                if (ImGui.Selectable(player.Name.Replace("##", "# #") + "###permitTransfer" + player.Id, player.Id == transferBuyer)) transferBuyer = player.Id;
             ImGui.EndCombo();
         }
         ImGui.InputText("Price", ref transferPrice, 21, ImGuiInputTextFlags.CharsDecimal);

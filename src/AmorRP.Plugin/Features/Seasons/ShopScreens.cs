@@ -63,6 +63,7 @@ public sealed partial class SeasonsPanel
             }
             return;
         }
+        ReadPermitShop();
         if (!ImGui.BeginTabBar("SeasonShopTabs")) return;
         if (ImGui.BeginTabItem("Products"))
         {
@@ -70,7 +71,7 @@ public sealed partial class SeasonsPanel
             DrawShopProducts();
             ImGui.EndTabItem();
         }
-        if (ImGui.BeginTabItem("Slave", permitTabRequested ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        if (permitShop?.Policy.Enabled == true && ImGui.BeginTabItem("Slave", permitTabRequested ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
         {
             permitTabRequested = false;
             DrawPermits();

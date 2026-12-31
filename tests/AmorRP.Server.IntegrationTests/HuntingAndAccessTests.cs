@@ -233,31 +233,25 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Private_permits_show_affordability_and_settle_without_a_second_player_request()
+    public async Task Private_permit_direct_route_removed_and_public_surplus_credited()
     {
         var ct = TestContext.Current.CancellationToken;
         using var f = Factory(); await Migrate(f);
         using var buyer = f.CreateClient(); var buyerId = (await Login(buyer, "74120")).Character.Id; var season = await Create(buyer);
         using var target = f.CreateClient(); var targetId = (await Login(target, "74121")).Character.Id; await Enroll(target, season);
-        var group = await TreasuryGroup(buyer, season);
         var path = $"/api/v2/seasons/{season.Id}/permits";
-        var purchasePath = path + "/private-purchases";
-        var quotePath = purchasePath + $"?characterId={targetId}&groupId={group.Id}";
         await Command<PermitPolicy>(buyer, HttpMethod.Put, path + "/policy", new PermitPolicy("25", true));
-        var quote = (await buyer.GetFromJsonAsync<PrivatePermitPrice>(quotePath, ct))!;
-        Assert.Equal("25", quote.Total);
-        Assert.False(quote.CanAfford);
-        using (var request = Request(HttpMethod.Post, purchasePath, new PermitPurchase(targetId, group.Id, quote.Total)))
-        using (var denied = await buyer.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
-        await Fund(buyer, season, buyerId, "30");
-        await TreasuryMove(buyer, season, group, "30");
-        await Fund(buyer, season, targetId, "5");
-        Assert.True((await buyer.GetFromJsonAsync<PrivatePermitPrice>(quotePath, ct))!.CanAfford);
-        var permit = await Command<OwnershipPermit>(buyer, HttpMethod.Post, purchasePath, new PermitPurchase(targetId, group.Id, quote.Total));
-        Assert.True(permit.Private);
-        Assert.Equal(targetId, permit.CharacterId);
+        using var removed = await buyer.GetAsync(path + "/private-purchases", ct);
+        Assert.False(removed.IsSuccessStatusCode);
+        await Fund(buyer, season, targetId, "35");
+        var listing = await Command<PermitListing>(target, HttpMethod.Post, path + "/listings", new PermitListingEdit(targetId));
+        Assert.Equal("-10", listing.Total);
+        await Command<PermitPolicy>(buyer, HttpMethod.Put, path + "/policy", new PermitPolicy("25", false));
+        Assert.Empty((await buyer.GetFromJsonAsync<PermitShop>(path, ct))!.Listings);
+        await Command<PermitPolicy>(buyer, HttpMethod.Put, path + "/policy", new PermitPolicy("25", true));
+        Assert.Single((await buyer.GetFromJsonAsync<PermitShop>(path, ct))!.Listings);
+        await Command<OwnershipPermit>(buyer, HttpMethod.Post, path + "/purchases", new PermitPurchase(targetId, null, listing.Total), listing.Etag);
         Assert.Equal("0", (await OwnBalance(target, season)).Owned);
-        Assert.Equal("5", (await OwnBalance(buyer, season)).Owned);
-        Assert.True(Assert.Single((await target.GetFromJsonAsync<PermitShop>(path, ct))!.Permits).Private);
+        Assert.Equal("10", (await OwnBalance(buyer, season)).Owned);
     }
 }

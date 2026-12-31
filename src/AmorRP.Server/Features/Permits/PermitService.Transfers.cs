@@ -1,6 +1,6 @@
 using AmorRP.Contracts.Currency;
 using AmorRP.Contracts.Permits;
-using AmorRP.Server.Features.Shop;
+using AmorRP.Server.Features.Currency;
 using AmorRP.Server.Infrastructure.Persistence;
 using AmorRP.Server.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -17,14 +17,13 @@ public sealed partial class PermitService
     {
         var rows = await (from offer in OpenTransfers(db, season, now).AsNoTracking()
             join permit in db.OwnershipPermits on new { offer.CommunityId, Id = offer.PermitId } equals new { permit.CommunityId, permit.Id }
-            join seller in db.Groups on new { offer.CommunityId, Id = offer.SellerGroupId } equals new { seller.CommunityId, seller.Id }
-            join buyer in db.Groups on new { offer.CommunityId, Id = offer.BuyerGroupId } equals new { buyer.CommunityId, buyer.Id }
+            join seller in db.Characters on offer.SellerId equals seller.Id
+            join buyer in db.Characters on offer.BuyerId equals buyer.Id
             join character in db.Characters on permit.CharacterId equals character.Id
-            where permit.ReleasedAt == null && permit.GroupId == seller.Id && !seller.Deleted && !buyer.Deleted
-                && seller.OwnerCharacterId == offer.SellerId && buyer.OwnerCharacterId == offer.BuyerId
+            where permit.ReleasedAt == null && permit.OwnerId == seller.Id
                 && (offer.SellerId == actor || offer.BuyerId == actor || permit.CharacterId == actor)
             orderby offer.ExpiresAt, offer.Id
-            select new { Offer = offer, Character = character, Seller = seller.Name, Buyer = buyer.Name }).ToArrayAsync(ct);
+            select new { Offer = offer, Character = character, Seller = seller.DisplayName, Buyer = buyer.DisplayName }).ToArrayAsync(ct);
         return rows.Select(row => new PermitTransfer(row.Offer.Id, row.Offer.PermitId, row.Character.Id, row.Character.DisplayName,
             row.Offer.SellerId, row.Seller, row.Offer.BuyerId, row.Buyer, Units(row.Offer.Price),
             row.Offer.ExpiresAt, row.Offer.State == "approved")).ToArray();
@@ -39,19 +38,17 @@ public sealed partial class PermitService
             var permit = await db.OwnershipPermits.SingleOrDefaultAsync(x => x.CommunityId == season
                 && x.Id == permitId && x.ReleasedAt == null, ct);
             ApiFault.Require(permit != null, 404, "not_found", "Permit unavailable.");
-            var seller = await BuyerGroupAsync(season, permit!.GroupId, actor.CharacterId, ct);
-            var buyer = await db.Groups.SingleOrDefaultAsync(x => x.CommunityId == season && x.Id == body.BuyerGroupId && !x.Deleted, ct);
-            ApiFault.Require(buyer != null && buyer.Id != seller.Id && buyer.OwnerCharacterId != seller.OwnerCharacterId
-                && buyer.OwnerCharacterId != permit.CharacterId, 422, "invalid_buyer", "Choose another eligible group.");
-            await BuyerGroupAsync(season, buyer!.Id, buyer.OwnerCharacterId, ct);
+            ApiFault.Require(permit!.OwnerId == actor.CharacterId, 403, "owner_required", "Only the owner can transfer.");
+            ApiFault.Require(body.BuyerId != actor.CharacterId && body.BuyerId != permit.CharacterId, 422, "invalid_buyer", "Choose another player.");
+            await seasons.TargetAsync(season, body.BuyerId, true, ct);
             var now = time.GetUtcNow();
             ApiFault.Require(!await OpenTransfers(db, season, now).AnyAsync(x => x.PermitId == permitId, ct),
                 409, "transfer_pending", "Cancel the outstanding offer before making a new one.");
-            var row = new PermitTransferRow { CommunityId = season, PermitId = permitId, SellerGroupId = seller.Id, SellerId = actor.CharacterId,
-                BuyerGroupId = buyer.Id, BuyerId = buyer.OwnerCharacterId, Price = price, ExpiresAt = now.AddDays(2) };
+            var row = new PermitTransferRow { CommunityId = season, PermitId = permitId, SellerId = actor.CharacterId,
+                BuyerId = body.BuyerId, Price = price, ExpiresAt = now.AddDays(2) };
             db.PermitTransfers.Add(row);
             operation.SubjectCharacterId = permit.CharacterId;
-            operation.Summary = "Offered a permit transfer to " + buyer.Name + ".";
+            operation.Summary = "Offered a permit transfer to " + await NameAsync(body.BuyerId, ct) + ".";
             return row.Id;
         }, ct);
 
@@ -60,7 +57,7 @@ public sealed partial class PermitService
         {
             var row = await OpenTransfers(db, season, time.GetUtcNow()).SingleOrDefaultAsync(x => x.Id == transferId, ct);
             var permit = row == null ? null : await db.OwnershipPermits.SingleAsync(x => x.CommunityId == season && x.Id == row.PermitId, ct);
-            ApiFault.Require(row != null && permit?.ReleasedAt == null && permit?.GroupId == row.SellerGroupId
+            ApiFault.Require(row != null && permit?.ReleasedAt == null && permit?.OwnerId == row.SellerId
                 && (actor.CharacterId == row.SellerId || actor.CharacterId == row.BuyerId || actor.CharacterId == permit.CharacterId),
                 404, "not_found", "Transfer unavailable.");
             operation.SubjectCharacterId = permit!.CharacterId;
@@ -71,8 +68,8 @@ public sealed partial class PermitService
                 return row.Id;
             }
             RequireEnabled(model);
-            var seller = await BuyerGroupAsync(season, row!.SellerGroupId, row.SellerId, ct);
-            var buyer = await BuyerGroupAsync(season, row.BuyerGroupId, row.BuyerId, ct);
+            var seller = await seasons.TargetAsync(season, row!.SellerId, true, ct);
+            var buyer = await seasons.TargetAsync(season, row.BuyerId, true, ct);
             if (decision == "approve")
             {
                 ApiFault.Require(actor.CharacterId == permit.CharacterId && row.State == "pending", 403,
@@ -84,28 +81,16 @@ public sealed partial class PermitService
 
             ApiFault.Require(actor.CharacterId == row.BuyerId && row.State == "approved", 403,
                 "transfer_not_approved", "The buyer and the registered character must approve this offer.");
-            ApiFault.Require(seller.TreasuryOwned <= long.MaxValue - row.Price, 409, "balance_overflow", "The seller's treasury cannot receive the price.");
             if (row.Price > 0)
             {
-                ShopService.DebitGroup(buyer, row.Price);
-                seller.TreasuryOwned += row.Price;
-                seller.TreasuryVersion++;
+                CurrencyAccounts.Apply(buyer, -row.Price);
+                CurrencyAccounts.Apply(seller, row.Price);
+                await settlement.CollectAsync(seller, "ownership.transfer", operation.Id, ct);
             }
-            var oldTrust = await db.GroupTrusts.SingleAsync(x => x.CommunityId == season && x.GroupId == seller.Id && x.CharacterId == permit.CharacterId, ct);
-            var newTrust = await db.GroupTrusts.SingleOrDefaultAsync(x => x.CommunityId == season && x.GroupId == buyer.Id && x.CharacterId == permit.CharacterId, ct);
-            if (newTrust == null)
-            {
-                newTrust = new GroupTrustRow { CommunityId = season, GroupId = buyer.Id, CharacterId = permit.CharacterId };
-                db.GroupTrusts.Add(newTrust);
-            }
-            oldTrust.PermitLocked = false;
-            oldTrust.Version++;
-            newTrust.Trusted = true;
-            newTrust.PermitLocked = true;
-            newTrust.Version++;
-            permit.GroupId = buyer.Id;
+            permit.OwnerId = row.BuyerId;
+            permit.GroupId = null;
             row.State = "completed";
-            operation.Summary = $"Transferred a permit from {seller.Name} to {buyer.Name} for {Units(row.Price)} coins.";
+            operation.Summary = $"Transferred ownership to {row.BuyerId} for {Units(row.Price)} coins.";
             return row.Id;
         }, ct);
 }

@@ -112,7 +112,8 @@ public sealed partial class SeasonsPanel
         tradeDraft ??= new(t, session.Character.Id);
         var own = TradeDraft.Own(t, session.Character.Id);
         var other = t.Initiator.Character.Id == session.Character.Id ? t.Recipient : t.Initiator;
-        DrawTradeBalance(own);
+        if (t.SlaveId == null) DrawTradeBalance(own);
+        else ImGui.TextColored(InventoryGold, "Slave trade · Both offers are locked");
         DrawTradeGrids(t, own, other);
         if (t.State == "confirming") ImGui.TextUnformatted("Final review");
         else if (own.Confirmed)
@@ -121,14 +122,14 @@ public sealed partial class SeasonsPanel
         }
         else if (ImGui.Button("Accept offer"))
         {
-            if (!tradeDraft.CommitCurrency()) return;
+            if (t.SlaveId == null && !tradeDraft.CommitCurrency()) return;
             if (!tradeDraft.Dirty) tradeReadyRequested = true;
             else tradeFeedback = "Saving your changes. Review both offers before accepting.";
         }
         ImGui.SameLine(); if (ImGui.Button("Cancel trade")) RequestTradeCancel();
         ImGui.TextUnformatted($"Expires {t.ExpiresAt.LocalDateTime:T}. Offers lock when both players accept.");
         if (switchAfterTrade != null) Wrapped("Cancel this trade to switch to " + switchAfterTrade.Name + ".");
-        DrawTradeQuantity(t, own);
+        if (t.SlaveId == null) DrawTradeQuantity(t, own);
         if (t.State == "confirming" && (popupForTrade != t.Id || finalReview?.Revision != t.Revision))
         { finalReview = t; popupForTrade = t.Id; ImGui.OpenPopup("Final trade confirmation"); }
         DrawFinalConfirmation(t);
@@ -161,7 +162,12 @@ public sealed partial class SeasonsPanel
             ImGui.TextUnformatted("Waiting for the other player to confirm.");
         else
         {
-            ImGui.TextUnformatted("Confirm this trade?");
+            if (current.SlaveId != null)
+            {
+                ImGui.TextColored(InventoryGold, "Confirm slave ownership transfer?");
+                DrawSlaveTradeTerms(current);
+            }
+            else ImGui.TextUnformatted("Confirm this trade?");
             if (ActionButton("Confirm"))
                 Mutate("POST", $"api/v2/seasons/{current.CommunityId}/trades/{current.Id}/final-confirm", new TradeRevision(finalReview.Revision));
             ImGui.SameLine();

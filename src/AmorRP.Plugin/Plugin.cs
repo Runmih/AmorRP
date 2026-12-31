@@ -141,7 +141,7 @@ public sealed class Plugin : IDalamudPlugin
             if (!mainWindow.OpenContextBilling(target)) return;
             billingForm.IsOpen = true;
             billingForm.BringToFront();
-        }, () => GameplayAvailable, () => mainWindow.CanOpenContextBilling, mainWindow.OpenPrivatePermit, () => mainWindow.CanOfferPrivatePermit, target =>
+        }, () => GameplayAvailable, () => mainWindow.CanOpenContextBilling, target =>
         {
             mainWindow.InspectCharacter(target);
             inspection.IsOpen = true;

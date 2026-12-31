@@ -269,6 +269,7 @@ public sealed partial class SeasonsPanel
                 { tradeCancelRequested = true; tradeReadyRequested = tradeAcceptRequested = false; Mutate("POST", path + "/cancel", new TradeRevision(fresh.Revision)); return; }
                 if (action == "offer")
                 {
+                    if (fresh.SlaveId != null) return;
                     if (Reviewing(fresh)) { tradeDraft!.AdoptExternal(fresh, session.Character.Id); return; }
                     if (!canRebase) { tradeDraft!.AdoptExternal(fresh, session.Character.Id); tradeFeedback = tradeDraft.Error!; return; }
                     submittedTradeGeneration = tradeDraft!.Generation;
@@ -284,7 +285,7 @@ public sealed partial class SeasonsPanel
                 {
                     if (tradeDraft?.CurrencyFocused == true || tradeDraft?.Dirty == true) return;
                     tradeReadyRequested = false;
-                    if (fresh.Revision != t.Revision || Reviewing(fresh)) return;
+                    if (fresh.Revision != t.Revision || confirmationStartedLocally || !TradeDraft.CanAccept(fresh, session.Character.Id)) return;
                     confirmationStartedLocally = true;
                     Mutate("POST", path + "/confirm", new TradeRevision(fresh.Revision));
                 }
@@ -335,6 +336,7 @@ public sealed partial class SeasonsPanel
         var t = JsonSerializer.Deserialize<CommandResult<Trade>>(json, FoundationClient.Json)!.Result;
         if (request.Operation.Kind == CommandKind.EditTradeOffer && tradeDraft?.TradeId == t.Id) tradeDraft.Acknowledge(t, session!.Character.Id, submittedTradeGeneration);
         ObserveTrade(t); tradeSelection = t.Id; tradeConflictRetries = 0;
+        if (t.SlaveId != null) permitsRefresh.Invalidate();
         if (tradeWindowCloseRequested && t.State is "open" or "confirming") RequestTradeCancel();
         if (!Active(t)) tradeOutcomeUntil = DateTimeOffset.UtcNow + FeedbackLifetime;
         if (request.Operation.Kind != CommandKind.EditTradeOffer) tradeFeedback = "";

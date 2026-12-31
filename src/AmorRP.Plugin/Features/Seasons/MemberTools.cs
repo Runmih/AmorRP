@@ -38,7 +38,7 @@ public sealed partial class SeasonsPanel
         if (CanCoins && active) tools.Add(("Currency", () => { EnsureMemberBalance(target); DrawMemberCurrency(target); }));
         if (more) tools.Add(("More actions", () =>
         {
-            if (CanNominatePermit && active && ActionButton("List on Slave Shop")) NominatePermit(target);
+            if (permitShop?.Policy.Enabled == true && CanNominatePermit && active && ActionButton("List on Slave Shop")) NominatePermit(target);
             if (Owner && !target.IsOwner) DrawMemberOwnershipTransfer(target);
         }));
 

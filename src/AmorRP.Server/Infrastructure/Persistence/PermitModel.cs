@@ -16,7 +16,7 @@ public sealed class PermitOfferRow
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid CharacterId { get; set; }
     public Guid BuyerId { get; set; }
-    public Guid GroupId { get; set; }
+    public Guid? GroupId { get; set; }
     public bool Private { get; set; }
     public int? ListingVersion { get; set; }
     public string Status { get; set; } = "pending";
@@ -30,7 +30,8 @@ public sealed class OwnershipPermitRow
     public Guid CommunityId { get; set; }
     public Guid Id { get; set; }
     public Guid CharacterId { get; set; }
-    public Guid GroupId { get; set; }
+    public Guid? GroupId { get; set; }
+    public Guid OwnerId { get; set; }
     public DateTimeOffset RegisteredAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
 }
@@ -65,6 +66,7 @@ public sealed partial class AmorDbContext
             e.ToTable("ownership_permits"); e.HasKey(x => new { x.CommunityId, x.Id });
             e.HasIndex(x => new { x.CommunityId, x.CharacterId }).IsUnique().HasFilter(""" "ReleasedAt" IS NULL """);
             e.HasIndex(x => new { x.CommunityId, x.GroupId, x.ReleasedAt });
+            e.HasOne<MembershipRow>().WithMany().HasForeignKey(x => new { x.CommunityId, CharacterId = x.OwnerId }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<PermitOfferRow>().WithMany().HasForeignKey(x => new { x.CommunityId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });
     }

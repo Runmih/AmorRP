@@ -12,6 +12,25 @@ public sealed class TradeDraftTests
     private static Trade Trade(int revision, int ownQuantity = 0, string otherCurrency = "0") => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "open", revision,
         DateTimeOffset.UtcNow.AddMinutes(10), new(Person(Actor), "0", ownQuantity == 0 ? [] : [new(Item, ownQuantity, "potion", "Potion", null, null, null)], false), new(Person(Other), otherCurrency, [], false), null, null);
     [Fact]
+    public void Slave_offer_overrides_pending_drafts_and_allows_acceptance_but_no_edits()
+    {
+        var t = Trade(1);
+        var draft = new TradeDraft(t, Actor) { CurrencyFocused = true, CurrencyText = "45" };
+        draft.ChangeItem(Item, 3);
+        var locked = t with { SlaveId = Other, Revision = 2, Initiator = t.Initiator with { CurrencyAmount = "12" } };
+        draft.Observe(locked, Actor);
+        Assert.False(draft.Dirty);
+        Assert.False(draft.CanRebase(locked, Actor));
+        Assert.Empty(draft.Items);
+        Assert.Equal("12", draft.CurrencyText);
+        foreach (var id in new[] { Actor, Other })
+        {
+            Assert.False(TradeDraft.CanEdit(locked, id));
+            Assert.True(TradeDraft.CanAccept(locked, id));
+        }
+    }
+
+    [Fact]
     public void Peer_acceptance_keeps_my_draft_editable_until_final_review()
     {
         var trade = Trade(2);

@@ -2,6 +2,9 @@ namespace AmorRP.Server.Infrastructure.Persistence;
 
 public sealed class TradeRow
 {
+    public Guid? SlaveId { get; set; }
+    public string? SlaveDebt { get; set; }
+    public long SlavePrice { get; set; }
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid CommunityId { get; set; }
     public Guid InitiatorId { get; set; }

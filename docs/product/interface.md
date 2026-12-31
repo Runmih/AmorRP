@@ -206,7 +206,7 @@ never exposes group-private content. Financial success/failure leaves a durable
 receipt and accurate available/reserved balances.
 
 Shop offers personal purchases and authorized group treasury purchases. The
-Slave tab holds listings, private requests and registered permits. See the
+Slave tab groups available and owned characters. See the
 [permit rules](rules.md#shop-and-ownership-permits) for the different approval steps.
 Home includes Gathering & Hunting for authorized players.
 
@@ -288,14 +288,18 @@ Season owners use Shop → Manage products to search and organize listings in
 shared folders. Select Special items → Character → Character Reset Potion to
 edit its name, description, price, visibility and seasonal limit per character.
 Zero means unlimited. Only listed items appear under Products.
-Choose Slave Settings in the same library to enable or disable new permits and set their base price.
+Choose Slave Settings to set the base price or disable slaves. Disabling hides
+the tab and prevents purchases while retaining listings and ownership. Clear
+slave listings and Release all slaves are separate season-wide actions.
 
-Under Shop → Slave, choose Offer yourself as a slave and confirm to list your
-character immediately. Remove offer withdraws it before purchase.
-A listing moderator can publish a Slave shop listing directly from Members.
-The Amor RP character context menu opens a private purchase for eligible group
-owners. It displays the base price, total including debt, and affordability.
-Home Overview displays the registration and terms to the registered character.
+In Shop → Slave select an available player to purchase or an owned player to
+transfer or release. Offer yourself as a slave publishes a listing. Remove offer
+withdraws it. Listing moderators can also publish from Members.
+
+For a private sale, open a trade with the intended buyer and select Offer
+yourself. Review the locked amounts and items before both players confirm.
+The trade can be cancelled before completion.
+Home Overview shows the registered character their current owner.
 The Overview also shows the World guide. The season heading holds the Discord invite, with the world description and optional artwork below. Locations have hover descriptions and selectable details. The newest story chapter appears beside Locations with earlier chapters available beneath it. Announcements sit below the story.
 
 Season owners and members with General Moderation can update the setting, artwork, location list and story from **Season Management → World guide**. Artwork accepts static PNG, JPEG or WebP files up to 2 MiB. The server stores the normalized artwork within 1024 × 1024 pixels. The season description supplies the overview text until a world description is added.

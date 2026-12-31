@@ -64,11 +64,10 @@ public sealed partial class SeasonsPanel
     {
         if (group.EnabledFeatures?.Contains(GroupCapabilities.Treasury) != true && !group.IsTrusted) return;
         var trusted = group.IsTrusted;
-        ImGui.BeginDisabled(WriteBlocked || group.BillingTrustLocked);
+        ImGui.BeginDisabled(WriteBlocked);
         if (ImGui.Checkbox("Trusted for automatic billing", ref trusted))
             Mutate("PUT", GroupPath(group) + "/trust", new GroupTrustEdit(trusted), $"\"group-trust:{group.Id:N}:{session!.Character.Id:N}:{group.TrustVersion}\"");
         ImGui.EndDisabled();
-        if (group.BillingTrustLocked) Wrapped("Trusted stays enabled while this group holds your permit.");
         Wrapped("Trusted groups can charge your character for services, including while you are offline. Removing trust stops new bills; existing debt remains payable.");
     }
     private void DrawGroupBilling(GroupProfile group)

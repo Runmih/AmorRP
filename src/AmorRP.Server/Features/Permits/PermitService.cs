@@ -28,33 +28,46 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
         var (season, _) = await seasons.RequireAsync(seasonId, actor, ct);
         var now = time.GetUtcNow();
         var listings = await ListingsAsync(season, actor, ct);
-        var offers = await db.PermitOffers.AsNoTracking().Where(x => x.CommunityId == seasonId
-            && x.Private && x.AuthorizedTotal != null && (x.CharacterId == actor || x.BuyerId == actor) && x.Status == "pending" && x.ExpiresAt > now)
-            .OrderBy(x => x.ExpiresAt).ToArrayAsync(ct);
-        var visible = new List<PermitOffer>();
-        foreach (var offer in offers)
-        {
-            var participant = await seasons.TargetAsync(seasonId, offer.CharacterId, true, ct);
-            var group = await db.Groups.AsNoTracking().SingleAsync(x => x.CommunityId == seasonId && x.Id == offer.GroupId, ct);
-            if (!group.Deleted) visible.Add(await ViewOfferAsync(season, participant, group, offer, actor, ct));
-        }
         var permits = await (from p in db.OwnershipPermits.AsNoTracking()
-            join g in db.Groups on new { p.CommunityId, Id = p.GroupId } equals new { g.CommunityId, g.Id }
+            join owner in db.Characters on p.OwnerId equals owner.Id
             join c in db.Characters on p.CharacterId equals c.Id
-            where p.CommunityId == seasonId && p.ReleasedAt == null && (p.CharacterId == actor || g.OwnerCharacterId == actor)
-            orderby p.RegisteredAt select new OwnershipPermit(p.Id, p.CharacterId, c.DisplayName, g.Id, g.Name, p.RegisteredAt, p.ReleasedAt,
-                db.PermitOffers.Any(offer => offer.CommunityId == seasonId && offer.Id == p.Id && offer.Private))).ToArrayAsync(ct);
-        return Results.Json(new PermitShop(new(Units(season.PermitPrice), season.PermitEnabled), listings, visible.ToArray(), permits, await ActiveTransfersAsync(seasonId, actor, now, ct)));
+            where p.CommunityId == seasonId && p.ReleasedAt == null && (p.CharacterId == actor || p.OwnerId == actor)
+            orderby c.DisplayName select new OwnershipPermit(p.Id, p.CharacterId, c.DisplayName, owner.Id, owner.DisplayName,
+                p.RegisteredAt, p.ReleasedAt, db.PermitOffers.Any(x => x.CommunityId == seasonId && x.Id == p.Id && x.Private))).ToArrayAsync(ct);
+        return Results.Json(new PermitShop(new(Units(season.PermitPrice), season.PermitEnabled), listings, permits, await ActiveTransfersAsync(seasonId, actor, now, ct)));
     }
 
     public Task<IResult> PolicyAsync(HttpContext h, Guid season, PermitPolicy body, CancellationToken ct) =>
         RunAsync(h, season, body, "permit.policy", async (model, actor, op) =>
         {
             SeasonAccess.Owner(model, actor.CharacterId);
-            ApiFault.Require(WholeUnits.TryNormalize(body.BasePrice, out _, out var price) && price > 0,
-                422, "invalid_price", "Enter a positive whole-unit base price.");
-            model.PermitPrice = price;
-            model.PermitEnabled = body.Enabled;
+            if (body.Cleanup == "listings")
+            {
+                foreach (var row in await db.PermitListings.Where(x => x.CommunityId == season && (x.Status == "listed" || x.Status == "pending")).ToArrayAsync(ct))
+                {
+                    row.Status = "withdrawn";
+                    row.Version++;
+                }
+                op.Summary = "Cleared season slave listings.";
+            }
+            else if (body.Cleanup == "ownership")
+            {
+                var now = time.GetUtcNow();
+                foreach (var row in await db.OwnershipPermits.Where(x => x.CommunityId == season && x.ReleasedAt == null).ToArrayAsync(ct))
+                    row.ReleasedAt = now;
+                foreach (var transfer in await OpenTransfers(db, season, now).ToArrayAsync(ct)) transfer.State = "cancelled";
+                op.Summary = "Released all slaves in this season.";
+            }
+            else
+            {
+                ApiFault.Require(body.Cleanup == null, 422, "invalid_cleanup", "Unknown cleanup action.");
+                var valid = WholeUnits.TryNormalize(body.BasePrice, out _, out var amount);
+                ApiFault.Require(valid && amount > 0, 422, "invalid_price", "Enter a positive price.");
+                model.PermitPrice = amount;
+                model.PermitEnabled = body.Enabled;
+                op.Summary = "Updated slave settings.";
+            }
+            var price = model.PermitPrice;
             return new PermitPolicy(Units(price), model.PermitEnabled);
         }, ct);
 
@@ -78,8 +91,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
                 listing.Version++;
             }
             op.SubjectCharacterId = body.CharacterId;
-            return new PermitListing(listing.CharacterId, await NameAsync(listing.CharacterId, ct), listing.Status,
-                Units(await ListedTotalAsync(model, listing.CharacterId, ct)), ListingEtag(listing), Units(CurrencyAccounts.Available(target)));
+            return await ListingAsync(model, target, listing, ct);
         }, ct);
 
     public Task<IResult> ListingConsentAsync(HttpContext h, Guid season, PermitListingConsent body, CancellationToken ct) =>
@@ -91,7 +103,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
             if (body.Publish)
             {
                 RequireEnabled(model);
-                ApiFault.Require(body.ExpectedTotal == Units(await ListedTotalAsync(model, actor.CharacterId, ct)),
+                ApiFault.Require(body.ExpectedTotal == Units(await ListedTotalAsync(model, actor.CharacterId, ct) - CurrencyAccounts.Available(actor)),
                     409, "permit_quote_changed", "The listing price changed. Review the updated listing price.");
                 await RequireAvailableAsync(season, actor.CharacterId, ct);
                 ApiFault.Require(listing!.Status == "pending", 409, "listing_exists", "This listing is already public.");
@@ -99,8 +111,7 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
             listing!.Status = body.Publish ? "listed" : "withdrawn";
             listing.Version++;
             op.SubjectCharacterId = actor.CharacterId;
-            return new PermitListing(actor.CharacterId, await NameAsync(actor.CharacterId, ct), listing.Status,
-                Units(await ListedTotalAsync(model, actor.CharacterId, ct)), ListingEtag(listing), Units(CurrencyAccounts.Available(actor)));
+            return await ListingAsync(model, actor, listing, ct);
         }, ct);
 
     public Task<IResult> BuyAsync(HttpContext h, Guid season, PermitPurchase body, CancellationToken ct) =>
@@ -108,187 +119,32 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
         {
             RequireEnabled(model);
             ApiFault.Require(body.CharacterId != actor.CharacterId, 422, "invalid_target", "Choose another character.");
-            var group = await BuyerGroupAsync(season, body.GroupId, actor.CharacterId, ct);
+            ApiFault.Require(body.GroupId == null, 422, "personal_only", "Buy with your personal balance.");
             var listing = await FindListingAsync(season, body.CharacterId, ct);
-            ApiFault.Require(listing?.Status == "listed", 409, "listing_unavailable", "This listing is no longer available.");
+            ApiFault.Require(listing?.Status == "listed", 409, "listing_unavailable", "Listing unavailable.");
             CommandStore.Match(h, ListingEtag(listing!));
-            await RequireAvailableAsync(season, body.CharacterId, ct);
+            ApiFault.Require(!await db.Trades.AnyAsync(t => t.CommunityId == season && t.SlaveId == body.CharacterId
+                && (t.State == "open" || t.State == "confirming") && t.ExpiresAt > time.GetUtcNow(), ct),
+                409, "trade_busy", "A private sale is in progress.");
             var participant = await seasons.TargetAsync(season, body.CharacterId, true, ct);
-
-            // Each registered permit has a purchase or offer record for provenance.
-            var purchase = new PermitOfferRow
-            {
-                CommunityId = season, CharacterId = body.CharacterId, BuyerId = actor.CharacterId,
-                GroupId = group.Id, ListingVersion = listing!.Version, ExpiresAt = time.GetUtcNow()
-            };
-            var quote = await QuoteAsync(model, participant, purchase, ct);
-            ApiFault.Require(body.ExpectedTotal == Units(model.PermitPrice + quote.Debt),
-                409, "permit_quote_changed", "The price changed. Buy again at the updated price.");
-            db.PermitOffers.Add(purchase);
-            return await SettlePermitAsync(model, actor, group, participant, purchase, quote, op, ct);
+            var terms = await TermsAsync(model, participant, ct);
+            ApiFault.Require(body.ExpectedTotal == Units(terms.Total), 409, "permit_quote_changed", "Review the updated price.");
+            op.SubjectCharacterId = participant.CharacterId;
+            op.Summary = $"Purchased ownership for {terms.Total} net.";
+            return await PurchaseAsync(model, actor, participant, terms, op.Id, listing, ct);
         }, ct);
-
-    public Task<IResult> OfferAsync(HttpContext h, Guid season, PermitOfferCreate body, CancellationToken ct) =>
-        RunAsync(h, season, body, "permit.offer", async (model, actor, op) =>
-        {
-            RequireEnabled(model);
-            ApiFault.Require(body.CharacterId != actor.CharacterId, 422, "invalid_target", "Choose another character.");
-            var group = await BuyerGroupAsync(season, body.GroupId, actor.CharacterId, ct);
-            var participant = await seasons.TargetAsync(season, body.CharacterId, true, ct);
-            await RequireAvailableAsync(season, body.CharacterId, ct);
-            ApiFault.Require(body.ExpectedBasePrice == Units(model.PermitPrice), 409, "permit_quote_changed", "The base price changed. Review the current price.");
-            var now = time.GetUtcNow();
-            var pending = db.PermitOffers.Where(x => x.CommunityId == season && x.Private && x.AuthorizedTotal != null && x.Status == "pending" && x.ExpiresAt > now);
-            ApiFault.Require(!await pending.AnyAsync(x => x.GroupId == body.GroupId && x.CharacterId == body.CharacterId, ct),
-                409, "offer_exists", "This group already has a pending offer for that character.");
-            ApiFault.Require(await pending.CountAsync(x => x.BuyerId == actor.CharacterId, ct) < 20
-                && await pending.CountAsync(x => x.CharacterId == body.CharacterId, ct) < 20,
-                409, "offers_full", "Too many offers are pending.");
-            var offer = new PermitOfferRow { CommunityId = season, CharacterId = body.CharacterId, GroupId = body.GroupId,
-                BuyerId = actor.CharacterId, Private = true, ExpiresAt = now.AddDays(2) };
-            var quote = await QuoteAsync(model, participant, offer, ct);
-            var total = Total(model.PermitPrice, quote.Debt);
-            ApiFault.Require(group.TreasuryOwned >= total, 409, "insufficient_funds", "The group treasury cannot cover the offer.");
-            offer.AuthorizedTotal = total;
-            db.PermitOffers.Add(offer);
-            op.SubjectCharacterId = body.CharacterId;
-            return await ViewOfferAsync(model, participant, group, offer, actor.CharacterId, ct);
-        }, ct);
-
-    public async Task<IResult> PrivatePriceAsync(HttpContext h, Guid season, Guid characterId, Guid groupId, CancellationToken ct)
-    {
-        var actor = (await sessions.GetAsync(h, ct)).CharacterId;
-        var (model, _) = await seasons.RequireAsync(season, actor, ct);
-        RequireEnabled(model);
-        ApiFault.Require(characterId != actor, 422, "invalid_target", "Choose another character.");
-        var group = await BuyerGroupAsync(season, groupId, actor, ct);
-        await seasons.TargetAsync(season, characterId, true, ct);
-        await RequireAvailableAsync(season, characterId, ct);
-        var total = await ListedTotalAsync(model, characterId, ct);
-        h.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new PrivatePermitPrice(Units(model.PermitPrice), Units(total), group.TreasuryOwned >= total));
-    }
-
-    public Task<IResult> BuyPrivateAsync(HttpContext h, Guid season, PermitPurchase body, CancellationToken ct) =>
-        RunAsync(h, season, body, "permit.private_purchase", async (model, actor, op) =>
-        {
-            RequireEnabled(model);
-            ApiFault.Require(body.CharacterId != actor.CharacterId, 422, "invalid_target", "Choose another character.");
-            var group = await BuyerGroupAsync(season, body.GroupId, actor.CharacterId, ct);
-            var participant = await seasons.TargetAsync(season, body.CharacterId, true, ct);
-            await RequireAvailableAsync(season, body.CharacterId, ct);
-            var purchase = new PermitOfferRow
-            {
-                CommunityId = season, CharacterId = body.CharacterId, GroupId = body.GroupId,
-                BuyerId = actor.CharacterId, Private = true, ExpiresAt = time.GetUtcNow()
-            };
-            var quote = await QuoteAsync(model, participant, purchase, ct);
-            var total = Total(model.PermitPrice, quote.Debt);
-            ApiFault.Require(body.ExpectedTotal == Units(total), 409, "permit_quote_changed", "The price changed. Review the new total.");
-            ApiFault.Require(group.TreasuryOwned >= total, 409, "insufficient_funds", "The buying group cannot afford this permit.");
-            purchase.AuthorizedTotal = total;
-            db.PermitOffers.Add(purchase);
-            return await SettlePermitAsync(model, actor, group, participant, purchase, quote, op, ct);
-        }, ct);
-
-    public Task<IResult> WithdrawAsync(HttpContext h, Guid season, Guid id, CancellationToken ct) =>
-        RunAsync(h, season, null, "permit.withdraw", async (_, actor, op) =>
-        {
-            var offer = await FindOfferAsync(season, id, ct);
-            ApiFault.Require(actor.CharacterId == offer.CharacterId || actor.CharacterId == offer.BuyerId,
-                403, "offer_participant", "Only an offer participant can withdraw it.");
-            offer.Status = "withdrawn";
-            op.SubjectCharacterId = actor.CharacterId == offer.CharacterId ? offer.BuyerId : offer.CharacterId;
-            return new Receipt(op.Id);
-        }, ct);
-
-    public Task<IResult> AcceptAsync(HttpContext h, Guid season, Guid id, PermitQuoteAction body, CancellationToken ct) =>
-        RunAsync(h, season, body, "permit.accept_and_register", async (model, recipient, op) =>
-        {
-            RequireEnabled(model);
-            var offer = await FindOfferAsync(season, id, ct);
-            ApiFault.Require(offer.CharacterId == recipient.CharacterId, 403, "offer_participant", "Only the addressed player can accept this offer.");
-            var group = await BuyerGroupAsync(season, offer.GroupId, offer.BuyerId, ct);
-            var buyer = await seasons.TargetAsync(season, offer.BuyerId, true, ct);
-            await RequireAvailableAsync(season, recipient.CharacterId, ct);
-
-            var quote = await QuoteAsync(model, recipient, offer, ct);
-            MatchQuote(quote.Key, body.Quote);
-            ApiFault.Require(offer.AuthorizedTotal == Total(model.PermitPrice, quote.Debt),
-                409, "permit_price_changed", "The price changed. Ask the buyer to send a fresh offer.");
-            offer.AcceptedQuote = quote.Key;
-            var permit = await SettlePermitAsync(model, buyer, group, recipient, offer, quote, op, ct);
-            op.SubjectCharacterId = buyer.CharacterId;
-            return permit;
-        }, ct);
-
-    private async Task<OwnershipPermit> SettlePermitAsync(CommunityRow model, MembershipRow actor, GroupRow group,
-        MembershipRow participant, PermitOfferRow offer, Quote quote, OperationRow op, CancellationToken ct)
-    {
-        var season = model.Id;
-        var total = Total(model.PermitPrice, quote.Debt);
-        ShopService.DebitGroup(group, total);
-        ShopService.CreditSeason(model, model.PermitPrice);
-        await settlement.PayFromGroupAsync(participant, group, quote.Bills, op.Id, ct);
-        if (offer.Private)
-        {
-            await delivery.TransferAvailableAsync(season, participant.CharacterId, actor.CharacterId, quote.Holdings, time.GetUtcNow(), ct);
-            if (quote.Currency > 0)
-            {
-                CurrencyAccounts.Apply(participant, -quote.Currency);
-                CurrencyAccounts.Apply(actor, quote.Currency);
-                await settlement.CollectAsync(actor, "permit.assets", op.Id, ct);
-            }
-            model.InventoryVersion++;
-        }
-        else if (quote.Currency > 0)
-        {
-            ApiFault.Require(group.TreasuryOwned <= long.MaxValue - quote.Currency, 409, "balance_overflow",
-                "The buying group cannot receive this balance.");
-            CurrencyAccounts.Apply(participant, -quote.Currency);
-            group.TreasuryOwned += quote.Currency;
-        }
-        var trust = await db.GroupTrusts.SingleOrDefaultAsync(x => x.CommunityId == season && x.GroupId == group.Id && x.CharacterId == participant.CharacterId, ct);
-        if (trust == null)
-        {
-            trust = new GroupTrustRow { CommunityId = season, GroupId = group.Id, CharacterId = participant.CharacterId };
-            db.GroupTrusts.Add(trust);
-        }
-        trust.Trusted = true; trust.PermitLocked = true; trust.Version++;
-        var permit = new OwnershipPermitRow { CommunityId = season, Id = offer.Id, CharacterId = offer.CharacterId,
-            GroupId = group.Id, RegisteredAt = time.GetUtcNow() };
-        db.OwnershipPermits.Add(permit);
-        var listing = await FindListingAsync(season, participant.CharacterId, ct);
-        if (listing is { Status: "listed" or "pending" }) { listing.Status = "completed"; listing.Version++; }
-        var otherOffers = await db.PermitOffers.Where(x => x.CommunityId == season && x.CharacterId == offer.CharacterId
-            && x.Status == "pending" && x.Id != offer.Id).ToArrayAsync(ct);
-        foreach (var other in otherOffers) other.Status = "withdrawn";
-        offer.Status = "completed";
-        op.SubjectCharacterId = offer.CharacterId;
-        op.Summary = $"Permit registered for {await NameAsync(offer.CharacterId, ct)} with {group.Name}. Total {total}; debt settled {quote.Debt}.";
-        return (await ViewPermitAsync(permit, group, ct)) with { Private = offer.Private };
-    }
 
     public Task<IResult> ReleaseAsync(HttpContext h, Guid season, Guid id, CancellationToken ct) =>
         RunAsync(h, season, null, "permit.release", async (model, actor, op) =>
         {
-            var permit = await db.OwnershipPermits.SingleOrDefaultAsync(x => x.CommunityId == season && x.Id == id, ct);
+            RequireEnabled(model);
+            var permit = await db.OwnershipPermits.SingleOrDefaultAsync(x => x.CommunityId == season && x.Id == id && x.ReleasedAt == null, ct);
             ApiFault.Require(permit != null, 404, "not_found", "Permit unavailable.");
-            var group = await db.Groups.SingleAsync(x => x.CommunityId == season && x.Id == permit!.GroupId, ct);
-            ApiFault.Require(group.OwnerCharacterId == actor.CharacterId && !group.Deleted, 403, "owner_required", "Only the owning group owner can release this character.");
-            await ReleasePermitAsync(db, permit!, time.GetUtcNow(), ct);
-            op.SubjectCharacterId = permit!.CharacterId;
-            return await ViewPermitAsync(permit, group, ct);
+            ApiFault.Require(permit!.OwnerId == actor.CharacterId, 403, "owner_required", "Only the owner can release this character.");
+            permit.ReleasedAt = time.GetUtcNow();
+            op.SubjectCharacterId = permit.CharacterId;
+            return await ViewPermitAsync(permit, ct);
         }, ct);
-
-    internal static async Task ReleasePermitAsync(AmorDbContext db, OwnershipPermitRow permit, DateTimeOffset now, CancellationToken ct)
-    {
-        if (permit.ReleasedAt.HasValue) return;
-        var trust = await db.GroupTrusts.SingleAsync(x => x.CommunityId == permit.CommunityId && x.GroupId == permit.GroupId && x.CharacterId == permit.CharacterId, ct);
-        trust.PermitLocked = false;
-        trust.Version++;
-        permit.ReleasedAt = now;
-    }
 
     private async Task<IResult> RunAsync<T>(HttpContext h, Guid seasonId, object? body, string kind,
         Func<CommunityRow, MembershipRow, OperationRow, Task<T>> action, CancellationToken ct)
@@ -317,26 +173,12 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
         var debts = await db.Bills.AsNoTracking().Where(x => x.CommunityId == season.Id && x.Collected < x.Amount)
             .GroupBy(x => x.CharacterId).Select(g => new { CharacterId = g.Key, Debt = g.Sum(x => (decimal)(x.Amount - x.Collected)) }).ToDictionaryAsync(x => x.CharacterId, x => x.Debt, ct);
         return rows.Select(x => new PermitListing(x.Listing.CharacterId, x.DisplayName, x.Listing.Status,
-            (season.PermitPrice + debts.GetValueOrDefault(x.Listing.CharacterId)).ToString(CultureInfo.InvariantCulture), ListingEtag(x.Listing), Units(x.Wealth))).ToArray();
+            (season.PermitPrice + debts.GetValueOrDefault(x.Listing.CharacterId) - x.Wealth).ToString(CultureInfo.InvariantCulture),
+            ListingEtag(x.Listing), Units(x.Wealth), debts.GetValueOrDefault(x.Listing.CharacterId).ToString(CultureInfo.InvariantCulture))).ToArray();
     }
 
     private Task<PermitListingRow?> FindListingAsync(Guid season, Guid character, CancellationToken ct) =>
         db.PermitListings.SingleOrDefaultAsync(x => x.CommunityId == season && x.CharacterId == character, ct);
-
-    private async Task<PermitOfferRow> FindOfferAsync(Guid season, Guid id, CancellationToken ct)
-    {
-        var offer = await db.PermitOffers.SingleOrDefaultAsync(x => x.CommunityId == season && x.Id == id && x.Private && x.AuthorizedTotal != null, ct);
-        ApiFault.Require(offer != null && offer.Status == "pending" && offer.ExpiresAt > time.GetUtcNow(), 404, "not_found", "Offer unavailable.");
-        return offer!;
-    }
-
-    private async Task<GroupRow> BuyerGroupAsync(Guid season, Guid id, Guid buyer, CancellationToken ct)
-    {
-        var group = await db.Groups.SingleOrDefaultAsync(x => x.CommunityId == season && x.Id == id && !x.Deleted, ct);
-        ApiFault.Require(group != null && group.OwnerCharacterId == buyer, 403, "owner_required", "Only a group owner can register a permit for their group.");
-        await GroupAuthorization.ActionAsync(db, group!, buyer, GroupCapabilities.TreasuryWithdraw, ct);
-        return group!;
-    }
 
     private async Task RequireAvailableAsync(Guid season, Guid character, CancellationToken ct) =>
         ApiFault.Require(!await db.OwnershipPermits.AnyAsync(x => x.CommunityId == season && x.CharacterId == character && x.ReleasedAt == null, ct),
@@ -347,14 +189,6 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
 
     private static string Units(Int128 value) => value.ToString(CultureInfo.InvariantCulture);
     private static string ListingEtag(PermitListingRow row) => CommandStore.ETag("permit-listing", row.CharacterId, row.Version);
-    private static void MatchQuote(string current, string submitted) =>
-        ApiFault.Require(current == submitted, 409, "permit_quote_changed", "The price or available assets changed. Review the updated offer.");
-    private static long Total(long price, Int128 debt)
-    {
-        ApiFault.Require(price + debt <= long.MaxValue, 409, "balance_overflow", "The full quote exceeds the currency range.");
-        return (long)(price + debt);
-    }
-
     private async Task<Int128> ListedTotalAsync(CommunityRow season, Guid character, CancellationToken ct)
     {
         var amounts = await db.Bills.Where(x => x.CommunityId == season.Id && x.CharacterId == character && x.Collected < x.Amount)
@@ -362,36 +196,64 @@ public sealed partial class PermitService(AmorDbContext db, SessionAccess sessio
         return amounts.Aggregate((Int128)season.PermitPrice, (total, amount) => total + amount);
     }
 
-    private sealed record Quote(string Key, Int128 Debt, BillRow[] Bills, HoldingRow[] Holdings, long Currency, PermitAsset[] Assets);
-
-    private async Task<Quote> QuoteAsync(CommunityRow season, MembershipRow participant, PermitOfferRow offer, CancellationToken ct)
+    private async Task<PermitListing> ListingAsync(CommunityRow season, MembershipRow subject, PermitListingRow row, CancellationToken ct)
     {
-        var bills = await db.Bills.Where(x => x.CommunityId == season.Id && x.CharacterId == participant.CharacterId && x.Amount > x.Collected)
+        var gross = await ListedTotalAsync(season, subject.CharacterId, ct);
+        var wealth = CurrencyAccounts.Available(subject);
+        return new(subject.CharacterId, await NameAsync(subject.CharacterId, ct), row.Status,
+            Units(gross - wealth), ListingEtag(row), Units(wealth), Units(gross - season.PermitPrice));
+    }
+
+    internal sealed record Terms(long Price, Int128 Debt, long Wealth, BillRow[] Bills, HoldingRow[] Items)
+    {
+        public Int128 Total => Price + Debt - Wealth;
+    }
+
+    internal async Task<Terms> TermsAsync(CommunityRow season, MembershipRow subject, CancellationToken ct)
+    {
+        RequireEnabled(season);
+        var id = subject.CharacterId;
+        await RequireAvailableAsync(season.Id, id, ct);
+        ApiFault.Require(!subject.CollectionPending, 409, "repayment_pending", "Wait for debt collection to finish.");
+        var bills = await db.Bills.Where(x => x.CommunityId == season.Id && x.CharacterId == id && x.Collected < x.Amount)
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToArrayAsync(ct);
-        var debt = bills.Aggregate((Int128)0, (total, bill) => total + bill.Amount - bill.Collected);
-        var holdings = offer.Private
-            ? await db.Holdings.Where(x => x.CommunityId == season.Id && x.CharacterId == participant.CharacterId && x.Quantity > x.Reserved)
-                .OrderBy(x => x.Id).ToArrayAsync(ct)
-            : [];
-        var assets = holdings.Select(x => new PermitAsset(x.Id, x.Name, x.Quantity - x.Reserved, x.Version)).ToArray();
-        var currency = CurrencyAccounts.Available(participant);
-        var terms = new { offer.Id, offer.BuyerId, offer.GroupId, season.PermitPrice,
-            Bills = bills.Select(x => new { x.Id, x.Amount, x.Collected }), Assets = assets, Currency = currency };
-        return new(SecretVault.Hash(JsonSerializer.Serialize(terms, CommandStore.Json)), debt, bills, holdings, currency, assets);
+        var debt = bills.Aggregate((Int128)0, (sum, bill) => sum + bill.Amount - bill.Collected);
+        var inventory = await db.Holdings.Where(x => x.CommunityId == season.Id && x.CharacterId == id && x.Quantity > 0).ToArrayAsync(ct);
+        var terms = new Terms(season.PermitPrice, debt, CurrencyAccounts.Available(subject), bills,
+            inventory.Where(x => Offered(x) > 0).ToArray());
+        ApiFault.Require(terms.Total <= long.MaxValue, 409, "balance_overflow", "Purchase price exceeds the balance limit.");
+        return terms;
     }
 
-    private async Task<PermitOffer> ViewOfferAsync(CommunityRow season, MembershipRow target, GroupRow group, PermitOfferRow offer, Guid actor, CancellationToken ct)
+    internal static int Offered(HoldingRow item) => item.Quantity - item.Reserved - (item.ArmorPoints.HasValue ? 1 : 0);
+
+    internal async Task<OwnershipPermit> PurchaseAsync(CommunityRow model, MembershipRow buyer, MembershipRow subject,
+        Terms terms, Guid operationId, PermitListingRow? listing, CancellationToken ct)
     {
-        var quote = await QuoteAsync(season, target, offer, ct);
-        var maySeeTerms = actor == offer.CharacterId;
-        return new(offer.Id, offer.CharacterId, await NameAsync(offer.CharacterId, ct), offer.BuyerId, await NameAsync(offer.BuyerId, ct),
-            group.Id, group.Name, offer.Private, offer.Status, offer.ExpiresAt, maySeeTerms ? quote.Key : "",
-            Units(season.PermitPrice), maySeeTerms ? Units(quote.Debt) : "", maySeeTerms ? Units(season.PermitPrice + quote.Debt) : "",
-            maySeeTerms ? Units(quote.Currency) : "0", maySeeTerms ? quote.Assets : []);
+        var season = model.Id;
+        ApiFault.Require(buyer.CharacterId != subject.CharacterId && !buyer.TradingRestricted && !subject.TradingRestricted,
+            403, "trading_restricted", "Choose another eligible player.");
+        CurrencyAccounts.Apply(subject, -terms.Wealth);
+        CurrencyAccounts.Apply(buyer, -(long)terms.Total);
+        ShopService.CreditSeason(model, terms.Price);
+        await settlement.PayForPurchaseAsync(subject, terms.Bills, operationId, ct);
+        if (terms.Total < 0) await settlement.CollectAsync(buyer, "ownership.assets", operationId, ct);
+        await delivery.TransferAvailableAsync(season, subject.CharacterId, buyer.CharacterId, terms.Items, time.GetUtcNow(), ct);
+        model.InventoryVersion++;
+        var purchase = new PermitOfferRow { CommunityId = season, CharacterId = subject.CharacterId, BuyerId = buyer.CharacterId,
+            Private = listing == null, ListingVersion = listing?.Version, Status = "completed", ExpiresAt = time.GetUtcNow() };
+        db.PermitOffers.Add(purchase);
+        var permit = new OwnershipPermitRow { CommunityId = season, Id = purchase.Id, CharacterId = subject.CharacterId,
+            OwnerId = buyer.CharacterId, RegisteredAt = time.GetUtcNow() };
+        db.OwnershipPermits.Add(permit);
+        listing ??= await FindListingAsync(season, subject.CharacterId, ct);
+        if (listing is { Status: "listed" or "pending" }) { listing.Status = "completed"; listing.Version++; }
+        return (await ViewPermitAsync(permit, ct)) with { Private = purchase.Private };
     }
 
-    private async Task<OwnershipPermit> ViewPermitAsync(OwnershipPermitRow permit, GroupRow group, CancellationToken ct) =>
-        new(permit.Id, permit.CharacterId, await NameAsync(permit.CharacterId, ct), group.Id, group.Name, permit.RegisteredAt, permit.ReleasedAt);
+    private async Task<OwnershipPermit> ViewPermitAsync(OwnershipPermitRow permit, CancellationToken ct) =>
+        new(permit.Id, permit.CharacterId, await NameAsync(permit.CharacterId, ct), permit.OwnerId,
+            await NameAsync(permit.OwnerId, ct), permit.RegisteredAt, permit.ReleasedAt);
 
     private Task<string> NameAsync(Guid id, CancellationToken ct) =>
         db.Characters.Where(x => x.Id == id).Select(x => x.DisplayName).SingleAsync(ct);

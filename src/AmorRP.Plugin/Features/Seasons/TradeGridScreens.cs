@@ -21,12 +21,26 @@ public sealed partial class SeasonsPanel
     private int tradeMoveQuantity;
     private bool openTradeQuantity;
 
+    private static string SlaveTradeAmount(Trade trade, TradeOffer side) =>
+        trade.SlaveId == side.Character.Id && trade.SlaveDebt is { } debt
+            ? (Int128.Parse(side.CurrencyAmount) - Int128.Parse(debt)).ToString() : side.CurrencyAmount;
+
+    private void DrawSlaveTradeTerms(Trade trade)
+    {
+        var seller = TradeDraft.Own(trade, trade.SlaveId!.Value);
+        var total = trade.SlavePrice - Int128.Parse(SlaveTradeAmount(trade, seller));
+        Wrapped($"{seller.Character.DisplayName} · Base {trade.SlavePrice} · Debt {trade.SlaveDebt} · Assets {seller.CurrencyAmount}");
+        Wrapped(total < 0 ? $"Buyer receives {-total} {community!.Currency.Name}" : $"Buyer pays {total} {community!.Currency.Name}");
+    }
+
     private void DrawTradeGrids(Trade trade, TradeOffer own, TradeOffer other)
     {
         var lineLimit = serviceLimits?.MaxTradeLinesPerSide ?? 20;
+        var locked = trade.SlaveId != null;
+        if (locked) lineLimit = Math.Max(lineLimit, Math.Max(own.Items.Length, other.Items.Length));
         var cell = ImGui.GetFrameHeight() * 1.65f;
         var narrow = ImGui.GetContentRegionAvail().X < cell * 12;
-        var editable = !WriteBlocked && !tradeCancelRequested && !tradeReadyRequested && !Reviewing(trade) && trade.State == "open";
+        var editable = !locked && !WriteBlocked && !tradeCancelRequested && !tradeReadyRequested && !Reviewing(trade) && trade.State == "open";
         var available = ImGui.GetContentRegionAvail().Y;
         var height = narrow ? Math.Max(cell * 9, available - ImGui.GetFrameHeightWithSpacing() * 4)
             : Math.Max(cell * 5, available - ImGui.GetFrameHeightWithSpacing() * 4);
@@ -73,10 +87,41 @@ public sealed partial class SeasonsPanel
         ImGui.TextUnformatted($"Your offer · {tradeDraft!.Items.Count} / {lineLimit}");
         FieldLabel("Amount of " + community!.Currency.Name);
         ImGui.SetNextItemWidth(Math.Min(200, ImGui.GetContentRegionAvail().X));
-        ImGui.InputText("##TradeCurrency", ref tradeDraft.CurrencyText, 64,
+        if (locked)
+        {
+            var amount = SlaveTradeAmount(trade, own);
+            ImGui.InputText("##TradeCurrency", ref amount, 64, ImGuiInputTextFlags.ReadOnly);
+        }
+        else ImGui.InputText("##TradeCurrency", ref tradeDraft.CurrencyText, 64,
             editable ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.ReadOnly);
         tradeDraft.CurrencyFocused = editable && ImGui.IsItemActive();
         if (editable && ImGui.IsItemDeactivatedAfterEdit() && tradeDraft.CommitCurrency()) tradeConflictRetries = 0;
+        if (locked)
+        {
+            if (ImGui.GetContentRegionAvail().X > ImGui.GetFontSize() * 20) ImGui.SameLine();
+            ImGui.TextColored(InventoryGold, trade.SlaveId == own.Character.Id ? "You are offering yourself as a slave" : "Locked purchase payment");
+            DrawSlaveTradeTerms(trade);
+        }
+        else if (trade.SlavesEnabled && editable)
+        {
+            if (ImGui.GetContentRegionAvail().X > ImGui.GetFontSize() * 21) ImGui.SameLine();
+            if (ActionButton("Offer yourself")) ImGui.OpenPopup("Offer yourself in trade");
+            if (UiPanels.BeginDismissiblePopup("Offer yourself in trade", 28, 14))
+            {
+                Wrapped("Replace both offers? All available coins and transferable items go to the buyer. Reserved assets and worn armor stay with you. The buyer covers your debt and base price, less your coins. Both offers lock until cancellation or completion.");
+                if (ActionButton("Offer myself"))
+                {
+                    submittedTradeGeneration = tradeDraft.Generation;
+                    tradeReadyRequested = false;
+                    Mutate("PUT", $"api/v2/seasons/{trade.CommunityId}/trades/{trade.Id}/offers/mine",
+                        new TradeOfferWrite(trade.Revision, trade.CurrencyId, "0", [], true));
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+            }
+        }
         if (tradeDraft.Error != null) Wrapped(tradeDraft.Error);
         ImGui.TextDisabled(tradeDraft.Dirty ? "Updating offer…" : own.Confirmed ? "Accepted" : "Offer saved");
         columns = TradeColumns(cell);
@@ -97,7 +142,8 @@ public sealed partial class SeasonsPanel
 
         ImGui.BeginChild("OtherOffer", new(0, offerHeight), true);
         ImGui.TextUnformatted($"{other.Character.DisplayName} offers · {other.Items.Length} / {lineLimit}");
-        ImGui.TextUnformatted(other.CurrencyAmount + " " + community.Currency.Name + (other.Confirmed ? " · Accepted" : ""));
+        if (locked) ImGui.TextColored(InventoryGold, trade.SlaveId == other.Character.Id ? "Offering themselves as a slave" : "Locked purchase payment");
+        ImGui.TextUnformatted(SlaveTradeAmount(trade, other) + " " + community.Currency.Name + (other.Confirmed ? " · Accepted" : ""));
         columns = TradeColumns(cell);
         for (var i = 0; i < other.Items.Length; i++)
         {

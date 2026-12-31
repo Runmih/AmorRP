@@ -94,7 +94,7 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
         var previousCarried = CountCarried(inventory, to);
         foreach (var source in sources)
         {
-            var quantity = source.Quantity - source.Reserved;
+            var quantity = source.Quantity - source.Reserved - (source.ArmorPoints.HasValue ? 1 : 0);
             ApiFault.Require(source.CommunityId == season && source.CharacterId == from && quantity > 0,
                 409, "permit_quote_changed", "The available inventory changed.");
             if (source.LetterId is { } letterId)
@@ -105,17 +105,7 @@ public sealed class InventoryDelivery(AmorDbContext db, IOptions<ServicePolicyOp
                 inventory.Add(source);
                 continue;
             }
-            if (quantity == source.Quantity && source.ArmorPoints is { } worn)
-            {
-                var received = new HoldingRow { CommunityId = source.CommunityId, CharacterId = to,
-                    TypeId = source.TypeId, Name = source.Name, CategoryId = source.CategoryId,
-                    DefinitionId = source.DefinitionId, DefinitionRevision = source.DefinitionRevision, Quantity = 1, ArmorPoints = worn };
-                db.Holdings.Add(received);
-                inventory.Add(received);
-                source.ArmorPoints = null;
-                if (quantity > 1) await ReceiveAsync(inventory, to, source, quantity - 1, ct);
-            }
-            else await ReceiveAsync(inventory, to, source, quantity, ct);
+            await ReceiveAsync(inventory, to, source, quantity, ct);
             source.Quantity -= quantity;
             source.Version++;
         }

@@ -18,7 +18,8 @@ public sealed class TradeDraft
         TradeId = trade.Id; baseline = Own(trade, actor); Currency = baseline.CurrencyAmount; Adopt(baseline);
     }
     public static TradeOffer Own(Trade t, Guid actor) => t.Initiator.Character.Id == actor ? t.Initiator : t.Recipient;
-    public static bool CanEdit(Trade trade, Guid actor) => trade.State == "open" && !Own(trade, actor).Confirmed;
+    public static bool CanEdit(Trade trade, Guid actor) => trade.SlaveId == null && CanAccept(trade, actor);
+    public static bool CanAccept(Trade trade, Guid actor) => trade.State == "open" && !Own(trade, actor).Confirmed;
     public bool Dirty => Currency != baseline.CurrencyAmount || !SameItems(Items, baseline.Items);
     private static bool SameItems(Dictionary<Guid, int> left, TradeItem[] right) => left.Count == right.Length && right.All(x => left.GetValueOrDefault(x.HoldingId) == x.Quantity);
     private static bool Same(TradeOffer a, TradeOffer b) => a.CurrencyAmount == b.CurrencyAmount && SameItems(a.Items.ToDictionary(x => x.HoldingId, x => x.Quantity), b.Items);
@@ -41,11 +42,19 @@ public sealed class TradeDraft
     public void Observe(Trade trade, Guid actor)
     {
         var own = Own(trade, actor);
+        if (trade.SlaveId != null)
+        {
+            CurrencyFocused = false;
+            Error = null;
+            baseline = own;
+            Adopt(own);
+            return;
+        }
         if (!Dirty && !CurrencyFocused) { baseline = own; Adopt(own); }
         // A peer changing their side never overwrites this character's draft.
     }
     public void Pause(string message) => Error = message;
-    public bool CanRebase(Trade fresh, Guid actor) => Same(baseline, Own(fresh, actor));
+    public bool CanRebase(Trade fresh, Guid actor) => fresh.SlaveId == null && Same(baseline, Own(fresh, actor));
     public TradeOfferWrite Request(Trade fresh) => new(fresh.Revision, fresh.CurrencyId, Currency, Items.Select(x => new TradeLine(x.Key, x.Value)).ToArray());
     public void Acknowledge(Trade trade, Guid actor, int submittedGeneration)
     {

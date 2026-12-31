@@ -1,3 +1,4 @@
+using AmorRP.Server.Features.Permits;
 using System.Data;
 using AmorRP.Contracts.Common;
 using AmorRP.Contracts.Trading;
@@ -12,7 +13,7 @@ namespace AmorRP.Server.Features.Trading;
 
 public sealed partial class TradeService(AmorDbContext db, SessionAccess sessions, SeasonAccess communities,
     CommandStore commands, TradeReservations reservations, PageCursor pages, TimeProvider time,
-    IOptions<ServicePolicyOptions> policy, AmorRP.Server.Features.Billing.DebtSettlement settlement, AmorRP.Server.Features.Inventory.InventoryDelivery delivery)
+    IOptions<ServicePolicyOptions> policy, AmorRP.Server.Features.Billing.DebtSettlement settlement, AmorRP.Server.Features.Inventory.InventoryDelivery delivery, PermitService ownership)
 {
     public async Task<IResult> ReadAsync(HttpContext h, Guid communityId, Guid? id, CancellationToken ct)
     {
@@ -124,7 +125,11 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
                     ApiFault.Require(!(actor == row.InitiatorId ? row.InitiatorFinalConfirmed : row.RecipientFinalConfirmed),
                         409, "trade_already_confirmed", "Your final approval is already recorded. Wait for the other participant.");
                     if (actor == row.InitiatorId) row.InitiatorFinalConfirmed = true; else row.RecipientFinalConfirmed = true;
-                    if (row.InitiatorFinalConfirmed && row.RecipientFinalConfirmed) await CompleteAsync(row, ct);
+                    if (row.InitiatorFinalConfirmed && row.RecipientFinalConfirmed)
+                    {
+                        if (row.SlaveId == null) await CompleteAsync(row, ct);
+                        else await CompleteOwnershipAsync(row, a, b, ct);
+                    }
                 }
                 else
                 {
@@ -133,11 +138,14 @@ public sealed partial class TradeService(AmorDbContext db, SessionAccess session
                     {
                         ApiFault.Require(!(actor == row.InitiatorId ? row.InitiatorConfirmed : row.RecipientConfirmed),
                             409, "trade_locked", "Withdraw your acceptance before editing your offer.");
-                        await SetOfferAsync(row, actor, (TradeOfferWrite)body, ct);
+                        ApiFault.Require(row.SlaveId == null, 409, "trade_locked", "Ownership terms are locked. Cancel this trade to start over.");
+                        var write = (TradeOfferWrite)body;
+                        if (write.OfferSelf) await OfferSelfAsync(row, actor == a.CharacterId ? a : b, actor == a.CharacterId ? b : a, ct);
+                        else await SetOfferAsync(row, actor, write, ct);
                     }
                     else
                     {
-                        ApiFault.Require(row.InitiatorCurrency != 0 || row.RecipientCurrency != 0 || await db.TradeLines.AnyAsync(x => x.CommunityId == communityId && x.TradeId == row.Id, ct), 422, "empty_trade", "Add currency or an item before confirming.");
+                        ApiFault.Require(row.SlaveId != null || row.InitiatorCurrency != 0 || row.RecipientCurrency != 0 || await db.TradeLines.AnyAsync(x => x.CommunityId == communityId && x.TradeId == row.Id, ct), 422, "empty_trade", "Add currency or an item before confirming.");
                         ApiFault.Require(!(actor == row.InitiatorId ? row.InitiatorConfirmed : row.RecipientConfirmed),
                             409, "trade_already_confirmed", "Your offer approval is already recorded. Wait for the other participant.");
                         if (actor == row.InitiatorId) row.InitiatorConfirmed = true; else row.RecipientConfirmed = true;

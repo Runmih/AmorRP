@@ -9,12 +9,12 @@ namespace AmorRP.Server.Features.Trading;
 
 public sealed partial class TradeService
 {
-    private async Task SetOfferAsync(TradeRow row, Guid actor, TradeOfferWrite body, CancellationToken ct)
+    private async Task SetOfferAsync(TradeRow row, Guid actor, TradeOfferWrite body, CancellationToken ct, bool generated = false)
     {
         var community = await db.Seasons.SingleAsync(x => x.Id == row.CommunityId, ct);
         ApiFault.Require(body.CurrencyId == community.CurrencyId && AmorRP.Contracts.Currency.WholeUnits.TryNormalize(body.CurrencyAmount, out _, out _),
             422, "invalid_quantity", "Specify this season's currency and a nonnegative whole-unit amount.");
-        ApiFault.Require(body.Items != null && body.Items.Length <= policy.Value.MaxTradeLinesPerSide
+        ApiFault.Require(body.Items != null && (generated || body.Items.Length <= policy.Value.MaxTradeLinesPerSide)
             && body.Items.All(x => x.Quantity > 0) && body.Items.Select(x => x.HoldingId).Distinct().Count() == body.Items.Length,
             422, "invalid_offer", "Offer contains too many, repeated or invalid item lines.");
         AmorRP.Contracts.Currency.WholeUnits.TryNormalize(body.CurrencyAmount, out _, out var amount);
@@ -86,6 +86,7 @@ public sealed partial class TradeService
     }
     private async Task<string> CompletionSummaryAsync(TradeRow row, CancellationToken ct)
     {
+        if (row.SlaveId != null) return $"Personal ownership purchased in trade {row.Id} for base {row.SlavePrice} plus debt {row.SlaveDebt}.";
         var lines = await db.TradeLines.Where(x => x.CommunityId == row.CommunityId && x.TradeId == row.Id).ToArrayAsync(ct);
         string Items(Guid id) => string.Join(", ", lines.Where(x => x.CharacterId == id).Select(x => $"{x.Quantity} × {x.Name}"));
         return $"Trade completed: initiator sent {row.InitiatorCurrency.ToString(CultureInfo.InvariantCulture)} currency [{Items(row.InitiatorId)}]; recipient sent {row.RecipientCurrency.ToString(CultureInfo.InvariantCulture)} currency [{Items(row.RecipientId)}].";

@@ -203,18 +203,13 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | PUT | `/api/v2/seasons/{seasonId}/permits/policy` | Save permit settings | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/permits/listings` | List a season character immediately | Self or season permit listing moderator |
 | PUT | `/api/v2/seasons/{seasonId}/permits/listings/mine` | Publish or withdraw own listing | Listed character |
-| POST | `/api/v2/seasons/{seasonId}/permits/purchases` | Buy and register a public permit using the displayed price and listing ETag | Owner of the buying group with treasury withdrawal access |
-| POST | `/api/v2/seasons/{seasonId}/permits/offers` | Send a private permit offer | Authorized buying group owner |
-| PUT | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept` | Accept the private offer and register the permit | Addressed character |
-| DELETE | `/api/v2/seasons/{seasonId}/permits/offers/{offerId}` | Withdraw a permit offer | Offer participant |
-| DELETE | `/api/v2/seasons/{seasonId}/permits/{permitId}` | Release a registered character | Owning group owner |
+| POST | `/api/v2/seasons/{seasonId}/permits/purchases` | Buy and register a public permit using the displayed price and listing ETag | Eligible character with sufficient personal funds |
+| DELETE | `/api/v2/seasons/{seasonId}/permits/{permitId}` | Release a registered character | Current owner |
 | GET | `/api/v2/seasons/{seasonId}/inventory/rewards/{characterId}` | Count items owned by a member by definition ID | Season owner or GM rewards permission |
 | POST | `/api/v2/seasons/{seasonId}/inventory/rewards` | Give an item to a season member | Season owner or GM rewards permission |
 | GET | `/api/v2/seasons/{seasonId}/hunting` | Read hunting risk and cost | Gathering and Hunting permission |
 | PUT | `/api/v2/seasons/{seasonId}/hunting` | Configure hunting rewards and injuries | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/hunting/runs` | Spend points and resolve a hunt immediately | Gathering and Hunting permission |
-| GET | `/api/v2/seasons/{seasonId}/permits/private-purchases` | Read the total price and affordability | Buying group owner with treasury permission |
-| POST | `/api/v2/seasons/{seasonId}/permits/private-purchases` | Register a private purchase | Buying group owner with treasury permission |
 | GET | `/api/v2/seasons/{seasonId}/gathering` | Read supply packages | Season member |
 | PUT | `/api/v2/seasons/{seasonId}/gathering` | Save supply package costs and effects | Season owner |
 | POST | `/api/v2/seasons/{seasonId}/gathering/packages` | Produce supply packages | Gathering and Hunting permission |
@@ -234,9 +229,9 @@ Badge artwork is stored as a static PNG, scaled proportionally to fit within a
 | GET | `/api/v2/seasons/{seasonId}/groups/{groupId}/shifts` | Read upcoming cashier shifts | Group owner or cashier viewing their assignments |
 | POST | `/api/v2/seasons/{seasonId}/groups/{groupId}/shifts` | Schedule a cashier shift | Group owner with billing enabled |
 | DELETE | `/api/v2/seasons/{seasonId}/groups/{groupId}/shifts/{shiftId}` | Cancel a cashier shift | Group owner with billing enabled |
-| POST | `/api/v2/seasons/{seasonId}/permits/{permitId}/transfers` | Offer a registered permit to another group | Current owning group owner with treasury enabled |
+| POST | `/api/v2/seasons/{seasonId}/permits/{permitId}/transfers` | Offer ownership to another character | Current owner |
 | PUT | `/api/v2/seasons/{seasonId}/permit-transfers/{transferId}/approval` | Approve an offer as the registered character | Registered character |
-| PUT | `/api/v2/seasons/{seasonId}/permit-transfers/{transferId}/acceptance` | Pay the price and transfer the registration | Offered group owner after the registered character approves |
+| PUT | `/api/v2/seasons/{seasonId}/permit-transfers/{transferId}/acceptance` | Pay the price and transfer the registration | Receiving player after the registered character approves |
 | DELETE | `/api/v2/seasons/{seasonId}/permit-transfers/{transferId}` | Close a directed transfer offer | Transfer participant |
 | GET | `/api/v2/seasons/{seasonId}/discord` | Read own linking state or season reward policy | Verified season character |
 | PUT | `/api/v2/seasons/{seasonId}/discord/policy` | Change Discord earning limits | Season owner |

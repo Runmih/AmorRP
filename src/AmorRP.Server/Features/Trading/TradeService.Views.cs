@@ -17,7 +17,7 @@ public sealed partial class TradeService
     private async Task<Trade[]> ViewsAsync(Guid communityId, TradeRow[] rows, CancellationToken ct)
     {
         if (rows.Length == 0) return [];
-        var currencyId = await db.Seasons.Where(x => x.Id == communityId).Select(x => x.CurrencyId).SingleAsync(ct);
+        var season = await db.Seasons.Where(x => x.Id == communityId).Select(x => new { x.CurrencyId, x.PermitEnabled }).SingleAsync(ct);
         var tradeIds = rows.Select(x => x.Id).ToArray();
         var lines = await db.TradeLines.AsNoTracking().Where(x => x.CommunityId == communityId && tradeIds.Contains(x.TradeId))
             .OrderBy(x => x.HoldingId).ToArrayAsync(ct);
@@ -38,9 +38,9 @@ public sealed partial class TradeService
                 holdings[line.HoldingId].DefinitionId, holdings[line.HoldingId].DefinitionRevision)).ToArray();
             return new(characters[characterId], amount.ToString(CultureInfo.InvariantCulture), items, confirmed, finalConfirmed);
         }
-        return rows.Select(row => new Trade(row.Id, row.CommunityId, currencyId, row.State, row.Revision, row.ExpiresAt,
+        return rows.Select(row => new Trade(row.Id, row.CommunityId, season.CurrencyId, row.State, row.Revision, row.ExpiresAt,
             Offer(row, row.InitiatorId, row.InitiatorCurrency, row.InitiatorConfirmed, row.InitiatorFinalConfirmed),
             Offer(row, row.RecipientId, row.RecipientCurrency, row.RecipientConfirmed, row.RecipientFinalConfirmed),
-            row.EndReason, row.CompletionOperationId)).ToArray();
+            row.EndReason, row.CompletionOperationId, season.PermitEnabled, row.SlaveId, row.SlaveDebt, row.SlavePrice)).ToArray();
     }
 }

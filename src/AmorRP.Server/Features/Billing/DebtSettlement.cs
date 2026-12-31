@@ -44,7 +44,7 @@ public sealed class DebtSettlement(AmorDbContext db, TimeProvider time)
         Pending(member, member.Owned > member.Reserved && (fetched.Length > BatchSize || bills.Any(x => x.Collected < x.Amount)));
     }
 
-    internal async Task PayFromGroupAsync(MembershipRow member, GroupRow fundingGroup,
+    internal async Task PayForPurchaseAsync(MembershipRow member,
         IReadOnlyList<BillRow> outstanding, Guid operationId, CancellationToken ct)
     {
         foreach (var bill in outstanding)
@@ -56,28 +56,28 @@ public sealed class DebtSettlement(AmorDbContext db, TimeProvider time)
             var capacity = new BillingSplit(long.MaxValue - (accounts.Season?.SeasonTreasuryOwned ?? 0),
                 long.MaxValue - (accounts.Cashier?.Owned ?? 0), long.MaxValue - group.TreasuryOwned);
             ApiFault.Require(split.Fits(capacity), 409, "balance_overflow", "A creditor cannot receive this payment.");
-            RecordPayment(member, bill, group, amount, accounts, "permit.settlement", operationId, fundingGroup.Id);
+            // The buyer already paid the net price. Route the debt portion through the debtor account
+            // so each bill payment records its own funded debit without charging the buyer twice.
+            CurrencyAccounts.Apply(member, amount);
+            RecordPayment(member, bill, group, amount, accounts, "permit.settlement", operationId);
         }
         Pending(member, false);
     }
 
     private void RecordPayment(MembershipRow member, BillRow bill, GroupRow group, long amount,
-        (CommunityRow? Season, MembershipRow? Cashier) accounts, string source, Guid? sourceId, Guid? fundingGroup = null)
+        (CommunityRow? Season, MembershipRow? Cashier) accounts, string source, Guid? sourceId)
     {
         var split = BillingSplit.Payment(bill.Collected, amount, bill.TaxPercent, bill.CommissionPercent);
         db.BillPayments.Add(new BillPaymentRow
         {
             CommunityId = bill.CommunityId, BillId = bill.Id, Amount = amount,
-            CharacterBefore = member.Owned, CharacterAfter = fundingGroup == null ? member.Owned - amount : member.Owned,
+            CharacterBefore = member.Owned, CharacterAfter = member.Owned - amount,
             TreasuryBefore = group.TreasuryOwned, TreasuryAfter = group.TreasuryOwned + split.GroupTreasury,
-            SeasonTax = split.SeasonTax, Commission = split.Commission, Source = source, SourceId = sourceId, FundingGroupId = fundingGroup,
+            SeasonTax = split.SeasonTax, Commission = split.Commission, Source = source, SourceId = sourceId,
             OccurredAt = time.GetUtcNow()
         });
-        if (fundingGroup == null)
-        {
-            member.Owned -= amount;
-            member.BalanceVersion++;
-        }
+        member.Owned -= amount;
+        member.BalanceVersion++;
         if (split.GroupTreasury > 0)
         {
             group.TreasuryOwned += split.GroupTreasury;

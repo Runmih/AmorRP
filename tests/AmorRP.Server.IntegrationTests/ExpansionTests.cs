@@ -87,7 +87,7 @@ public sealed partial class FoundationTests
     }
 
     [Fact]
-    public async Task Permit_transfer_moves_the_registration_and_billing_lock_once_after_consent()
+    public async Task Permit_transfer_moves_personal_ownership_and_payment_without_billing()
     {
         var ct = TestContext.Current.CancellationToken;
         using var factory = Factory();
@@ -99,32 +99,24 @@ public sealed partial class FoundationTests
         using var buyer = factory.CreateClient();
         var buyerId = (await Login(buyer, "21621")).Character.Id;
         var seasonPath = $"/api/v2/seasons/{season.Id}";
-        await GrantHome(seller, season, buyerId, "groups.create");
-        var buyerGroup = await Command<GroupProfile>(buyer, HttpMethod.Post, seasonPath + "/groups", new GroupWrite("Receiving group", ""));
-        await Command<GroupProfile>(seller, HttpMethod.Put, seasonPath + $"/groups/{buyerGroup.Id}/features",
-            new GroupFeaturesEdit([GroupCapabilities.Treasury]), buyerGroup.Etag);
         await Fund(seller, season, sellerId, "20");
-        await TreasuryMove(seller, season, sellerGroup, "20");
         await Fund(seller, season, buyerId, "50");
-        await TreasuryMove(buyer, season, buyerGroup, "50");
         using var subject = factory.CreateClient();
         var subjectId = (await Login(subject, "21622")).Character.Id;
         var permits = seasonPath + "/permits";
         await Command<PermitPolicy>(seller, HttpMethod.Put, permits + "/policy", new PermitPolicy("20", true));
-        var offer = await Command<PermitOffer>(seller, HttpMethod.Post, permits + "/offers", new PermitOfferCreate(subjectId, sellerGroup.Id, "20"));
-        var quote = Assert.Single((await subject.GetFromJsonAsync<PermitShop>(permits, ct))!.Offers);
-        var registered = await Command<OwnershipPermit>(subject, HttpMethod.Put, permits + $"/offers/{offer.Id}/accept", new PermitQuoteAction(quote.Quote));
-        var transfer = await Command<Guid>(seller, HttpMethod.Post, permits + $"/{registered.Id}/transfers", new PermitTransferCreate(buyerGroup.Id, "15"));
+        var listing = await Command<PermitListing>(subject, HttpMethod.Post, permits + "/listings", new PermitListingEdit(subjectId));
+        var registered = await Command<OwnershipPermit>(seller, HttpMethod.Post, permits + "/purchases", new PermitPurchase(subjectId, null, listing.Total), listing.Etag);
+        var transfer = await Command<Guid>(seller, HttpMethod.Post, permits + $"/{registered.Id}/transfers", new PermitTransferCreate(buyerId, "15"));
         var transferPath = seasonPath + "/permit-transfers/" + transfer;
         using (var request = Request(HttpMethod.Put, transferPath + "/acceptance"))
         using (var denied = await buyer.SendAsync(request, ct)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         await Command<Guid>(subject, HttpMethod.Put, transferPath + "/approval");
         await Command<Guid>(buyer, HttpMethod.Put, transferPath + "/acceptance");
         Assert.False((await subject.GetFromJsonAsync<GroupProfile>(TreasuryPath(season, sellerGroup)[..^9], ct))!.BillingTrustLocked);
-        Assert.True((await subject.GetFromJsonAsync<GroupProfile>(TreasuryPath(season, buyerGroup)[..^9], ct))!.BillingTrustLocked);
-        Assert.Equal(buyerGroup.Id, Assert.Single((await subject.GetFromJsonAsync<PermitShop>(permits, ct))!.Permits).GroupId);
-        Assert.Equal("35", (await buyer.GetFromJsonAsync<TreasuryBalance>(TreasuryPath(season, buyerGroup), ct))!.Owned);
-        Assert.Equal("15", (await seller.GetFromJsonAsync<TreasuryBalance>(TreasuryPath(season, sellerGroup), ct))!.Owned);
+        Assert.Equal(buyerId, Assert.Single((await subject.GetFromJsonAsync<PermitShop>(permits, ct))!.Permits).OwnerId);
+        Assert.Equal("35", (await OwnBalance(buyer, season)).Owned);
+        Assert.Equal("15", (await OwnBalance(seller, season)).Owned);
     }
 
     private sealed class DiscordHttp : HttpMessageHandler

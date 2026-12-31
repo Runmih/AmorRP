@@ -88,25 +88,23 @@ A character spends available funds or an authorized buyer spends group treasury
 funds. Shop purchases cannot create debt. Payment to the season treasury and
 delivery to the buyer commit together with a replay-safe receipt.
 
-A character can list themselves or a listing moderator can publish a listing.
-Consent for public listings is handled through moderation. The listed character
-can withdraw before purchase. The buying group pays the base price plus all
-outstanding debt, then receives the character’s available currency. Reserved
-funds and inventory stay with the character. Purchase checks the listing version,
-buyer authority and group funds against the base price plus outstanding debt.
-For private offers the recipient reviews the assets and price before accepting.
-Changed terms require a fresh quote. Reserved assets remain protected.
+Ownership belongs to a character. Public listings and private trades both cost
+the base price plus outstanding bills minus available currency. A negative total
+credits the buyer. Creditors receive the debt and the season receives the base
+price. All transferable items go to the buyer. Reserved assets and the worn
+piece of temporary armor stay with the seller. If the buyer lacks capacity,
+the purchase fails without moving funds or items.
 
-Registration pays creditors, transfers agreed private-offer assets, closes the
-listing and locks Trusted billing for the owning group. Only one active permit
-can exist per character and season. Losing a Moodle never changes ownership.
-A transfer requires the character's consent and acceptance by the receiving
-group owner. The receiving treasury pays the selling treasury. Registration and
-billing authority move together. Existing debts remain.
+A listing moderator or the character can publish a public listing. The character
+can withdraw before purchase. Moderators handle consent for public listings.
+A private sale replaces both trade offers and locks them to the calculated
+amounts. Both players review and confirm. Cancel to start over. A public purchase
+cannot interrupt an active private sale.
 
-Only the owning group owner can release a character by destroying the permit.
-Disbanding releases all active permits. Release unlocks Trusted without reversing
-payments or erasing debt.
+The owner can release or propose a free or paid transfer. The registered
+character approves and the recipient accepts. Payment goes to the previous
+owner. Ownership does not change billing trust. Disbanding a group has no
+effect on ownership. Losing the Moodle does not release the character.
 
 ## Inventory, recipes, quotas and writing
 

@@ -133,7 +133,7 @@ public static class UserFeedback
         CommandKind.CreateGroupShift => "Staff shift scheduled.",
         CommandKind.CancelGroupShift => "Staff shift cancelled.",
         CommandKind.DeleteShopProduct => "Shop listing deleted.",
-        CommandKind.AcceptPermitTransfer => "Permit transfer completed.",
+        CommandKind.AcceptPermitTransfer => "Ownership transferred.",
         CommandKind.CreateGroup => "Group created.",
         CommandKind.EditGroup => "Group profile saved.",
         CommandKind.DeleteGroup => "Group deleted.",

@@ -7,8 +7,8 @@ public sealed class PermitTransferRow
     public Guid CommunityId { get; set; }
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid PermitId { get; set; }
-    public Guid SellerGroupId { get; set; }
-    public Guid BuyerGroupId { get; set; }
+    public Guid? SellerGroupId { get; set; }
+    public Guid? BuyerGroupId { get; set; }
     public Guid SellerId { get; set; }
     public Guid BuyerId { get; set; }
     public long Price { get; set; }

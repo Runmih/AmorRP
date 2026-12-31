@@ -9252,181 +9252,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Owner of the buying group with treasury withdrawal access
-      x-implementation-status: implemented
-  /api/v2/seasons/{seasonId}/permits/offers:
-    post:
-      operationId: offerPermitRegistration
-      summary: Send a private permit offer
-      security:
-      - Session: []
-      parameters:
-      - name: seasonId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PermitOfferCreate'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PermitOfferResult'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '412':
-          $ref: '#/components/responses/Problem'
-        '422':
-          $ref: '#/components/responses/Problem'
-        '428':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '500':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Authorized buying group owner
-      x-implementation-status: implemented
-  /api/v2/seasons/{seasonId}/permits/offers/{offerId}/accept:
-    put:
-      operationId: acceptPermitOffer
-      summary: Accept the offer and register the permit
-      security:
-      - Session: []
-      parameters:
-      - name: seasonId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: offerId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PermitQuoteAction'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OwnershipPermitResult'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '412':
-          $ref: '#/components/responses/Problem'
-        '422':
-          $ref: '#/components/responses/Problem'
-        '428':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '500':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Addressed character
-      x-implementation-status: implemented
-  /api/v2/seasons/{seasonId}/permits/offers/{offerId}:
-    delete:
-      operationId: withdrawPermitOffer
-      summary: Withdraw a permit offer
-      security:
-      - Session: []
-      parameters:
-      - name: seasonId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: offerId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Receipt'
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '412':
-          $ref: '#/components/responses/Problem'
-        '422':
-          $ref: '#/components/responses/Problem'
-        '428':
-          $ref: '#/components/responses/Problem'
-        '429':
-          $ref: '#/components/responses/Problem'
-        '500':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Offer participant
+      x-authorization-policy: Eligible character with sufficient personal funds
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/permits/{permitId}:
     delete:
@@ -9482,7 +9308,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Owning group owner
+      x-authorization-policy: Current owner
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/gathering:
     get:
@@ -10419,7 +10245,7 @@ paths:
   /api/v2/seasons/{seasonId}/permits/{permitId}/transfers:
     post:
       operationId: offerPermitTransfer
-      summary: Offer a registered permit to another group
+      summary: Offer ownership to another character
       security:
       - Session: []
       parameters:
@@ -10476,7 +10302,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Current owning group owner with treasury enabled
+      x-authorization-policy: Current owner
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/permit-transfers/{transferId}/approval:
     put:
@@ -10588,7 +10414,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      x-authorization-policy: Offered group owner after the registered character approves
+      x-authorization-policy: Receiving player after the registered character approves
       x-implementation-status: implemented
   /api/v2/seasons/{seasonId}/permit-transfers/{transferId}:
     delete:
@@ -12606,89 +12432,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/HuntStart'
-  /api/v2/seasons/{seasonId}/permits/private-purchases:
-    get:
-      operationId: privatePermitPrice
-      tags:
-      - Season Gameplay
-      summary: Read the total price and affordability
-      security:
-      - Session: []
-      parameters:
-      - name: seasonId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: characterId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: groupId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PrivatePermitPrice'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '422':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Buying group owner with treasury permission
-      x-implementation-status: implemented
-    post:
-      operationId: buyPrivatePermit
-      tags:
-      - Season Gameplay
-      summary: Register a private purchase
-      security:
-      - Session: []
-      parameters:
-      - name: seasonId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OwnershipPermitResult'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '422':
-          $ref: '#/components/responses/Problem'
-      x-authorization-policy: Buying group owner with treasury permission
-      x-implementation-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PermitPurchase'
 components:
   securitySchemes:
     DiscordService:
@@ -12788,15 +12531,6 @@ components:
           type: integer
         quantity:
           type: integer
-    PrivatePermitPrice:
-      type: object
-      properties:
-        basePrice:
-          type: string
-        total:
-          type: string
-        canAfford:
-          type: boolean
     HuntingReward:
       type: object
       properties:
@@ -14767,14 +14501,14 @@ components:
     PermitTransferCreate:
       type: object
       properties:
-        buyerGroupId:
+        buyerId:
           type: string
           format: uuid
         price:
           type: string
           pattern: ^[0-9]+$
       required:
-      - buyerGroupId
+      - buyerId
       - price
     PermitTransfer:
       type: object
@@ -14793,12 +14527,12 @@ components:
         sellerId:
           type: string
           format: uuid
-        sellerGroup:
+        sellerName:
           type: string
         buyerId:
           type: string
           format: uuid
-        buyerGroup:
+        buyerName:
           type: string
         price:
           type: string
@@ -14814,9 +14548,9 @@ components:
       - characterId
       - characterName
       - sellerId
-      - sellerGroup
+      - sellerName
       - buyerId
-      - buyerGroup
+      - buyerName
       - price
       - expiresAt
       - approved
@@ -15433,6 +15167,11 @@ components:
     PermitPolicy:
       type: object
       properties:
+        cleanup:
+          type: string
+          nullable: true
+          enum: [listings, ownership, null]
+          description: Optional season cleanup. Leaves price and enabled state untouched.
         basePrice:
           type: string
         enabled:
@@ -15467,9 +15206,10 @@ components:
           type: string
         etag:
           type: string
+        debt: {type: string}
         wealth:
           type: string
-          description: Available character funds transferred to the buying treasury on public purchase.
+          description: Available character funds credited against the price.
       required:
       - characterId
       - characterName
@@ -15509,78 +15249,6 @@ components:
       required:
       - publish
       additionalProperties: false
-    PermitOffer:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        characterId:
-          type: string
-          format: uuid
-        characterName:
-          type: string
-        buyerId:
-          type: string
-          format: uuid
-        buyerName:
-          type: string
-        groupId:
-          type: string
-          format: uuid
-        groupName:
-          type: string
-        private:
-          type: boolean
-        status:
-          type: string
-        expiresAt:
-          type: string
-          format: date-time
-        quote:
-          type: string
-        basePrice:
-          type: string
-        debt:
-          type: string
-        total:
-          type: string
-        assetsCurrency:
-          type: string
-        assets:
-          type: array
-          items:
-            $ref: '#/components/schemas/PermitAsset'
-      required:
-      - id
-      - characterId
-      - characterName
-      - buyerId
-      - buyerName
-      - groupId
-      - groupName
-      - private
-      - status
-      - expiresAt
-      - quote
-      - basePrice
-      - debt
-      - total
-      - assetsCurrency
-      - assets
-      additionalProperties: false
-    PermitOfferResult:
-      type: object
-      properties:
-        operationId:
-          type: string
-          format: uuid
-        result:
-          $ref: '#/components/schemas/PermitOffer'
-      required:
-      - operationId
-      - result
-      additionalProperties: false
     PermitPurchase:
       type: object
       properties:
@@ -15588,6 +15256,8 @@ components:
           type: string
           format: uuid
         groupId:
+          nullable: true
+          description: Must be null. Group purchases are rejected.
           type: string
           format: uuid
         expectedTotal:
@@ -15595,51 +15265,7 @@ components:
           description: Whole currency units shown in the current listing price.
       required:
       - characterId
-      - groupId
       - expectedTotal
-      additionalProperties: false
-    PermitOfferCreate:
-      type: object
-      properties:
-        characterId:
-          type: string
-          format: uuid
-        groupId:
-          type: string
-          format: uuid
-        expectedBasePrice:
-          type: string
-          description: Base price displayed to the buyer before they send the offer.
-      required:
-      - characterId
-      - groupId
-      - expectedBasePrice
-      additionalProperties: false
-    PermitQuoteAction:
-      type: object
-      properties:
-        quote:
-          type: string
-      required:
-      - quote
-      additionalProperties: false
-    PermitAsset:
-      type: object
-      properties:
-        holdingId:
-          type: string
-          format: uuid
-        name:
-          type: string
-        quantity:
-          type: integer
-        version:
-          type: integer
-      required:
-      - holdingId
-      - name
-      - quantity
-      - version
       additionalProperties: false
     OwnershipPermit:
       type: object
@@ -15654,10 +15280,10 @@ components:
           format: uuid
         characterName:
           type: string
-        groupId:
+        ownerId:
           type: string
           format: uuid
-        groupName:
+        ownerName:
           type: string
         registeredAt:
           type: string
@@ -15670,8 +15296,8 @@ components:
       - id
       - characterId
       - characterName
-      - groupId
-      - groupName
+      - ownerId
+      - ownerName
       - registeredAt
       - releasedAt
       additionalProperties: false
@@ -15701,10 +15327,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PermitListing'
-        offers:
-          type: array
-          items:
-            $ref: '#/components/schemas/PermitOffer'
         permits:
           type: array
           items:
@@ -15712,7 +15334,6 @@ components:
       required:
       - policy
       - listings
-      - offers
       - permits
       additionalProperties: false
     ShopProductWrite:
@@ -17199,6 +16820,9 @@ components:
     TradeOfferWrite:
       type: object
       properties:
+        offerSelf:
+          type: boolean
+          description: Replace both offers with a locked personal ownership purchase calculated by the server.
         expectedTradeRevision: &id015
           type: integer
           format: int32
@@ -17231,6 +16855,10 @@ components:
     Trade:
       type: object
       properties:
+        slavesEnabled: {type: boolean}
+        slaveId: {type: string, format: uuid, nullable: true}
+        slaveDebt: {type: string, nullable: true}
+        slavePrice: {type: integer, format: int64}
         id: *id006
         seasonId: *id006
         currencyId: *id006
