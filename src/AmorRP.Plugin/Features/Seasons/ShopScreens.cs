@@ -17,7 +17,10 @@ public sealed partial class SeasonsPanel
     private const string ShopOrderPopup = "Buy product";
     private readonly BackgroundRefresh<ShopProducts> shopRefresh = new(TimeSpan.FromSeconds(15));
     private ShopProduct[] shopProducts = [];
-    private bool editingReset = true;
+    private const string SlaveSettingsLabel = "Slave Settings";
+    private static readonly Guid SlaveSettingsKey = EditorFolders.CreatorKey("shop.slave-settings", Guid.Empty);
+    private enum ShopEditor { ResetPotion, SlaveSettings, Listing }
+    private ShopEditor shopEditor;
     private string shopSearch = "";
     private Guid? shopSelection, shopGroup, shopDefinition;
     private ShopProduct? editingProduct;
@@ -31,7 +34,7 @@ public sealed partial class SeasonsPanel
         shopRefresh.Reset();
         ClearPermits();
         shopSearch = "";
-        editingReset = true;
+        shopEditor = ShopEditor.ResetPotion;
         shopProducts = [];
         shopSelection = shopGroup = null;
         shopQuantity = 1;
@@ -273,36 +276,48 @@ public sealed partial class SeasonsPanel
         ImGui.TableNextColumn();
         if (ImGui.Button("New listing"))
         {
-            editingReset = false;
+            shopEditor = ShopEditor.Listing;
             LoadShopDraft(null);
         }
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##ShopSearch", "Search products…", ref shopSearch, 128);
         var folders = BeginEditorFolderTree("shop", "Library");
-        folders.SelectedEntry = editingReset ? EditorFolders.ResetPotionKey : editingProduct?.Id;
-        folders.SelectedEntryName = editingReset ? resetPotion?.Name : editingProduct?.Name;
+        (folders.SelectedEntry, folders.SelectedEntryName) = shopEditor switch
+        {
+            ShopEditor.ResetPotion => (EditorFolders.ResetPotionKey, resetPotion?.Name),
+            ShopEditor.SlaveSettings => (SlaveSettingsKey, SlaveSettingsLabel),
+            _ => (editingProduct?.Id, editingProduct?.Name)
+        };
         if (ImGui.BeginTable("ShopContents", 1, ListRows))
         {
             ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
             var entries = shopProducts.Select(x => (x.Id, x.Name, x.Listed)).ToList();
             if (resetPotion is { } reset)
                 entries.Insert(0, (EditorFolders.ResetPotionKey, reset.Name ?? "Character Reset Potion", reset.Listed));
+            entries.Insert(0, (SlaveSettingsKey, SlaveSettingsLabel, true));
             bool Matches(Guid id, string name) => shopSearch.Length == 0 || name.Contains(shopSearch, StringComparison.OrdinalIgnoreCase)
                 || folders.Data is { } data && data.Placements.TryGetValue(id, out var parent)
                     && FolderTreeView.FolderNames(data, parent).Contains(shopSearch, StringComparison.OrdinalIgnoreCase);
             FolderView.DrawRows(folders, entries.Where(x => Matches(x.Id, x.Name)), x => x.Id, (x, branch) =>
             {
                 var label = x.Name.Replace("##", "# #") + (x.Listed ? "" : " · hidden") + "###editShop" + x.Id;
-                if (!FolderView.SelectEntry(folders, branch, x.Id, label, folders.SelectedEntry == x.Id, canRename: false)) return;
-                editingReset = x.Id == EditorFolders.ResetPotionKey;
-                if (!editingReset) LoadShopDraft(shopProducts.First(p => p.Id == x.Id));
+                if (!FolderView.SelectEntry(folders, branch, x.Id, label, folders.SelectedEntry == x.Id,
+                    saved: x.Id != SlaveSettingsKey, canRename: false)) return;
+                if (x.Id == SlaveSettingsKey) shopEditor = ShopEditor.SlaveSettings;
+                else if (x.Id == EditorFolders.ResetPotionKey) shopEditor = ShopEditor.ResetPotion;
+                else
+                {
+                    shopEditor = ShopEditor.Listing;
+                    LoadShopDraft(shopProducts.First(p => p.Id == x.Id));
+                }
             }, shopSearch.Length > 0);
             ImGui.EndTable();
         }
         FolderView.End(folders);
         ImGui.TableNextColumn();
-        if (editingReset) DrawResetPotionSettings();
+        if (shopEditor == ShopEditor.SlaveSettings) DrawSlaveSettings();
+        else if (shopEditor == ShopEditor.ResetPotion) DrawResetPotionSettings();
         else DrawShopEditor();
         ImGui.EndTable();
     }

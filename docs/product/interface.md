@@ -288,6 +288,7 @@ Season owners use Shop → Manage products to search and organize listings in
 shared folders. Select Special items → Character → Character Reset Potion to
 edit its name, description, price, visibility and seasonal limit per character.
 Zero means unlimited. Only listed items appear under Products.
+Choose Slave Settings in the same library to enable or disable new permits and set their base price.
 
 Under Shop → Slave, choose Offer yourself as a slave and confirm to list your
 character immediately. Remove offer withdraws it before purchase.

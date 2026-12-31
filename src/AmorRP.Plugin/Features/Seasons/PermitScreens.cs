@@ -102,21 +102,29 @@ public sealed partial class SeasonsPanel
         }
     }
 
+    private void DrawSlaveSettings()
+    {
+        if (!Owner) return;
+        ReadPermitShop();
+        DrawSectionHeading(SlaveSettingsLabel);
+        DrawRefreshState(permitsRefresh, SlaveSettingsLabel);
+        if (permitShop == null) return;
+        ImGui.Checkbox("Enable new permits", ref permitEnabled);
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 9);
+        ImGui.InputText("Base price", ref permitBasePrice, 21, ImGuiInputTextFlags.CharsDecimal);
+        var valid = WholeUnits.TryNormalize(permitBasePrice, out var normalized, out var price) && price > 0;
+        var unchanged = normalized == permitShop.Policy.BasePrice && permitEnabled == permitShop.Policy.Enabled;
+        ImGui.BeginDisabled(!valid || unchanged);
+        if (ActionButton("Save permit settings")) Mutate("PUT", PermitsPath + "/policy", new PermitPolicy(normalized, permitEnabled));
+        ImGui.EndDisabled();
+    }
+
     private void DrawPermits()
     {
         ReadPermitShop();
         DrawRefreshState(permitsRefresh, "Permits");
         if (permitFeedback.Length > 0) Wrapped(permitFeedback);
         if (permitShop == null) return;
-        if (Owner && ImGui.CollapsingHeader("Permit settings"))
-        {
-            ImGui.Checkbox("Enable new permits", ref permitEnabled);
-            ImGui.InputText("Base price", ref permitBasePrice, 21, ImGuiInputTextFlags.CharsDecimal);
-            var valid = WholeUnits.TryNormalize(permitBasePrice, out var normalized, out var price) && price > 0;
-            ImGui.BeginDisabled(!valid || normalized == permitShop.Policy.BasePrice && permitEnabled == permitShop.Policy.Enabled);
-            if (ActionButton("Save permit settings")) Mutate("PUT", PermitsPath + "/policy", new PermitPolicy(normalized, permitEnabled));
-            ImGui.EndDisabled();
-        }
         var groups = communityGroups.Where(CanBuyPermitForGroup).ToArray();
         DrawPrivatePermitDraft(groups);
         DrawPermitTransferOffers();
@@ -310,6 +318,7 @@ public sealed partial class SeasonsPanel
         var purchased = request.Operation.Kind is CommandKind.BuyPermit or CommandKind.BuyPrivatePermit or CommandKind.ConsentPermitOffer ? ReadCommand<OwnershipPermit>(json) : null;
         permitFeedback = request.Operation.Kind switch
         {
+            CommandKind.EditPermitPolicy => "",
             CommandKind.NominatePermit => "Character listed.",
             CommandKind.BuyPermit => "Purchased " + purchased!.CharacterName + ".",
             CommandKind.CreatePermitOffer => "Registration offer sent.",
@@ -342,6 +351,7 @@ public sealed partial class SeasonsPanel
         else if (request.Operation.Kind == CommandKind.EditPermitPolicy)
         {
             var policy = ReadCommand<PermitPolicy>(json);
+            if (permitShop != null) permitShop = permitShop with { Policy = policy };
             permitBasePrice = policy.BasePrice;
             permitEnabled = policy.Enabled;
         }
